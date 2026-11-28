@@ -46,40 +46,29 @@ struct RoutesView: View {
     }()
 
     var body: some View {
-        Group {
-            if store.storeStatus.history != nil {
-                // Ahead of the map, which would show an empty library as if it were real.
-                HistoryUnavailableView(isResetDisabled: isStartRideHidden) {
-                    store.send(.resetStoreButtonTapped)
+        // The tabs sit under the title and above whichever tab shows, as Design.sketch draws S19
+        // (#634). Above the content rather than an inset over it: an inset covered the large title.
+        VStack(spacing: 0) {
+            if store.isStravaConnected && store.storeStatus.history == nil {
+                Picker("Routes", selection: $store.source.sending(\.sourceChanged)) {
+                    Text("Local").tag(RouteSource.local)
+                    Text("Strava").tag(RouteSource.strava)
                 }
-            } else if store.showsMap {
-                mapView
-            } else if store.hasLoaded && store.routes.isEmpty {
-                emptyLibrary
-            } else {
-                // Read once. `filteredRoutes` walks every route and then a `Set`, and this
-                // branch would otherwise ask for it three times per body pass — which is the
-                // very cost `mapFilteredRouteIDs` is stored to avoid.
-                let shown = store.filteredRoutes
-                // Three empty states, kept distinct on purpose: not read yet renders a blank
-                // list, nothing saved is `emptyLibrary` above, and nothing *matching* is this.
-                // Collapsing the last two would tell a rider who filtered too hard that their
-                // routes are gone.
-                if store.hasLoaded && shown.isEmpty {
-                    VStack(spacing: 0) {
-                        filterChips(shown: shown.count)
-                        noMatches
-                    }
-                } else {
-                    routeList(shown)
-                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.bottom, Spacing.sm)
             }
+            content
         }
         .navigationTitle("Routes")
+        .onChange(of: store.isStravaConnected) { _, isConnected in
+            store.send(.stravaConnectionChanged(isConnected))
+        }
         .toolbar {
             // Not while history is unavailable (#206): an import would land in the stand-in,
-            // out of sight behind this screen, and be gone when the app quits.
-            if store.storeStatus.history == nil {
+            // out of sight behind this screen, and be gone when the app quits. Nor on the Strava
+            // tab: an import goes to the library.
+            if store.storeStatus.history == nil && !store.showsStrava {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         store.send(.importButtonTapped)
@@ -97,7 +86,7 @@ struct RoutesView: View {
             // Gated on the domain, not merely on `routes.isEmpty`: `RouteFilterDomain.from`
             // also answers nil when no route has a finite distance, and the button must not
             // open a sheet whose sliders have no travel to offer.
-            if store.filterDomain != nil {
+            if store.filterDomain != nil && !store.showsStrava {
                 ToolbarItem(placement: .topBarTrailing) {
                     filterButton
                 }
@@ -112,8 +101,8 @@ struct RoutesView: View {
         // ride's accessory both belong to this view's bottom safe area, so the control stays
         // above whichever is showing (#331).
         .safeAreaInset(edge: .bottom, alignment: .trailing) {
-            // Nothing to map while history is unavailable (#206).
-            if store.storeStatus.history == nil {
+            // Nothing to map while history is unavailable (#206), and the Strava tab has no map.
+            if store.storeStatus.history == nil && !store.showsStrava {
                 MapSheetButton(title: store.showsMap ? "Show as List" : "Show on Map",
                                systemImage: store.showsMap ? "list.bullet" : "map") {
                     store.send(.mapToggled)
@@ -149,6 +138,41 @@ struct RoutesView: View {
     }
 
     // MARK: - Branches
+
+    /// Whichever tab shows, or the notice that history is unavailable.
+    @ViewBuilder
+    private var content: some View {
+        if store.storeStatus.history != nil {
+            // Ahead of the map, which would show an empty library as if it were real.
+            HistoryUnavailableView(isResetDisabled: isStartRideHidden) {
+                store.send(.resetStoreButtonTapped)
+            }
+        } else if store.showsStrava {
+            StravaRoutesList(store: store.scope(state: \.strava, action: \.strava))
+        } else if store.showsMap {
+            mapView
+        } else if store.hasLoaded && store.routes.isEmpty {
+            emptyLibrary
+        } else {
+            // Read once. `filteredRoutes` walks every route and then a `Set`, and this
+            // branch would otherwise ask for it three times per body pass — which is the
+            // very cost `mapFilteredRouteIDs` is stored to avoid.
+            let shown = store.filteredRoutes
+            // Three empty states, kept distinct on purpose: not read yet renders a blank
+            // list, nothing saved is `emptyLibrary` above, and nothing *matching* is this.
+            // Collapsing the last two would tell a rider who filtered too hard that their
+            // routes are gone.
+            if store.hasLoaded && shown.isEmpty {
+                VStack(spacing: 0) {
+                    filterChips(shown: shown.count)
+                    noMatches
+                }
+            } else {
+                routeList(shown)
+            }
+        }
+    }
+
 
     /// The chips ride in the list's own section header rather than in a bar stacked above it.
     /// Stacked, the bar sat outside the list's insets so it never lined up with the rows, and

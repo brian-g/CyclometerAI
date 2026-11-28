@@ -98,8 +98,11 @@ struct RouteDetailList<MapHeader: View>: View {
             RouteElevationSection(summary: store.summary, profile: store.elevationProfileMeters, unit: unit)
             // Called in this body, so it tracks the fields it reads; never handed down as a
             // snapshot (lessons, #537).
-            RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
-                                now: now, unit: unit, windExposure: store.windExposure)
+            // Not for a Strava route: none of its points go to WeatherKit (PRD §8.12, OQ-S4).
+            if !store.summary.isStravaRoute {
+                RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
+                                    now: now, unit: unit, windExposure: store.windExposure)
+            }
             // Strava segments need Accounts, Phase 2. The section keeps its place in the layout
             // and says plainly that nothing is missing by mistake.
             Section("Strava Segments") {
@@ -121,6 +124,17 @@ struct RouteDetailList<MapHeader: View>: View {
                         }
                     }
                 }
+            }
+            // Strava's data links back to Strava, under its mark (PRD §8.12, UX.md §S20).
+            if store.summary.isStravaRoute {
+                Section {
+                    Button("View on Strava") { store.send(.viewOnStravaTapped) }
+                        .foregroundStyle(Color.cyPrimary)
+                }
+                Section {
+                    PoweredByStravaFooter()
+                }
+                .listRowBackground(Color.clear)
             }
         }
         .listSectionSpacing(.compact)
@@ -149,6 +163,7 @@ struct RouteDetailList<MapHeader: View>: View {
         .sheet(item: $store.scope(state: \.mapSheet, action: \.mapSheet)) { store in
             RouteMapSheet(store: store)
         }
+        .alert($store.scope(state: \.alert, action: \.alert))
     }
 
     /// The repo's placeholder idiom for a section whose data is not in MVP yet.

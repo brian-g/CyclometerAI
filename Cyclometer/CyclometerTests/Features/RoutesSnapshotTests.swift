@@ -40,14 +40,24 @@ final class RoutesSnapshotTests: XCTestCase {
         mapFilterBounds: RouteBounds? = nil,
         mapFilteredRouteIDs: Set<UUID>? = nil,
         thumbnails: [UUID: MapThumbnail] = [:],
-        storeStatus: PersistentStoreStatus = .available
+        storeStatus: PersistentStoreStatus = .available,
+        stravaScopes: Set<String>? = nil,
+        source: RouteSource = .local,
+        strava: (inout StravaRoutesFeature.State) -> Void = { _ in }
     ) -> some View {
         let storage = FileStorage.inMemory
         let store = withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
-            $preferences.withLock { $0.preferredUnit = .imperial }
+            $preferences.withLock {
+                $0.preferredUnit = .imperial
+                // Connected Strava brings S19's tabs (#634).
+                $0.connectedServices = stravaScopes.map {
+                    [ConnectedService(serviceType: .strava, keychainIdentifier: "strava", athleteID: "1",
+                                      grantedScopes: $0, connectedAt: Date(timeIntervalSince1970: 1_800_000_000))]
+                } ?? []
+            }
             @Shared(.persistentStoreStatus) var status
             $status.withLock { $0 = storeStatus }
             // Seeded into state rather than left to `.task`: a snapshot captures one layout
@@ -62,10 +72,18 @@ final class RoutesSnapshotTests: XCTestCase {
             // The screen after its first read, which is the state worth pinning — an
             // unseeded `hasLoaded` would photograph the pre-read blank instead.
             state.hasLoaded = true
+            state.source = source
+            // Read already, so the tab's `.task` doesn't start a read the snapshot can't await; the
+            // cached rows it re-reads are the seeded ones, so whenever it lands nothing changes.
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            state.strava.listFetchedAt = now
+            strava(&state.strava)
+            let stravaRoutes = Array(state.strava.cached.values)
             return Store(initialState: state) {
                 RoutesFeature()
             } withDependencies: {
-                $0.persistenceClient = .mock(routes: routes)
+                $0.date = .constant(now)
+                $0.persistenceClient = .mock(routes: routes, stravaRoutes: stravaRoutes)
                 $0.locationClient = .testValue
                 $0.permissionsClient = .mock(initial: [.locationWhenInUse: .denied])
                 $0.defaultFileStorage = storage
@@ -213,6 +231,73 @@ final class RoutesSnapshotTests: XCTestCase {
         assertBothSchemes(
             RouteFilterSheetBody(store: store).tint(Color.cyPrimary),
             named: "sheet"
+        )
+    }
+
+    // MARK: Strava tab (#634)
+
+    private static let allScopes = Set(StravaConfig.requestedScopes)
+
+    private static let stravaRows = [
+        StravaRouteSummary(routeID: "1", name: "Berkeley Hills Loop", distanceMeters: 48_211, elevationGainMeters: 812,
+                           type: 1, isPrivate: false, isStarred: true),
+        StravaRouteSummary(routeID: "2", name: "Bay Trail Out and Back", distanceMeters: 31_400, elevationGainMeters: 42,
+                           type: 1, isPrivate: true, isStarred: false),
+        StravaRouteSummary(routeID: "3", name: "Mount Diablo Summit", distanceMeters: 64_900, elevationGainMeters: 1_420,
+                           type: 1, isPrivate: false, isStarred: false),
+    ]
+
+    /// The Local tab with Strava connected: the segmented control under the title (Design.sketch
+    /// S19), the list unchanged below it.
+    func testPopulatedListWithStravaTabs() {
+        assertBothSchemes(screen(routes: RouteSummary.previewRoutes, stravaScopes: Self.allScopes), named: "local-tabs")
+    }
+
+    /// The rider's Strava routes: a row per route, thumbnail, name, gain and distance, the chevron
+    /// of a row that opens S20, and Powered by Strava under the list.
+    func testStravaTab() {
+        let images = MapThumbnailImages(light: Self.flatImage(.systemGray4), dark: Self.flatImage(.systemGray))
+        assertBothSchemes(
+            screen(routes: RouteSummary.previewRoutes, stravaScopes: Self.allScopes, source: .strava) {
+                $0.rows = Self.stravaRows
+                $0.reachedEnd = true
+                $0.thumbnails = ["1": .loaded(images), "2": .missing]
+            },
+            named: "strava"
+        )
+    }
+
+    /// Without `read_all`, a footer says private routes aren't listed.
+    func testStravaTabWithoutPrivateRoutes() {
+        assertBothSchemes(
+            screen(routes: [], stravaScopes: ["read", "activity:write"], source: .strava) {
+                $0.rows = Array(Self.stravaRows.prefix(1))
+                $0.reachedEnd = true
+            },
+            named: "strava-no-read-all"
+        )
+    }
+
+    /// No ride routes on Strava.
+    func testStravaTabEmpty() {
+        assertBothSchemes(
+            screen(routes: [], stravaScopes: Self.allScopes, source: .strava) { $0.reachedEnd = true },
+            named: "strava-empty"
+        )
+    }
+
+    /// Strava unreachable: the routes opened in the last seven days, which open offline, under
+    /// a footer saying why the rest are missing.
+    func testStravaTabOffline() {
+        var cached = RouteSummary.previewRoutes[0]
+        cached.stravaRouteID = "1"
+        cached.stravaFetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        assertBothSchemes(
+            screen(routes: [], stravaScopes: Self.allScopes, source: .strava) {
+                $0.load = .failed
+                $0.cached = ["1": cached]
+            },
+            named: "strava-offline"
         )
     }
 }
