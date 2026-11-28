@@ -55,7 +55,7 @@ struct StravaSegmentEffort: Codable, Equatable, Sendable {
     /// 1–10 on the segment's leaderboard.
     var komRank: Int?
     /// Strava's `hidden` flag: `include_all_efforts` returns efforts that Strava's own activity page
-    /// hides. Passed through; S15 (#633) decides whether to show them.
+    /// hides. Cached as Strava sent it; S15 leaves them out too (#633).
     var isHidden: Bool
 }
 

@@ -18,8 +18,9 @@ enum StravaSegmentCachePolicy {
     /// the upload may just be early.
     static let processingWindow: TimeInterval = 10 * 60
     /// While S15 shows a ride Strava is still processing, the waits between fetches: the first
-    /// few, then the last one repeating until the window ends. At most about seven reads an
-    /// upload, out of the app's shared 100 per 15 minutes.
+    /// few, then the last one repeating until the window ends. At most nine reads while S15
+    /// stays open from the upload on, out of the app's shared 100 per 15 minutes; each return to
+    /// S15 starts the schedule again.
     static let processingRetryDelays: [TimeInterval] = [15, 30, 60, 120]
 
     /// How long to wait before fetching again after `attempt` (0-based) came back empty inside
@@ -48,9 +49,22 @@ enum StravaSegmentCachePolicy {
         return cache.efforts.allSatisfy(\.isHidden) && isInsideProcessingWindow(cache.fetchedAt, uploadedAt: uploadedAt)
     }
 
-    /// Whether `date` is within `processingWindow` of the upload. False with no upload time.
+    /// What S15 shows of a cache before a fetch replaces it: nothing when it was fetched before
+    /// the upload (an earlier activity's, deleted on Strava), or when it has nothing to list and
+    /// the processing window is over (an old empty answer isn't "processing" any more). Either
+    /// way the row stays hidden if the fetch fails, rather than showing those.
+    static func displayable(_ cache: StravaSegmentCache?, uploadedAt: Date?, now: Date) -> StravaSegmentCache? {
+        guard let cache else { return nil }
+        if let uploadedAt, cache.fetchedAt < uploadedAt { return nil }
+        if cache.efforts.allSatisfy(\.isHidden), !isInsideProcessingWindow(now, uploadedAt: uploadedAt) { return nil }
+        return cache
+    }
+
+    /// Whether `date` is within `processingWindow` after the upload. False with no upload time,
+    /// and before the upload (a clock set back), so processing can't outlast the window.
     static func isInsideProcessingWindow(_ date: Date, uploadedAt: Date?) -> Bool {
         guard let uploadedAt else { return false }
-        return date.timeIntervalSince(uploadedAt) < processingWindow
+        let sinceUpload = date.timeIntervalSince(uploadedAt)
+        return sinceUpload >= 0 && sinceUpload < processingWindow
     }
 }

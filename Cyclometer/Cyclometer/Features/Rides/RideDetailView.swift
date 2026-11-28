@@ -11,6 +11,13 @@ import SwiftUI
 /// screen's measurements; the screen itself is `RideDetailList`.
 struct RideDetailView: View {
     let store: StoreOf<RideDetailFeature>
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// When S15 reads the segment efforts (#633): its activity, while the app is active.
+    private struct SegmentsRead: Equatable {
+        let source: StravaSegmentsFeature.Source?
+        let isActive: Bool
+    }
 
     var body: some View {
         // The screen's, not the list's: the header is half the screen, and the toolbar's bottom
@@ -23,10 +30,16 @@ struct RideDetailView: View {
             )
         }
         .task { await store.send(.task).finish() }
-        // Strava's segment efforts (#633), read again whenever the activity changes: an upload
-        // that finishes while S15 is open, or a ride reset after a deletion on Strava.
-        .task(id: store.stravaSegmentsSource) {
-            guard let source = store.stravaSegmentsSource else { return }
+        // Strava's segment efforts (#633), read again whenever the activity changes (an upload
+        // that finishes while S15 is open, or a ride reset after a deletion on Strava) and on each
+        // return to the app, which shows them again: a day-old cache is refetched then, and one
+        // past seven days isn't shown (PRD §8.12). No fetching while the app isn't active.
+        .task(id: SegmentsRead(source: store.stravaSegmentsSource, isActive: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
+            guard let source = store.stravaSegmentsSource else {
+                store.send(.segments(.activityGone))
+                return
+            }
             await store.send(.segments(.task(source))).finish()
         }
     }

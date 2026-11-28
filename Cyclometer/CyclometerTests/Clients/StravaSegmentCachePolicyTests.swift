@@ -74,6 +74,31 @@ struct StravaSegmentCachePolicyTests {
         #expect(delays == [15, 30, 60, 120, 120, 120])
     }
 
+    @Test("Displayable: efforts, and an empty answer inside the window, are shown")
+    func displayableShown() {
+        let uploadedAt = Self.now.addingTimeInterval(-5 * 60)
+        let efforts = Self.cache(age: 60)
+        let empty = Self.cache([], age: 60)
+        #expect(StravaSegmentCachePolicy.displayable(efforts, uploadedAt: uploadedAt, now: Self.now) == efforts)
+        #expect(StravaSegmentCachePolicy.displayable(empty, uploadedAt: uploadedAt, now: Self.now) == empty)
+        #expect(StravaSegmentCachePolicy.displayable(efforts, uploadedAt: nil, now: Self.now) == efforts)
+    }
+
+    @Test("Displayable: an earlier activity's cache, and an empty one past the window, aren't")
+    func displayableHidden() {
+        let uploadedAt = Self.now.addingTimeInterval(-Self.hour)
+        #expect(StravaSegmentCachePolicy.displayable(Self.cache(age: 2 * Self.hour), uploadedAt: uploadedAt, now: Self.now) == nil)
+        let emptyFromInsideWindow = StravaSegmentCache(efforts: [], fetchedAt: uploadedAt.addingTimeInterval(60))
+        #expect(StravaSegmentCachePolicy.displayable(emptyFromInsideWindow, uploadedAt: uploadedAt, now: Self.now) == nil)
+    }
+
+    @Test("Before the upload (a clock set back) isn't inside the window, so nothing retries")
+    func beforeUploadNotProcessing() {
+        let uploadedAt = Self.now.addingTimeInterval(Self.hour)
+        #expect(!StravaSegmentCachePolicy.isInsideProcessingWindow(Self.now, uploadedAt: uploadedAt))
+        #expect(StravaSegmentCachePolicy.processingRetryDelay(after: 0, uploadedAt: uploadedAt, now: Self.now) == nil)
+    }
+
     @Test("The last retry lands just past the window, and none follow it")
     func retryEndsWithTheWindow() {
         let uploadedAt = Self.now.addingTimeInterval(-9 * 60 - 50)

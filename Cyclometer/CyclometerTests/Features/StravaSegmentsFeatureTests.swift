@@ -46,11 +46,13 @@ struct StravaSegmentsFeatureTests {
     func freshCacheNoFetch() async {
         let cache = StravaSegmentCache(efforts: [Self.climb], fetchedAt: Self.now.addingTimeInterval(-Self.hour))
         let saved = LockIsolated<[StravaSegmentCache]>([])
-        // No efforts scripted: a fetch would answer 404 and log, and nothing would be saved.
-        let store = makeStore(cache: cache, saved: saved)
+        let store = makeStore(cache: cache, saved: saved) {
+            $0.strava.segmentEfforts = { _ in Issue.record("fetched a fresh cache"); return [] }
+        }
 
         await store.send(.task(Self.source)) { $0.source = Self.source }
         await store.receive(\.cacheLoaded) { $0.cache = cache }
+        await store.finish()
         #expect(saved.value.isEmpty)
     }
 
@@ -112,13 +114,61 @@ struct StravaSegmentsFeatureTests {
     @Test("Empty well after the upload: no row, no fetch")
     func emptyAfterProcessingWindow() async {
         let empty = StravaSegmentCache(efforts: [], fetchedAt: Self.now.addingTimeInterval(-Self.hour))
-        let store = makeStore(cache: empty)
+        let store = makeStore(cache: empty) {
+            $0.strava.segmentEfforts = { _ in Issue.record("fetched an empty answer from past the window"); return [] }
+        }
 
         await store.send(.task(Self.source)) { $0.source = Self.source }
-        await store.receive(\.cacheLoaded) {
-            $0.cache = empty
-            #expect(!$0.isProcessing)
-            #expect(!$0.showsRow)
+        // Nothing to list, and not processing: shown as nothing.
+        await store.receive(\.cacheLoaded)
+        await store.finish()
+        #expect(!store.state.isProcessing)
+        #expect(!store.state.showsRow)
+    }
+
+    @Test("Empty from inside the window, read after it, with the refetch failing: no stale processing line")
+    func staleProcessingLineNotShown() async {
+        let uploadedAt = Self.now.addingTimeInterval(-Self.hour)
+        let source = StravaSegmentsFeature.Source(activityID: "987", uploadedAt: uploadedAt)
+        let empty = StravaSegmentCache(efforts: [], fetchedAt: uploadedAt.addingTimeInterval(60))
+        let store = makeStore(cache: empty) {
+            $0.strava.segmentEfforts = { _ in throw StravaError.rateLimited(until: Self.now.addingTimeInterval(900)) }
+        }
+
+        await store.send(.task(source)) { $0.source = source }
+        await store.receive(\.cacheLoaded)
+        await store.finish()
+        #expect(!store.state.isProcessing)
+        #expect(!store.state.showsRow)
+    }
+
+    @Test("Shown efforts from an earlier activity go as the new one's read starts")
+    func earlierActivityEffortsDroppedOnTask() async {
+        let old = StravaSegmentCache(efforts: [Self.climb], fetchedAt: Self.now.addingTimeInterval(-2 * Self.hour))
+        let reuploaded = StravaSegmentsFeature.Source(activityID: "988", uploadedAt: Self.now.addingTimeInterval(-Self.hour))
+        let store = makeStore(state: StravaSegmentsFeature.State(rideId: Self.rideId, source: Self.source, cache: old)) {
+            $0.strava.segmentEfforts = { _ in throw URLError(.notConnectedToInternet) }
+        }
+
+        await store.send(.task(reuploaded)) {
+            $0.source = reuploaded
+            $0.cache = nil
+        }
+        await store.receive(\.cacheLoaded)
+        await store.finish()
+    }
+
+    @Test("The activity going clears what was shown and closes the sheet")
+    func activityGoneClears() async {
+        let store = makeStore(state: StravaSegmentsFeature.State(
+            rideId: Self.rideId, source: Self.source,
+            cache: StravaSegmentCache(efforts: [Self.climb], fetchedAt: Self.now), isSheetPresented: true
+        ))
+
+        await store.send(.activityGone) {
+            $0.source = nil
+            $0.cache = nil
+            $0.isSheetPresented = false
         }
     }
 
@@ -197,10 +247,16 @@ struct StravaSegmentsFeatureTests {
         await store.send(.sheetPresentationChanged(false)) { $0.isSheetPresented = false }
     }
 
-    @Test("The row has nothing to open while Strava is processing")
+    @Test("The row has nothing to open while Strava is processing, or before anything is read")
     func processingRowDoesNotOpen() async {
-        let store = makeStore(state: StravaSegmentsFeature.State(rideId: Self.rideId))
-        await store.send(.rowTapped)
+        let source = StravaSegmentsFeature.Source(activityID: "987", uploadedAt: Self.now.addingTimeInterval(-60))
+        let processing = makeStore(state: StravaSegmentsFeature.State(
+            rideId: Self.rideId, source: source, cache: StravaSegmentCache(efforts: [], fetchedAt: Self.now)
+        ))
+        #expect(processing.state.isProcessing)
+        await processing.send(.rowTapped)
+
+        await makeStore(state: StravaSegmentsFeature.State(rideId: Self.rideId)).send(.rowTapped)
     }
 
     @Test("A segment opens in the Strava app when it's installed")
@@ -300,7 +356,9 @@ struct StravaSegmentsProcessingReproTests {
             #expect(!$0.isProcessing)
             #expect(!$0.showsRow)
         }
-        await clock.run()
+        // The effect has ended: no further sleep or fetch. Not `clock.run()`, whose 0.5 s
+        // real-time budget its background-priority yields can spend on a freshly booted simulator.
+        await store.finish()
         #expect(calls.value == 2)
     }
 
@@ -320,7 +378,8 @@ struct StravaSegmentsProcessingReproTests {
         }
 
         await store.send(.task(source)) { $0.source = source }
-        await store.receive(\.cacheLoaded) { $0.cache = old }
+        // Never shown: it's the deleted activity's.
+        await store.receive(\.cacheLoaded)
         await store.receive(\.fetched) { $0.cache = StravaSegmentCache(efforts: fresh, fetchedAt: now) }
     }
 }

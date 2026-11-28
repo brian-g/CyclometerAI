@@ -63,6 +63,9 @@ struct StravaSegmentsFeature {
     enum Action: Equatable {
         /// S15 appeared with an activity: read the cache, and fetch when it's due.
         case task(Source)
+        /// The ride has no activity to read any more: Strava was disconnected, or the record went.
+        /// What was shown goes with it, the sheet included, as the cache on disk does (PRD §8.12).
+        case activityGone
         /// Pull to refresh on S15.1: always fetches.
         case refresh
         case cacheLoaded(StravaSegmentCache?)
@@ -88,9 +91,11 @@ struct StravaSegmentsFeature {
         Reduce { state, action in
             switch action {
             case .task(let source):
-                state.source = source
-                let rideId = state.rideId
                 let now = date.now
+                state.source = source
+                // What an earlier appearance left on screen goes too when it isn't displayable now.
+                state.cache = StravaSegmentCachePolicy.displayable(state.cache, uploadedAt: source.uploadedAt, now: now)
+                let rideId = state.rideId
                 return .run { [persistenceClient, strava, date, clock] send in
                     let cache: StravaSegmentCache?
                     do {
@@ -99,7 +104,7 @@ struct StravaSegmentsFeature {
                         logger.error("Reading ride \(rideId, privacy: .public)'s Strava segments failed: \(error.localizedDescription, privacy: .public)")
                         cache = nil
                     }
-                    await send(.cacheLoaded(cache))
+                    await send(.cacheLoaded(StravaSegmentCachePolicy.displayable(cache, uploadedAt: source.uploadedAt, now: now)))
                     guard StravaSegmentCachePolicy.needsFetch(cache, uploadedAt: source.uploadedAt, now: now) else { return }
                     await Self.fetchWhileProcessing(rideId: rideId, source: source, strava: strava,
                                                     persistenceClient: persistenceClient, date: date, clock: clock, send: send)
@@ -115,6 +120,12 @@ struct StravaSegmentsFeature {
                 }
                 .cancellable(id: CancelID.load, cancelInFlight: true)
 
+            case .activityGone:
+                state.source = nil
+                state.cache = nil
+                state.isSheetPresented = false
+                return .cancel(id: CancelID.load)
+
             case .cacheLoaded(let cache):
                 state.cache = cache
                 return .none
@@ -124,7 +135,8 @@ struct StravaSegmentsFeature {
                 return .none
 
             case .rowTapped:
-                guard state.showsRow else { return .none }
+                // Not while processing: the row is disabled then, with nothing to list.
+                guard !state.efforts.isEmpty else { return .none }
                 state.isSheetPresented = true
                 return .none
 

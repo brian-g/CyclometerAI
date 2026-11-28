@@ -914,7 +914,7 @@ and the device is online (also when empty and the upload is under ten minutes ol
 (UX.md §S15.1). **As built (#633):** `Features/Rides/StravaSegmentsFeature.swift`, scoped as `RideDetailFeature.State.segments`
 (not optional: it holds the cache, and the parent decides whether there's an activity). `RideDetailFeature.State.stravaSegmentsSource`
 is the activity and its upload time, for a record `synced` with an activity id while `preferences.stravaAccount` is set; the
-view's `.task(id:)` sends `segments(.task(source))` whenever it changes, so an upload finishing on screen brings the row. The
+view's `.task(id:)` sends `segments(.task(source))` whenever it changes, so an upload finishing on screen brings the row, and again on each return to `.active` (nothing runs while the app isn't active); a source gone (disconnected, or the record removed) sends `segments(.activityGone)`, which drops what was shown and closes S15.1. A cache fetched before the upload, or empty with the processing window over, isn't shown while it is refetched (`StravaSegmentCachePolicy.displayable`). The
 rules are `StravaSegmentCachePolicy` (`Clients/Strava/StravaSegmentCache.swift`), a pure enum. There's no reachability check: a
 failed fetch (offline, 429, 404) keeps the cache. While the answer is empty inside the processing window, the fetch effect
 sleeps on `continuousClock` (`processingRetryDelays`: 15, 30, 60, then 120 s) and fetches again, ending with efforts, a
