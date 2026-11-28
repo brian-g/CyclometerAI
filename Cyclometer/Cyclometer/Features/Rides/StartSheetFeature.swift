@@ -312,7 +312,13 @@ struct StartSheetFeature {
         .run { send in
             let start: RouteCoordinate
             do throws(StartSheetWeather.Unavailable) {
-                start = if let route { try await routeStart(route) } else { try await riderPosition() }
+                // A Strava route's start isn't sent to WeatherKit (PRD §8.12, OQ-S4): the rider's
+                // position is asked about, as with no route.
+                if let route, let routeStart = try await routeStart(route) {
+                    start = routeStart
+                } else {
+                    start = try await riderPosition()
+                }
             } catch {
                 await send(.weatherUnavailable(error))
                 return
@@ -333,8 +339,9 @@ struct StartSheetFeature {
     /// rider is now — at home, say, before driving to the trailhead. A route's start is a fixed
     /// coordinate, so it needs no location permission. A route that can't be read, or whose
     /// polyline didn't decode, has no start: `.failed`, never the rider's position instead, which
-    /// would put another place's weather under this route.
-    private func routeStart(_ route: RouteReference) async throws(StartSheetWeather.Unavailable) -> RouteCoordinate {
+    /// would put another place's weather under this route. Nil for a cached Strava route, whose
+    /// points stay on the device.
+    private func routeStart(_ route: RouteReference) async throws(StartSheetWeather.Unavailable) -> RouteCoordinate? {
         let detail: RouteDetail?
         do {
             detail = try await persistenceClient.fetchRoute(route.id)
@@ -342,6 +349,7 @@ struct StartSheetFeature {
             logger.error("fetchRoute failed for \(route.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
             throw .failed
         }
+        if detail?.summary.isStravaRoute == true { return nil }
         guard let start = detail?.coordinates.first else {
             logger.error("fetchRoute found no start for route \(route.id, privacy: .public)")
             throw .failed
