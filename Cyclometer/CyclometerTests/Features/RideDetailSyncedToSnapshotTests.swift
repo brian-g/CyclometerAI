@@ -61,7 +61,9 @@ final class RideDetailSyncedToSnapshotTests: XCTestCase {
         }
         return List {
             if let syncedTo {
-                SyncedToSection(syncedTo: syncedTo, tap: { _ in }, retry: {})
+                Section {
+                    SyncedToRow(syncedTo: syncedTo, tap: { _ in }, retry: {})
+                }
             }
         }
         .tint(Color.cyPrimary)

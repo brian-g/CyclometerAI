@@ -1093,3 +1093,19 @@ the issue's shorthand over the PRD's rule without naming the conflict.
 **Rule.** When a default makes data leave the device (an upload, a share, a write to another app), check it against
 the PRD's consent rules before choosing it, and raise any conflict in planning. Defaulting to "off" for an outward
 action is the safe reading of shorthand like "first ride on".
+
+---
+
+## A state shown on screen needs a way out while the screen is open (2026-11-28, #633)
+
+**What happened.** The spec said an empty segments answer within ten minutes of the upload is "retried the next time
+S15 appears", and I built exactly that. On the device Brian re-uploaded a ride from S15 and watched "Segments appear
+once Strava has processed the ride" stay up until he left and came back. Expected: the segments show on S15 as soon
+as Strava has them.
+
+**Why I missed it.** I took "next appearance" as the whole rule, and never asked how the processing line ends for a
+rider who stays on the screen, which is the common case right after an upload from S15.
+
+**Rule.** For any transient state a screen displays (processing, pending, loading), name what ends it while the
+screen stays open (a poll, a push, a timer) and test that exit with the screen open. A spec's "on the next
+appearance" covers a cache, not a message the rider is looking at.

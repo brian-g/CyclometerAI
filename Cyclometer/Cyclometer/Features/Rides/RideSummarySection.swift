@@ -6,8 +6,9 @@ import SwiftUI
 ///
 /// S10 shows the same section (#645), led by the ride's distance and time, which S15 shows in its
 /// title block instead. Store-free so both screens draw it, and generic over the passes row: S15's
-/// opens the passes sheet, S10 has none.
-struct RideSummarySection<PassesRow: View>: View {
+/// opens the passes sheet, S10 has none. S15 ends the card with Strava Segments and Synced To
+/// (`trailingRows`, #633); S10 has neither.
+struct RideSummarySection<PassesRow: View, TrailingRows: View>: View {
     /// Nil until loaded, or when the read failed: then only `leading` shows.
     let stats: RideStats?
     let unit: UnitSystem
@@ -15,12 +16,27 @@ struct RideSummarySection<PassesRow: View>: View {
     var leading: [SummaryReading] = []
     /// A row under the readings in secondary text, for S10 to say its stats didn't load.
     var note: String? = nil
-    @ViewBuilder let passesRow: (Int) -> PassesRow
+    /// Whether `trailingRows` draws anything: the card shows for them alone.
+    var hasTrailingRows: Bool
+    let passesRow: (Int) -> PassesRow
+    let trailingRows: TrailingRows
+
+    init(stats: RideStats?, unit: UnitSystem, leading: [SummaryReading] = [], note: String? = nil,
+         hasTrailingRows: Bool, @ViewBuilder passesRow: @escaping (Int) -> PassesRow,
+         @ViewBuilder trailingRows: () -> TrailingRows) {
+        self.stats = stats
+        self.unit = unit
+        self.leading = leading
+        self.note = note
+        self.hasTrailingRows = hasTrailingRows
+        self.passesRow = passesRow
+        self.trailingRows = trailingRows()
+    }
 
     var body: some View {
         let readings = leading + (stats?.summaryReadings(unit) ?? [])
         let passes = stats?.vehiclePassCount
-        if !readings.isEmpty || passes != nil || note != nil {
+        if !readings.isEmpty || passes != nil || note != nil || hasTrailingRows {
             Section("Summary") {
                 if !readings.isEmpty {
                     ReadingColumns {
@@ -36,8 +52,18 @@ struct RideSummarySection<PassesRow: View>: View {
                 if let passes {
                     passesRow(passes)
                 }
+                trailingRows
             }
         }
+    }
+}
+
+extension RideSummarySection where TrailingRows == EmptyView {
+    /// S10's Summary: no rows after the passes.
+    init(stats: RideStats?, unit: UnitSystem, leading: [SummaryReading] = [], note: String? = nil,
+         @ViewBuilder passesRow: @escaping (Int) -> PassesRow) {
+        self.init(stats: stats, unit: unit, leading: leading, note: note, hasTrailingRows: false,
+                  passesRow: passesRow) { EmptyView() }
     }
 }
 
@@ -123,6 +149,48 @@ private let previewStats = RideStats(
                                             descentMeters: 398, movingSeconds: 7_100),
                            unit: .metric) { passes in
             LabeledContent("Vehicle Passes", value: passes.formatted())
+        }
+    }
+}
+
+private let previewSyncedTo = RideDetailFeature.SyncedTo(
+    capsules: [.init(destination: .appleHealth, isSent: true), .init(destination: .service(.strava), isSent: true)],
+    status: nil
+)
+
+/// S15's card with Strava (#633): Strava Segments and Synced To after Vehicle Passes.
+#Preview("Strava Segments and Synced To") {
+    List {
+        RideSummarySection(stats: previewStats, unit: .imperial, hasTrailingRows: true) { passes in
+            LabeledContent("Vehicle Passes", value: passes.formatted())
+        } trailingRows: {
+            StravaSegmentsRow(count: 15, prRanks: [1, 2, 3, 2]) {}
+            SyncedToRow(syncedTo: previewSyncedTo, tap: { _ in }, retry: {})
+        }
+    }
+}
+
+/// Just uploaded: Strava is still matching segments.
+#Preview("Strava processing — dark") {
+    List {
+        RideSummarySection(stats: previewStats, unit: .imperial, hasTrailingRows: true) { passes in
+            LabeledContent("Vehicle Passes", value: passes.formatted())
+        } trailingRows: {
+            StravaSegmentsRow(count: 0, prRanks: [], isProcessing: true) {}
+            SyncedToRow(syncedTo: previewSyncedTo, tap: { _ in }, retry: {})
+        }
+    }
+    .preferredColorScheme(.dark)
+}
+
+/// No hero numbers: the card shows for the Strava rows alone.
+#Preview("Strava rows only") {
+    List {
+        RideSummarySection(stats: nil, unit: .imperial, hasTrailingRows: true) { passes in
+            LabeledContent("Vehicle Passes", value: passes.formatted())
+        } trailingRows: {
+            StravaSegmentsRow(count: 6, prRanks: []) {}
+            SyncedToRow(syncedTo: previewSyncedTo, tap: { _ in }, retry: {})
         }
     }
 }

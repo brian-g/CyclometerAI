@@ -5,34 +5,32 @@ import SwiftUI
 /// failed upload or a deleted activity says so on a line under the capsules; a failure has Retry.
 /// No progress: S12.1 shows that.
 ///
-/// A section of its own for now. #633 puts the Strava Segments row above it, in the same card.
-struct SyncedToSection: View {
+/// The last row of the card that starts with Strava Segments (#633); `RideDetailList` builds the card.
+struct SyncedToRow: View {
     let syncedTo: RideDetailFeature.SyncedTo
     let tap: (SyncDestination) -> Void
     let retry: () -> Void
 
     var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                // Side by side as drawn, or the capsules under the label when they don't fit.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.md) {
-                        label
-                        Spacer(minLength: 0)
-                        HStack(spacing: Spacing.xs) { capsules }
-                    }
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        label
-                        HStack(spacing: Spacing.xs) { capsules }
-                    }
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        label
-                        VStack(alignment: .leading, spacing: Spacing.xs) { capsules }
-                    }
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            // Side by side as drawn, or the capsules under the label when they don't fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.md) {
+                    label
+                    Spacer(minLength: 0)
+                    HStack(spacing: Spacing.xs) { capsules }
                 }
-                if let status = syncedTo.status {
-                    StatusLine(status: status, retry: retry)
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    label
+                    HStack(spacing: Spacing.xs) { capsules }
                 }
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    label
+                    VStack(alignment: .leading, spacing: Spacing.xs) { capsules }
+                }
+            }
+            if let status = syncedTo.status {
+                StatusLine(status: status, retry: retry)
             }
         }
     }
@@ -111,7 +109,9 @@ private extension RideDetailFeature.SyncedTo.Capsule {
 
 private func syncedToPreview(_ syncedTo: RideDetailFeature.SyncedTo) -> some View {
     List {
-        SyncedToSection(syncedTo: syncedTo, tap: { _ in }, retry: {})
+        Section {
+            SyncedToRow(syncedTo: syncedTo, tap: { _ in }, retry: {})
+        }
     }
 }
 

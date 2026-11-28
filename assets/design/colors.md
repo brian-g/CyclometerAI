@@ -35,6 +35,11 @@ Primary brand: `#60BD10` · Optimized for outdoor sunlight visibility · WCAG AA
 | `ratingOkayBg` | `#FFF4E0` | Okay background tint |
 | `ratingGood` | `#2E8B08` | Good / success — deep green |
 | `ratingGoodBg` | `#E8F5D9` | Good background tint |
+| **Strava medals** (#633) | | |
+| `medalGold` | `#A08C00` | PR medal, Strava's best time (S15, S15.1) |
+| `medalSilver` | `#86868B` | PR medal, second best |
+| `medalBronze` | `#C2652A` | PR medal, third best |
+| `medalOn` | `#000000` | The rank on a medal's badge |
 | **Heart Rate Zones** | | |
 | `hrZone1` | `#90CAF9` | Zone 1 — Recovery (light blue) |
 | `hrZone2` | `#1976D2` | Zone 2 — Endurance (blue) |
@@ -88,6 +93,11 @@ Primary brand: `#60BD10` · Optimized for outdoor sunlight visibility · WCAG AA
 | `ratingOkayBg` | `#3B2800` | Okay background tint |
 | `ratingGood` | `#60BD10` | Good / success — deep green |
 | `ratingGoodBg` | `#1A3006` | Good background tint |
+| **Strava medals** (#633) | | |
+| `medalGold` | `#FFC83D` | PR medal, Strava's best time (S15, S15.1) |
+| `medalSilver` | `#C7C7CC` | PR medal, second best |
+| `medalBronze` | `#D9925B` | PR medal, third best |
+| `medalOn` | `#000000` | The rank on a medal's badge |
 | **Heart Rate Zones** | | |
 | `hrZone1` | `#64B5F6` | Zone 1 — Recovery (light blue) |
 | `hrZone2` | `#42A5F5` | Zone 2 — Endurance (blue) |
@@ -130,3 +140,16 @@ The island is always black, and its views take the dark row whatever the phone's
 | `textPrimary` `#FFFFFF` | 21.0:1 |
 | `textSecondary` `#A0A0A0` (stale speed, units) | 8.0:1 |
 | `primary` `#6FD11E` (status mark) | 10.8:1 |
+
+#### Strava medals (#633)
+
+The medals are solid SF Symbols (`medal.fill`), and the rank beside one is a badge filled with the medal's colour, its number in `medalOn` (Brian, #633). So each light colour has to clear two bars: WCAG's 3:1 for non-text against the white card, and 4.5:1 for the black rank on it. Dark mode's colours are bright, and black passes on all three there. The KOM/QOM badge (`crown.fill`) is `textSecondary`, its number `textInverted`.
+
+| Token | Symbol on card (light `#FFFFFF` / dark `#1C1C1E`) | `medalOn` on the badge (light / dark) |
+|-------|------|------|
+| `medalGold` | 3.4:1 / 11.0:1 | 6.3:1 / 13.6:1 |
+| `medalSilver` | 3.6:1 / 10.1:1 | 5.8:1 / 12.5:1 |
+| `medalBronze` | 4.1:1 / 6.7:1 | 5.2:1 / 8.2:1 |
+| KOM badge: `textInverted` on `textSecondary` | | 7.5:1 / 8.0:1 |
+
+Light gold and bronze sit apart in hue (52° and 23°). Earlier pairs (`#A87A00`/`#A0522D`, then `#988600`/`#8F3F1F`) read as one colour on the device with the outline symbol (Brian, #633).

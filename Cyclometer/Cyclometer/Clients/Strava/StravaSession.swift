@@ -198,8 +198,14 @@ actor StravaSession {
         case 400, 401:
             // Strava refused the refresh token: the rider revoked access on strava.com, or
             // deauthorized the app. The tokens stay until the rider disconnects or reconnects.
+            // The Strava data cached on the device goes at once, as on disconnecting (PRD §8.12).
             logger.notice("Strava refused a refresh (\(status, privacy: .public)); marking it disconnected")
             markDisconnected()
+            do {
+                try await clearCaches()
+            } catch {
+                logger.error("clearing Strava caches after a refused refresh failed: \(error.localizedDescription, privacy: .public)")
+            }
             throw StravaAuthError.disconnected
         default:
             throw StravaAuthError.tokenService(status: status)

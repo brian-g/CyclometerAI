@@ -135,6 +135,14 @@ struct PersistenceClient: Sendable {
     /// Strava is disconnected (PRD §8.12, DataModel.md §3.8.1). Keeps `Route.stravaRouteID` and
     /// every `RideSyncRecord`.
     var clearStravaCaches: @Sendable () async throws -> Void
+    /// A ride's cached Strava segment efforts (S15, #633). Nil when never fetched, or when past
+    /// `StravaSegmentCachePolicy.maxAge`: expired data is never shown, even before the sweep.
+    var fetchStravaSegments: @Sendable (_ rideId: UUID, _ now: Date) async throws -> StravaSegmentCache?
+    /// Replaces a ride's cached efforts and their fetch time.
+    var saveStravaSegments: @Sendable (UUID, StravaSegmentCache) async throws -> Void
+    /// Deletes the efforts fetched before the date (PRD §8.12's seven-day sweep). Rides only:
+    /// cached Strava routes come with #634.
+    var purgeStravaCaches: @Sendable (_ fetchedBefore: Date) async throws -> Void
     /// Which store, if either, failed to open at launch and is running on a stand-in (#206).
     var storeStatus: @Sendable () -> PersistentStoreStatus
     /// The rider's reset (#206): moves each failed store aside and opens a fresh one where it
@@ -234,6 +242,9 @@ extension PersistenceClient: DependencyKey {
                 try await stores.rideActor.clearStravaCaches()
                 try await stores.routeActor.clearStravaCaches()
             },
+            fetchStravaSegments: { try await stores.rideActor.fetchStravaSegments(id: $0, now: $1) },
+            saveStravaSegments: { try await stores.rideActor.saveStravaSegments(id: $0, cache: $1) },
+            purgeStravaCaches: { try await stores.rideActor.purgeStravaCaches(fetchedBefore: $0) },
             storeStatus: { stores.status },
             resetUnavailableStores: {
                 @Dependency(\.date) var date
@@ -312,6 +323,9 @@ extension PersistenceClient: DependencyKey {
         fetchRouteIdsMissingMapThumbnail: { [] },
         fetchRouteMapThumbnail: { _ in nil },
         clearStravaCaches: {},
+        fetchStravaSegments: { _, _ in nil },
+        saveStravaSegments: { _, _ in },
+        purgeStravaCaches: { _ in },
         storeStatus: { .available },
         resetUnavailableStores: { PersistentStoreReset(preservedStores: [], status: .available) }
     )

@@ -23,6 +23,12 @@ struct RideDetailView: View {
             )
         }
         .task { await store.send(.task).finish() }
+        // Strava's segment efforts (#633), read again whenever the activity changes: an upload
+        // that finishes while S15 is open, or a ride reset after a deletion on Strava.
+        .task(id: store.stravaSegmentsSource) {
+            guard let source = store.stravaSegmentsSource else { return }
+            await store.send(.segments(.task(source))).finish()
+        }
     }
 }
 
@@ -70,7 +76,9 @@ struct RideDetailList<MapHeader: View>: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            RideSummarySection(stats: store.stats, unit: store.unitSystem) { passes in
+            // Strava Segments (#633) and Synced To (#632) end the Summary card (Brian, #633).
+            RideSummarySection(stats: store.stats, unit: store.unitSystem,
+                               hasTrailingRows: store.showsStravaSegments || store.syncedTo != nil) { passes in
                 // A `Button`, not a `NavigationLink`, as it opens a sheet, so the chevron saying
                 // the row opens something is added here (#660), drawn as a link's: at the trailing
                 // edge, beside the label and value when large type stacks them, and greyed with
@@ -93,10 +101,16 @@ struct RideDetailList<MapHeader: View>: View {
                 }
                 .foregroundStyle(Color.cyTextPrimary)
                 .disabled(store.vehiclePasses.isEmpty)
-            }
-            // Under the Summary card, as Design.sketch draws it (#632).
-            if let syncedTo = store.syncedTo {
-                SyncedToSection(syncedTo: syncedTo) { store.send(.syncedToTapped($0)) } retry: { store.send(.syncRetryTapped) }
+            } trailingRows: {
+                if store.showsStravaSegments {
+                    StravaSegmentsRow(count: store.segments.efforts.count, prRanks: store.segments.prRanks,
+                                      isProcessing: store.segments.isProcessing) {
+                        store.send(.segments(.rowTapped))
+                    }
+                }
+                if let syncedTo = store.syncedTo {
+                    SyncedToRow(syncedTo: syncedTo) { store.send(.syncedToTapped($0)) } retry: { store.send(.syncRetryTapped) }
+                }
             }
             RideDetailMetricSections(store: store)
             // Gone for a free ride. A deleted route keeps its name, without a link (#426).
@@ -109,12 +123,6 @@ struct RideDetailList<MapHeader: View>: View {
             } else if let routeName = store.stats?.routeName {
                 Section("Route") {
                     Text(routeName)
-                }
-            }
-            // Strava segments need Accounts, Phase 2 — S20's placeholder idiom.
-            Section("Strava Segments") {
-                LabeledContent("Connect Strava") {
-                    Text("Coming Soon").foregroundStyle(Color.cyTextSecondary)
                 }
             }
         }
@@ -154,6 +162,9 @@ struct RideDetailList<MapHeader: View>: View {
         }
         .sheet(item: $store.scope(state: \.destination?.edit, action: \.destination.edit)) { store in
             RideEditView(store: store)
+        }
+        .sheet(isPresented: $store.segments.isSheetPresented.sending(\.segments.sheetPresentationChanged)) {
+            StravaSegmentsSheet(store: store.scope(state: \.segments, action: \.segments), unitSystem: store.unitSystem)
         }
     }
 }
@@ -406,13 +417,19 @@ struct RideMapView: View {
 /// S15 already pushed on the Rides tab's own stack, as the app hosts it: the Route row is a
 /// `NavigationLink(state:)`, which reports "not presentable" in a plain `NavigationStack` (#426).
 private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.Sensors = .all,
-                               notes: String = "") -> some View {
+                               notes: String = "", strava: RideDetailPreview.Strava? = nil) -> some View {
     let summary = RideListSummary(id: UUID(), title: "River Loop", startedAt: .now.addingTimeInterval(-86_400),
                                   distanceMeters: 12_600, durationSeconds: TimeInterval(RideDetailPreview.seconds))
     let track = sensors == .noTrack ? [] : RideDetailPreview.trackPoints(rideId: summary.id, sensors: sensors)
+    var stats = RideDetailPreview.stats(track: track, sensors: sensors, route: route, notes: notes)
+    stats.stravaRecord = strava.map(RideDetailPreview.stravaRecord)
     return withDependencies {
         $0.defaultFileStorage = .inMemory
     } operation: {
+        if strava != nil {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.connectedServices = [RideDetailPreview.stravaAccount] }
+        }
         var state = RidesFeature.State()
         state.path.append(.ride(RideDetailFeature.State(summary: summary)))
         return RidesNavigationStack(store: Store(initialState: state) {
@@ -420,12 +437,14 @@ private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.
         } withDependencies: {
             $0.persistenceClient = .mock(
                 trackPoints: [summary.id: track],
-                rideStats: [summary.id: RideDetailPreview.stats(track: track, sensors: sensors, route: route, notes: notes)],
+                rideStats: [summary.id: stats],
                 vehiclePassEvents: [summary.id: [RideDetailPreview.pass(rideId: summary.id)]],
                 rides: [summary],
                 routes: route.map { [$0] } ?? [],
                 routeDetails: RouteDetail.previewRouteDetails
             )
+            // Processing: Strava hasn't matched any segments yet.
+            $0.strava = .mock(efforts: [RideDetailPreview.stravaActivityID: strava == .processing ? [] : StravaSegmentEffort.samples])
         })
     }
 }
@@ -460,6 +479,21 @@ private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.
         .preferredColorScheme(.dark)
 }
 
+/// Synced to Strava: Strava Segments and Synced To end the Summary card (#633).
+#Preview("Ride Detail — Strava") {
+    rideDetailPreview(route: nil, strava: .synced)
+}
+
+/// Just uploaded: Strava is still matching segments.
+#Preview("Ride Detail — Strava processing") {
+    rideDetailPreview(route: nil, strava: .processing)
+}
+
+#Preview("Ride Detail — Strava, dark") {
+    rideDetailPreview(route: nil, strava: .synced)
+        .preferredColorScheme(.dark)
+}
+
 /// Ridden on "Summit Climb": the Route section links to its S20 (#426).
 #Preview("Ride Detail — on a route") {
     rideDetailPreview(route: RouteSummary.previewRoutes[1])
@@ -469,6 +503,20 @@ private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.
 /// cadence that follow it.
 private enum RideDetailPreview {
     enum Sensors { case all, gpsOnly, noAltitude, noTrack }
+    /// Synced a day ago, or a minute ago with no segments matched yet.
+    enum Strava { case synced, processing }
+
+    static let stravaActivityID = "987"
+    static let stravaAccount = ConnectedService(
+        serviceType: .strava, keychainIdentifier: StravaConfig.keychainAccount, athleteID: "1",
+        grantedScopes: Set(StravaConfig.requestedScopes), connectedAt: .distantPast
+    )
+
+    static func stravaRecord(_ strava: Strava) -> RideSyncRecord {
+        RideSyncRecord(service: .strava, status: .synced,
+                       syncedAt: .now.addingTimeInterval(strava == .processing ? -60 : -86_400),
+                       remoteActivityId: stravaActivityID)
+    }
 
     static let seconds = 1_800
 

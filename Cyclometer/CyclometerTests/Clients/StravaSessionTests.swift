@@ -219,6 +219,20 @@ struct StravaSessionTests {
         #expect(service.calls.value.count == 1)
     }
 
+    @Test("A refresh Strava refuses deletes the Strava data cached on the device at once (PRD §8.12)")
+    func refusedRefreshClearsCaches() async throws {
+        let clears = LockIsolated(0)
+        let session = Self.makeSession(
+            service: TokenService(["refresh": (400, Data())]),
+            keychain: Self.stored(OAuthTokens(accessToken: "a1", refreshToken: "r1", expiresAt: Self.now)),
+            preferences: Self.connected(),
+            clearCaches: { clears.withValue { $0 += 1 } }
+        )
+
+        await #expect(throws: StravaAuthError.disconnected) { try await session.accessToken() }
+        #expect(clears.value == 1)
+    }
+
     @Test("A failure that isn't a refusal leaves the account connected")
     func transientFailureStaysConnected() async throws {
         let service = TokenService(["refresh": (502, Data())])

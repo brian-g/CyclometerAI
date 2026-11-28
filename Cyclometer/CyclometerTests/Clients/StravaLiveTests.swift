@@ -96,6 +96,23 @@ struct StravaLiveTests {
         }
     }
 
+    /// Whether `GET /segments/:id` carries the rider's best time (#633): the activity answer doesn't
+    /// (#627). Reads the activity, then one segment, a PR effort's when there is one, and prints the
+    /// segment answer's key paths, never a value. Look for `athlete_segment_stats.pr_elapsed_time`
+    /// and `pr_date`.
+    @Test("Prints the key paths of a segment answer", .enabled(if: StravaLive.activityID != nil))
+    func segmentShape() async throws {
+        let activityID = try #require(StravaLive.activityID)
+        let activity = try await Self.rawJSON("activities/\(activityID)?include_all_efforts=true") as? [String: Any] ?? [:]
+        let efforts = (activity["segment_efforts"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+        let effort = try #require(efforts.first { $0["pr_rank"] is NSNumber } ?? efforts.first, "the activity has no segment efforts")
+        let segment = try #require(effort["segment"] as? [String: Any])
+        let segmentID = try #require(segment["id"] as? NSNumber)
+        print("strava live: segment from \(effort["pr_rank"] is NSNumber ? "a PR effort" : "a non-PR effort")")
+        let json = try await Self.rawJSON("segments/\(segmentID)")
+        Self.printShape(of: [json], label: "segment")
+    }
+
     static func rawJSON(_ pathAndQuery: String) async throws -> Any {
         var request = URLRequest(url: try #require(URL(string: "https://www.strava.com/api/v3/\(pathAndQuery)")))
         request.setValue("Bearer \(StravaLive.token ?? "")", forHTTPHeaderField: "Authorization")

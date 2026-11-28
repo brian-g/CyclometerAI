@@ -508,10 +508,12 @@ struct AppFeature {
                 // Uploads a quit or an outage left waiting carry on (#630). Also how the queue
                 // resumes at launch: this runs for the launch's first `.active`, and not from `.task`,
                 // whose `finish()` would cancel a long upload with it.
+                // Strava data past seven days is deleted, at launch and each return (PRD §8.12).
                 let settings = Effect<Action>.merge(
                     .send(.settings(.appBecameActive)),
                     setPairingScansSuspended(false),
-                    state.preferences.canUploadToStrava ? .send(.syncQueue(.resume)) : .none
+                    state.preferences.canUploadToStrava ? .send(.syncQueue(.resume)) : .none,
+                    purgeExpiredStravaData()
                 )
                 // ActivityKit refuses a request from the background, so a ride that started or
                 // resumed there gets its Live Activity now (#308). The ride decides whether it needs one.
@@ -799,6 +801,19 @@ struct AppFeature {
             await bleCSCClient.setPairingScansSuspended(suspended)
             await variaRadarClient.setPairingScansSuspended(suspended)
             await bleHRClient.setPairingScansSuspended(suspended)
+        }
+    }
+
+    /// Deletes Strava data seven days past its fetch (PRD §8.12, Strava API Policy §6.2). A failure
+    /// only logs: reads skip expired data anyway, and the next `.active` tries again.
+    private func purgeExpiredStravaData() -> Effect<Action> {
+        let cutoff = date.now.addingTimeInterval(-StravaSegmentCachePolicy.maxAge)
+        return .run { [persistenceClient] _ in
+            do {
+                try await persistenceClient.purgeStravaCaches(cutoff)
+            } catch {
+                logger.error("purging expired Strava data failed: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
