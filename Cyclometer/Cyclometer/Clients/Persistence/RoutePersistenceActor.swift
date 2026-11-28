@@ -34,11 +34,14 @@ actor RoutePersistenceActor {
         return route.summary
     }
 
-    /// Newest first, matching the rides list. Scalar columns only — `RouteSummary` carries
-    /// no geometry, so this never decodes a polyline blob.
+    /// The library: every route the rider owns, newest first, matching the rides list. Scalar
+    /// columns only — `RouteSummary` carries no geometry, so this never decodes a polyline blob.
+    /// Cached Strava routes aren't the rider's and stay out (#634), which also keeps them out of
+    /// the surface and narrative backfills that run over this list.
     func fetchRoutes() throws -> [RouteSummary] {
         do {
             let descriptor = FetchDescriptor<Route>(
+                predicate: #Predicate { $0.stravaRouteID == nil },
                 sortBy: [SortDescriptor(\.importedAt, order: .reverse)]
             )
             return try modelContext.fetch(descriptor).map(\.summary)
@@ -108,32 +111,92 @@ actor RoutePersistenceActor {
         }
     }
 
-    /// Deletes the Strava segments cached on every route, when Strava is disconnected (PRD
-    /// §8.12). `stravaRouteID` stays: an imported route is GPX the rider chose to keep (OQ-S3), and
-    /// a reconnect re-imports it in place by that id.
-    func clearStravaCaches() throws {
+    // MARK: - Cached Strava routes (#634, DataModel.md §3.8.1)
+
+    /// The cached Strava routes, newest fetch first: what S19's Strava tab shows when Strava
+    /// can't be reached, and what tells it which rows open offline.
+    func fetchStravaRoutes() throws -> [RouteSummary] {
         do {
-            let routes = try modelContext.fetch(FetchDescriptor<Route>(
-                predicate: #Predicate { $0.stravaSegmentsData != nil || $0.stravaSegmentsFetchedAt != nil }
-            ))
-            guard !routes.isEmpty else { return }
-            for route in routes {
-                route.stravaSegmentsData = nil
-                route.stravaSegmentsFetchedAt = nil
-            }
-            try modelContext.save()
+            let descriptor = FetchDescriptor<Route>(
+                predicate: #Predicate { $0.stravaRouteID != nil },
+                sortBy: [SortDescriptor(\.importedAt, order: .reverse)]
+            )
+            return try modelContext.fetch(descriptor).map(\.summary)
         } catch {
-            logger.error("clearStravaCaches failed: \(error.localizedDescription, privacy: .public)")
+            logger.error("fetchStravaRoutes failed: \(error.localizedDescription, privacy: .public)")
             throw error
         }
     }
 
-    /// Routes still without a map thumbnail, newest first (#273) — what
-    /// `RouteMapThumbnail.backfill` works through.
+    /// Writes a Strava route's fetch, whole, under its derived id: inserted the first time,
+    /// replaced in place after that, so `Ride.routeId` on the rides that followed it resolves
+    /// again. `importedAt` and the fetch time are both `fetchedAt`. No surface and no narrative.
+    func saveStravaRoute(_ imported: ImportedRoute, stravaRouteID: String, fetchedAt: Date) throws -> RouteSummary {
+        let id = StravaConfig.routeUUID(stravaRouteID)
+        let route = Route(imported: imported, id: id, importedAt: fetchedAt)
+        route.stravaRouteID = stravaRouteID
+        route.stravaSegmentsFetchedAt = fetchedAt
+        let existing = try routeRow(id: id)
+        try savingChanges("saveStravaRoute", id: id, context: modelContext) {
+            // Delete and insert under the same id rather than copying column by column: the row
+            // is a cache with nothing of the rider's on it, and a new column can't be forgotten.
+            if let existing { modelContext.delete(existing) }
+            modelContext.insert(route)
+        }
+        return route.summary
+    }
+
+    /// Deletes one cached Strava route: Strava answered 404 for it. No-op when it isn't cached.
+    func deleteStravaRoute(stravaRouteID: String) throws {
+        try deleteStravaRoutes("deleteStravaRoute", #Predicate { $0.stravaRouteID == stravaRouteID })
+    }
+
+    /// Deletes the cached Strava routes missing from a list read to its last page: gone from
+    /// Strava, or no longer visible to the app.
+    func deleteStravaRoutes(notIn kept: Set<String>) throws {
+        let cached = try fetchStravaRoutes().compactMap(\.stravaRouteID)
+        let gone = cached.filter { !kept.contains($0) }
+        guard !gone.isEmpty else { return }
+        try deleteStravaRoutes("deleteStravaRoutesNotIn", #Predicate { route in
+            route.stravaRouteID.flatMap { gone.contains($0) } ?? false
+        })
+    }
+
+    /// Deletes every cached Strava route, when Strava is disconnected or refuses a refresh (PRD
+    /// §8.12). A route the rider exported from Strava and opened as a file is a library route
+    /// with no `stravaRouteID`, and stays (OQ-S3).
+    func clearStravaCaches() throws {
+        try deleteStravaRoutes("clearStravaCaches", #Predicate { $0.stravaRouteID != nil })
+    }
+
+    /// Deletes the cached Strava routes fetched before `date`: the seven-day sweep. A row with no
+    /// fetch time can't be dated, so it goes too.
+    func purgeStravaCaches(fetchedBefore date: Date) throws {
+        try deleteStravaRoutes("purgeStravaCaches", #Predicate { route in
+            route.stravaRouteID != nil && (route.stravaSegmentsFetchedAt.flatMap { $0 < date } ?? true)
+        })
+    }
+
+    private func deleteStravaRoutes(_ operation: String, _ predicate: Predicate<Route>) throws {
+        do {
+            let routes = try modelContext.fetch(FetchDescriptor<Route>(predicate: predicate))
+            guard !routes.isEmpty else { return }
+            for route in routes { modelContext.delete(route) }
+            try modelContext.save()
+            logger.notice("\(operation, privacy: .public) deleted \(routes.count, privacy: .public) Strava routes")
+        } catch {
+            logger.error("\(operation, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
+    /// Library routes still without a map thumbnail, newest first (#273) — what
+    /// `RouteMapThumbnail.backfill` works through. Not a cached Strava route: its thumbnail is
+    /// drawn in memory from Strava's summary polyline, and none is stored (#634).
     func routeIdsMissingMapThumbnail() throws -> [UUID] {
         do {
             let descriptor = FetchDescriptor<Route>(
-                predicate: #Predicate { $0.mapThumbnailLight == nil },
+                predicate: #Predicate { $0.mapThumbnailLight == nil && $0.stravaRouteID == nil },
                 sortBy: [SortDescriptor(\.importedAt, order: .reverse)]
             )
             return try modelContext.fetch(descriptor).map(\.id)

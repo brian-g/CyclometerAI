@@ -3,18 +3,19 @@ import SwiftData
 import Testing
 @testable import Cyclometer
 
-/// `PersistenceClient.clearStravaCaches`, run when Strava is disconnected (PRD §8.12,
-/// DataModel.md §3.8.1): the segment data cached on rides and routes goes, and what the rider
-/// keeps stays.
+/// `PersistenceClient`'s Strava caches (PRD §8.12, DataModel.md §3.8.1): disconnecting or a
+/// refused refresh deletes them, the seven-day sweep deletes what's old, and what the rider keeps
+/// stays.
 @Suite("PersistenceClient — Strava caches")
 struct StravaCachePersistenceTests {
-    @Test("Clears segment efforts and route segments, keeping sync records and the Strava route id")
+    @Test("Clearing deletes segment efforts and cached Strava routes, keeping sync records and library routes")
     func clearsCachesKeepsRecords() async throws {
         let (client, stack) = PersistenceClientTests.makeLiveClient()
         let rideId = UUID()
         try await client.createRide(rideId, Date(timeIntervalSince1970: 1_800_000_000), nil)
-        let routeId = try await client.importRoute(RoutePersistenceTests.climbingRoute()).id
+        let libraryId = try await client.importRoute(RoutePersistenceTests.climbingRoute()).id
         let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let strava = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "r-1", fetchedAt)
         let syncRecord = RideSyncRecord(service: .strava, status: .synced, syncedAt: fetchedAt, remoteActivityId: "987")
 
         let seed = ModelContext(stack.container)
@@ -22,10 +23,6 @@ struct StravaCachePersistenceTests {
         ride.stravaSegmentEffortsData = Data("[]".utf8)
         ride.stravaSegmentsFetchedAt = fetchedAt
         ride.syncRecords = [syncRecord]
-        let route = try #require(try seed.fetch(FetchDescriptor<Route>(predicate: #Predicate { $0.id == routeId })).first)
-        route.stravaRouteID = "r-1"
-        route.stravaSegmentsData = Data("[]".utf8)
-        route.stravaSegmentsFetchedAt = fetchedAt
         try seed.save()
 
         try await client.clearStravaCaches()
@@ -36,10 +33,9 @@ struct StravaCachePersistenceTests {
         #expect(clearedRide.stravaSegmentEffortsData == nil)
         #expect(clearedRide.stravaSegmentsFetchedAt == nil)
         #expect(clearedRide.syncRecord(for: .strava)?.remoteActivityId == "987")
-        let clearedRoute = try #require(try check.fetch(FetchDescriptor<Route>(predicate: #Predicate { $0.id == routeId })).first)
-        #expect(clearedRoute.stravaSegmentsData == nil)
-        #expect(clearedRoute.stravaSegmentsFetchedAt == nil)
-        #expect(clearedRoute.stravaRouteID == "r-1")
+        #expect(try await client.fetchRouteSummary(strava.id) == nil)
+        #expect(try await client.fetchStravaRoutes().isEmpty)
+        #expect(try await client.fetchRoutes().map(\.id) == [libraryId])
     }
 
     @Test("With nothing cached, clearing is a no-op")
@@ -110,5 +106,108 @@ struct StravaCachePersistenceTests {
         let recentRide = try #require(try check.fetch(FetchDescriptor<Ride>(predicate: #Predicate { $0.id == recent })).first)
         #expect(recentRide.stravaSegmentsFetchedAt == cutoff.addingTimeInterval(1))
         #expect(recentRide.stravaSegmentEffortsData != nil)
+    }
+
+    // MARK: - Cached Strava routes (#634)
+
+    @Test("A fetched Strava route is stored under its derived id, out of the library")
+    func stravaRouteStored() async throws {
+        let (client, _) = PersistenceClientTests.makeLiveClient()
+        let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let libraryId = try await client.importRoute(RoutePersistenceTests.climbingRoute()).id
+
+        let saved = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "r-1", fetchedAt)
+
+        #expect(saved.id == StravaConfig.routeUUID("r-1"))
+        #expect(saved.stravaRouteID == "r-1")
+        #expect(saved.stravaFetchedAt == fetchedAt)
+        #expect(saved.importedAt == fetchedAt)
+        #expect(saved.terrain != nil)
+        #expect(saved.surface == nil && saved.narrative == nil)
+        #expect(try await client.fetchRoutes().map(\.id) == [libraryId])
+        #expect(try await client.fetchStravaRoutes() == [saved])
+        #expect(try await client.fetchRoute(saved.id)?.coordinates.isEmpty == false)
+    }
+
+    @Test("A Strava route never joins the map thumbnail backfill")
+    func stravaRouteNoStoredThumbnail() async throws {
+        let (client, _) = PersistenceClientTests.makeLiveClient()
+        let libraryId = try await client.importRoute(RoutePersistenceTests.climbingRoute()).id
+        _ = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "r-1", Date())
+
+        #expect(try await client.fetchRouteIdsMissingMapThumbnail() == [libraryId])
+    }
+
+    @Test("A refetch after the purge keeps the id, and the ride that followed the route links to it again")
+    func refetchRelinks() async throws {
+        let (client, stack) = PersistenceClientTests.makeLiveClient()
+        let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "r-1", fetchedAt)
+        let rideId = UUID()
+        try await client.createRide(rideId, fetchedAt, first.reference)
+        let seed = ModelContext(stack.container)
+        let ride = try #require(try seed.fetch(FetchDescriptor<Ride>(predicate: #Predicate { $0.id == rideId })).first)
+        ride.endedAt = fetchedAt.addingTimeInterval(3_600)
+        try seed.save()
+        #expect(try await client.fetchRouteRides(first.id).map(\.id) == [rideId])
+
+        // Expired: the sweep deletes it, and the ride's link dangles.
+        let later = fetchedAt.addingTimeInterval(StravaCachePolicy.maxAge + 60)
+        try await client.purgeStravaCaches(later.addingTimeInterval(-StravaCachePolicy.maxAge))
+        #expect(try await client.fetchRouteSummary(first.id) == nil)
+
+        var renamed = RoutePersistenceTests.climbingRoute()
+        renamed.name = "Renamed on Strava"
+        let again = try await client.saveStravaRoute(renamed, "r-1", later)
+
+        #expect(again.id == first.id)
+        #expect(try await client.fetchRouteSummary(first.id)?.name == "Renamed on Strava")
+        #expect(try await client.fetchRouteRides(first.id).map(\.id) == [rideId])
+        #expect(try await client.fetchStravaRoutes().count == 1)
+    }
+
+    @Test("A refetch inside seven days replaces the row in place")
+    func refetchReplacesInPlace() async throws {
+        let (client, _) = PersistenceClientTests.makeLiveClient()
+        let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "r-1", fetchedAt)
+        let again = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "r-1", fetchedAt.addingTimeInterval(86_400))
+
+        #expect(try await client.fetchStravaRoutes() == [again])
+    }
+
+    @Test("The sweep deletes Strava routes fetched before the cutoff, keeping newer ones and the library")
+    func purgeDeletesOldStravaRoutes() async throws {
+        let (client, _) = PersistenceClientTests.makeLiveClient()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cutoff = now.addingTimeInterval(-StravaCachePolicy.maxAge)
+        let libraryId = try await client.importRoute(RoutePersistenceTests.climbingRoute()).id
+        _ = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "old", cutoff.addingTimeInterval(-1))
+        let recent = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), "recent", cutoff.addingTimeInterval(1))
+
+        try await client.purgeStravaCaches(cutoff)
+
+        #expect(try await client.fetchStravaRoutes() == [recent])
+        #expect(try await client.fetchRoutes().map(\.id) == [libraryId])
+    }
+
+    @Test("Deleting by Strava id, and keeping only a full list's routes, touch Strava rows alone")
+    func deletesGoneStravaRoutes() async throws {
+        let (client, _) = PersistenceClientTests.makeLiveClient()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let libraryId = try await client.importRoute(RoutePersistenceTests.climbingRoute()).id
+        for id in ["a", "b", "c"] {
+            _ = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(), id, now)
+        }
+
+        try await client.deleteStravaRoute("a")
+        #expect(Set(try await client.fetchStravaRoutes().compactMap(\.stravaRouteID)) == ["b", "c"])
+
+        try await client.deleteStravaRoutesNotIn(["c", "z"])
+        #expect(try await client.fetchStravaRoutes().compactMap(\.stravaRouteID) == ["c"])
+        #expect(try await client.fetchRoutes().map(\.id) == [libraryId])
+
+        try await client.deleteStravaRoute("unknown")
+        #expect(try await client.fetchStravaRoutes().count == 1)
     }
 }

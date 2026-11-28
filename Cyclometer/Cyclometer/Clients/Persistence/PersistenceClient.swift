@@ -101,7 +101,8 @@ struct PersistenceClient: Sendable {
     /// Persists a parsed `.gpx` (#191) and hands back the stored summary, whose id the
     /// importing screen needs to select what it just imported.
     var importRoute: @Sendable (ImportedRoute) async throws -> RouteSummary
-    /// Every saved route, newest first, without geometry — S19's list and filters.
+    /// Every library route, newest first, without geometry — S19's list and filters. Never a
+    /// cached Strava route (#634).
     var fetchRoutes: @Sendable () async throws -> [RouteSummary]
     /// One route with its polyline and cues, for S20 and ride start. Nil when the id no
     /// longer resolves, which a `Ride.routeId` legitimately may.
@@ -131,18 +132,26 @@ struct PersistenceClient: Sendable {
     /// One route's map thumbnail, or nil when it has none yet. Read per row, like
     /// `fetchRideMapThumbnail`, so `fetchRoutes` never pulls every route's images (#273).
     var fetchRouteMapThumbnail: @Sendable (UUID) async throws -> RideMapThumbnailData?
-    /// Deletes the Strava data cached on rides and routes (segment efforts, route segments) when
-    /// Strava is disconnected (PRD §8.12, DataModel.md §3.8.1). Keeps `Route.stravaRouteID` and
-    /// every `RideSyncRecord`.
+    /// Deletes all Strava data on the device when Strava is disconnected or refuses a refresh (PRD
+    /// §8.12, DataModel.md §3.8.1): rides' segment efforts and every cached Strava route. Keeps
+    /// every `RideSyncRecord`, and library routes.
     var clearStravaCaches: @Sendable () async throws -> Void
     /// A ride's cached Strava segment efforts (S15, #633). Nil when never fetched, or when past
     /// `StravaSegmentCachePolicy.maxAge`: expired data is never shown, even before the sweep.
     var fetchStravaSegments: @Sendable (_ rideId: UUID, _ now: Date) async throws -> StravaSegmentCache?
     /// Replaces a ride's cached efforts and their fetch time.
     var saveStravaSegments: @Sendable (UUID, StravaSegmentCache) async throws -> Void
-    /// Deletes the efforts fetched before the date (PRD §8.12's seven-day sweep). Rides only:
-    /// cached Strava routes come with #634.
+    /// Deletes the Strava data fetched before the date (PRD §8.12's seven-day sweep): rides'
+    /// efforts and cached Strava routes.
     var purgeStravaCaches: @Sendable (_ fetchedBefore: Date) async throws -> Void
+    /// The cached Strava routes, newest fetch first (S19's Strava tab, #634).
+    var fetchStravaRoutes: @Sendable () async throws -> [RouteSummary]
+    /// Writes a fetched Strava route under its derived id, replacing an earlier fetch in place.
+    var saveStravaRoute: @Sendable (_ route: ImportedRoute, _ stravaRouteID: String, _ fetchedAt: Date) async throws -> RouteSummary
+    /// Deletes one cached Strava route, which Strava answered 404 for.
+    var deleteStravaRoute: @Sendable (_ stravaRouteID: String) async throws -> Void
+    /// Deletes the cached Strava routes missing from a list read to its last page.
+    var deleteStravaRoutesNotIn: @Sendable (_ kept: Set<String>) async throws -> Void
     /// Which store, if either, failed to open at launch and is running on a stand-in (#206).
     var storeStatus: @Sendable () -> PersistentStoreStatus
     /// The rider's reset (#206): moves each failed store aside and opens a fresh one where it
@@ -244,7 +253,14 @@ extension PersistenceClient: DependencyKey {
             },
             fetchStravaSegments: { try await stores.rideActor.fetchStravaSegments(id: $0, now: $1) },
             saveStravaSegments: { try await stores.rideActor.saveStravaSegments(id: $0, cache: $1) },
-            purgeStravaCaches: { try await stores.rideActor.purgeStravaCaches(fetchedBefore: $0) },
+            purgeStravaCaches: {
+                try await stores.rideActor.purgeStravaCaches(fetchedBefore: $0)
+                try await stores.routeActor.purgeStravaCaches(fetchedBefore: $0)
+            },
+            fetchStravaRoutes: { try await stores.routeActor.fetchStravaRoutes() },
+            saveStravaRoute: { try await stores.routeActor.saveStravaRoute($0, stravaRouteID: $1, fetchedAt: $2) },
+            deleteStravaRoute: { try await stores.routeActor.deleteStravaRoute(stravaRouteID: $0) },
+            deleteStravaRoutesNotIn: { try await stores.routeActor.deleteStravaRoutes(notIn: $0) },
             storeStatus: { stores.status },
             resetUnavailableStores: {
                 @Dependency(\.date) var date
@@ -326,6 +342,10 @@ extension PersistenceClient: DependencyKey {
         fetchStravaSegments: { _, _ in nil },
         saveStravaSegments: { _, _ in },
         purgeStravaCaches: { _ in },
+        fetchStravaRoutes: { [] },
+        saveStravaRoute: { _, _, _ in RouteSummary.empty },
+        deleteStravaRoute: { _ in },
+        deleteStravaRoutesNotIn: { _ in },
         storeStatus: { .available },
         resetUnavailableStores: { PersistentStoreReset(preservedStores: [], status: .available) }
     )
