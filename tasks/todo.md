@@ -3595,3 +3595,6 @@ Review (2026-11-28):
   `pr_date` (subscriber account). Brian: don't show it (one read per segment). `bestElapsedSeconds`/`bestDate` removed
   from `StravaSegmentEffort`; PRD/UX/DataModel record it. Live-check script now runs serially: on a parallel clone the
   `print` lines were lost.
+- /code-review --fix (2026-11-28): 11 fixed (committed). Brian on the two skipped: a 404 clears the segments
+  (saved empty, `activityGone`), and pull to refresh fetches once. Full CyclometerTests: 3408 passed, 1 failed
+  (`finishStatsNeverStored`, known).

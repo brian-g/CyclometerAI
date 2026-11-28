@@ -11,7 +11,7 @@ private let logger = Logger.cyclometer(.persistence)
 /// `RideDetailFeature`'s `segments` child (TCA.md §4.15). The parent says when the ride has an
 /// activity to read (`Source`): synced to Strava while Strava is connected. Each time S15 appears
 /// with one, the cache is read, and fetched again when `StravaSegmentCachePolicy` says so. A
-/// failed fetch (offline, rate-limited, a 404) keeps what was cached. While Strava is still
+/// failed fetch (offline, rate-limited, a server error) keeps what was cached; a 404 clears it. While Strava is still
 /// matching segments after the upload, S15 keeps fetching on a backoff, so the efforts appear
 /// on screen without leaving it (Brian, #633).
 @Reducer
@@ -63,10 +63,12 @@ struct StravaSegmentsFeature {
     enum Action: Equatable {
         /// S15 appeared with an activity: read the cache, and fetch when it's due.
         case task(Source)
-        /// The ride has no activity to read any more: Strava was disconnected, or the record went.
+        /// The ride has no activity to read any more: Strava was disconnected, the record went, or
+        /// Strava answered 404 (deleted there, or private without `activity:read_all`).
         /// What was shown goes with it, the sheet included, as the cache on disk does (PRD §8.12).
         case activityGone
-        /// Pull to refresh on S15.1: always fetches.
+        /// Pull to refresh on S15.1: always fetches, once, so the spinner ends with the answer. The
+        /// processing poll is `task`'s.
         case refresh
         case cacheLoaded(StravaSegmentCache?)
         case fetched(StravaSegmentCache)
@@ -114,9 +116,10 @@ struct StravaSegmentsFeature {
             case .refresh:
                 guard let source = state.source else { return .none }
                 let rideId = state.rideId
-                return .run { [persistenceClient, strava, date, clock] send in
-                    await Self.fetchWhileProcessing(rideId: rideId, source: source, strava: strava,
-                                                    persistenceClient: persistenceClient, date: date, clock: clock, send: send)
+                let now = date.now
+                return .run { [persistenceClient, strava] send in
+                    await Self.fetch(rideId: rideId, activityID: source.activityID, now: now,
+                                     strava: strava, persistenceClient: persistenceClient, send: send)
                 }
                 .cancellable(id: CancelID.load, cancelInFlight: true)
 
@@ -180,9 +183,11 @@ struct StravaSegmentsFeature {
     }
 
     /// Fetches the efforts, saves them, and shows them; returns what it showed. A failed fetch
-    /// keeps the cache and returns nil: offline, rate-limited, or the activity unreadable
-    /// (deleted, or private without the scope). A failed save still shows the answer: the next
-    /// appearance fetches again.
+    /// keeps the cache and returns nil: offline, rate-limited, a server error. A 404 clears it
+    /// instead and returns nil: the activity was deleted on Strava, or is private without
+    /// `activity:read_all`, and either way nothing of it may be shown. Clearing keeps a deletion
+    /// on Strava inside the policy's 48 hours (PRD §8.12, Brian, #633). A failed save still shows
+    /// the answer: the next appearance fetches again.
     @discardableResult
     private static func fetch(
         rideId: UUID, activityID: String, now: Date,
@@ -194,18 +199,37 @@ struct StravaSegmentsFeature {
             efforts = try await strava.segmentEfforts(activityID)
         } catch is CancellationError {
             return nil
+        } catch StravaError.http(status: 404) {
+            logger.notice("Ride \(rideId, privacy: .public)'s Strava activity answered 404 (deleted, or private); clearing its segments")
+            // Saved empty, so the next appearance inside a day doesn't ask again; cleared on
+            // screen as gone, not shown as an empty answer, which inside the processing window
+            // would read as processing.
+            do {
+                try await persistenceClient.saveStravaSegments(rideId, StravaSegmentCache(efforts: [], fetchedAt: now))
+            } catch {
+                logger.error("Clearing ride \(rideId, privacy: .public)'s Strava segments failed: \(error.localizedDescription, privacy: .public)")
+            }
+            await send(.activityGone)
+            return nil
         } catch {
             logger.notice("Fetching ride \(rideId, privacy: .public)'s Strava segments failed: \(error.localizedDescription, privacy: .public); keeping the cache")
             return nil
         }
         let cache = StravaSegmentCache(efforts: efforts, fetchedAt: now)
+        await show(cache, rideId: rideId, persistenceClient: persistenceClient, send: send)
+        return cache
+    }
+
+    /// Saves `cache` over the ride's and shows it.
+    private static func show(
+        _ cache: StravaSegmentCache, rideId: UUID, persistenceClient: PersistenceClient, send: Send<Action>
+    ) async {
         do {
             try await persistenceClient.saveStravaSegments(rideId, cache)
         } catch {
             logger.error("Saving ride \(rideId, privacy: .public)'s Strava segments failed: \(error.localizedDescription, privacy: .public)")
         }
         await send(.fetched(cache))
-        return cache
     }
 }
 

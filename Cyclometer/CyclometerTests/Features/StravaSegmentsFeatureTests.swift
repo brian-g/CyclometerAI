@@ -172,7 +172,7 @@ struct StravaSegmentsFeatureTests {
         }
     }
 
-    @Test("A failed fetch (offline, 429, 404) keeps the cache")
+    @Test("A failed fetch (offline, 429, 5xx) keeps the cache")
     func failedFetchKeepsCache() async {
         let stale = StravaSegmentCache(efforts: [Self.climb], fetchedAt: Self.now.addingTimeInterval(-25 * Self.hour))
         let saved = LockIsolated<[StravaSegmentCache]>([])
@@ -198,6 +198,45 @@ struct StravaSegmentsFeatureTests {
         await store.send(.refresh)
         await store.receive(\.fetched) { $0.cache = fresh }
         #expect(saved.value == [fresh])
+    }
+
+    @Test("A 404 (deleted on Strava, or private) clears what was shown, closes the sheet and saves an empty answer")
+    func notFoundClears() async {
+        let stale = StravaSegmentCache(efforts: [Self.climb], fetchedAt: Self.now.addingTimeInterval(-25 * Self.hour))
+        let saved = LockIsolated<[StravaSegmentCache]>([])
+        // No efforts scripted for the activity: the mock answers 404.
+        let store = makeStore(cache: stale, saved: saved)
+
+        await store.send(.task(Self.source)) { $0.source = Self.source }
+        await store.receive(\.cacheLoaded) { $0.cache = stale }
+        await store.receive(\.activityGone) {
+            $0.source = nil
+            $0.cache = nil
+        }
+        #expect(saved.value == [StravaSegmentCache(efforts: [], fetchedAt: Self.now)])
+    }
+
+    @Test("Pull to refresh inside the processing window fetches once, so the spinner ends")
+    func refreshFetchesOnce() async {
+        let source = StravaSegmentsFeature.Source(activityID: "987", uploadedAt: Self.now.addingTimeInterval(-60))
+        let calls = LockIsolated(0)
+        let store = makeStore(
+            state: StravaSegmentsFeature.State(rideId: Self.rideId, source: source)
+        ) {
+            // Never advanced: a poll would wait on it, and `finish` would time out.
+            $0.continuousClock = TestClock()
+            $0.strava.segmentEfforts = { _ in
+                calls.withValue { $0 += 1 }
+                return []
+            }
+        }
+
+        await store.send(.refresh)
+        await store.receive(\.fetched) {
+            $0.cache = StravaSegmentCache(efforts: [], fetchedAt: Self.now)
+        }
+        await store.finish()
+        #expect(calls.value == 1)
     }
 
     @Test("Pull to refresh before any activity does nothing")

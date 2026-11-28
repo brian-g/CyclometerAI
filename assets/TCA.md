@@ -916,10 +916,11 @@ and the device is online (also when empty and the upload is under ten minutes ol
 is the activity and its upload time, for a record `synced` with an activity id while `preferences.stravaAccount` is set; the
 view's `.task(id:)` sends `segments(.task(source))` whenever it changes, so an upload finishing on screen brings the row, and again on each return to `.active` (nothing runs while the app isn't active); a source gone (disconnected, or the record removed) sends `segments(.activityGone)`, which drops what was shown and closes S15.1. A cache fetched before the upload, or empty with the processing window over, isn't shown while it is refetched (`StravaSegmentCachePolicy.displayable`). The
 rules are `StravaSegmentCachePolicy` (`Clients/Strava/StravaSegmentCache.swift`), a pure enum. There's no reachability check: a
-failed fetch (offline, 429, 404) keeps the cache. While the answer is empty inside the processing window, the fetch effect
+failed fetch (offline, 429, 5xx) keeps the cache; a 404 (deleted on Strava, or private without `activity:read_all`)
+saves an empty answer and sends `activityGone`. While the answer is empty inside the processing window, the fetch effect
 sleeps on `continuousClock` (`processingRetryDelays`: 15, 30, 60, then 120 s) and fetches again, ending with efforts, a
 fetch past the window, a failure, or the view's task being cancelled. A cache fetched before the upload is refetched. The sheet is `isSheetPresented` on the child, not a `Destination` case, so pull
-to refresh updates the one cache. `PersistenceClient.fetchStravaSegments(rideId, now)` returns nil past seven days, before any
+to refresh updates the one cache. Refresh fetches once, so its spinner ends with the answer; the processing poll is `task`'s. `PersistenceClient.fetchStravaSegments(rideId, now)` returns nil past seven days, before any
 sweep. `AppFeature` runs `purgeStravaCaches(fetchedBefore: now − 7 days)` on each `.active`; cached Strava routes join it with
 #634. `StravaSession.refresh` clears the caches when Strava refuses a refresh, as disconnecting does. S20 has no segments: dropped from Phase 2 (#637). `RouteDetailFeature` still refetches a Strava
 route it shows that is more than a day old, when the device is online (PRD §8.12), replacing the row in place, and
