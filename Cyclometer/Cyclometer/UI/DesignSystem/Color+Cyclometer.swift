@@ -50,4 +50,15 @@ extension Color {
         default:    return Color("cyMapGrade5")
         }
     }
+
+    /// A Strava PR medal's colour for rank 1–3: gold, silver, bronze (#633). `cyTextTertiary`
+    /// otherwise, which no medal is drawn for.
+    static func medal(rank: Int) -> Color {
+        switch rank {
+        case 1: return .cyMedalGold
+        case 2: return .cyMedalSilver
+        case 3: return .cyMedalBronze
+        default: return .cyTextTertiary
+        }
+    }
 }

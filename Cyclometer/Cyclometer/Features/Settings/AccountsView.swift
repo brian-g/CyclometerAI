@@ -77,12 +77,7 @@ private struct ConnectedContent: View {
             }
 
             Section {
-                Image(.stravaPoweredBy)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(.horizontal, Spacing.xl)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Powered by Strava")
+                PoweredByStravaFooter()
             }
             .listRowBackground(Color.clear)
         }

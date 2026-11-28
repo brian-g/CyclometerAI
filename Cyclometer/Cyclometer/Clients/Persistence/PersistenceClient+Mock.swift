@@ -21,6 +21,7 @@ extension PersistenceClient {
         ridesWithStravaWork: [StravaWorkItem] = [],
         routeIdsMissingMapThumbnail: [UUID] = [],
         routeMapThumbnails: [UUID: RideMapThumbnailData] = [:],
+        stravaSegments: [UUID: StravaSegmentCache] = [:],
         onFlush: @escaping @Sendable ([TrackPointDTO]) -> Void = { _ in },
         onCreateRide: @escaping @Sendable (UUID, Date, RouteReference?) -> Void = { _, _, _ in },
         onUpdateRideSummary: @escaping @Sendable (RideSummaryUpdate) -> Void = { _ in },
@@ -43,6 +44,8 @@ extension PersistenceClient {
         onSaveRouteNarrative: @escaping @Sendable (UUID, String) -> Void = { _, _ in },
         onSaveRouteMapThumbnail: @escaping @Sendable (UUID, Data, Data) -> Void = { _, _, _ in },
         onClearStravaCaches: @escaping @Sendable () -> Void = {},
+        onSaveStravaSegments: @escaping @Sendable (UUID, StravaSegmentCache) -> Void = { _, _ in },
+        onPurgeStravaCaches: @escaping @Sendable (Date) -> Void = { _ in },
         backfilledRouteCount: Int = 0,
         storeStatus: PersistentStoreStatus = .available,
         storeReset: PersistentStoreReset = PersistentStoreReset(preservedStores: [], status: .available)
@@ -110,6 +113,11 @@ extension PersistenceClient {
             fetchRouteIdsMissingMapThumbnail: { routeIdsMissingMapThumbnail },
             fetchRouteMapThumbnail: { routeMapThumbnails[$0] },
             clearStravaCaches: { onClearStravaCaches() },
+            fetchStravaSegments: { id, now in
+                stravaSegments[id].flatMap { StravaSegmentCachePolicy.isExpired(fetchedAt: $0.fetchedAt, now: now) ? nil : $0 }
+            },
+            saveStravaSegments: { onSaveStravaSegments($0, $1) },
+            purgeStravaCaches: { onPurgeStravaCaches($0) },
             storeStatus: { storeStatus },
             resetUnavailableStores: { storeReset }
         )

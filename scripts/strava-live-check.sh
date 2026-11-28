@@ -41,6 +41,9 @@ trap revoke EXIT
 
 echo "Building"
 cd Cyclometer || exit 1
+# Not in parallel: a parallel run puts the tests on a clone of the simulator, and a clone's
+# `print` reaches neither this terminal nor the result bundle, so the "strava live:" lines vanish.
 xcodebuild test -project Cyclometer.xcodeproj -scheme Cyclometer \
   -destination "id=$(../scripts/test-simulator.sh)" -collect-test-diagnostics never \
+  -parallel-testing-enabled NO \
   -only-testing:CyclometerTests/StravaLiveTests 2>&1 | grep -E "strava live:|Test case|error|failed"

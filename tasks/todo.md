@@ -3559,3 +3559,42 @@ Review (2026-11-27):
   Full CyclometerTests: 3354 passed, 1 failed (`finishStatsNeverStored`, known).
 - Brian on the skipped findings: account switch — don't fix; baseline alignment — don't fix, centred is fine. Both
   recorded in UX §S15's as-built notes.
+
+---
+
+## #633 — S15 Strava segment efforts (2026-11-28)
+
+Plan: `~/.claude/plans/cached-jumping-finch-…md`. Decisions (Brian): best time → live-check `GET /segments/:id` first;
+hidden efforts filtered; S15.1 rows add distance · grade, PR `medal` + (rank), KOM separate (`crown` + (rank));
+medal tokens proposed by Claude.
+
+- [x] Step 0: `StravaLiveTests.segmentShape` (prints the segment answer's key paths) — **Brian to run with a token**
+- [x] Persistence: `fetchStravaSegments` (nil past 7 days), `saveStravaSegments`, `purgeStravaCaches(fetchedBefore:)`
+- [x] Expiry sweep on `.active` (AppFeature); refused refresh clears caches (StravaSession)
+- [x] `StravaSegmentsFeature` + `StravaSegmentCachePolicy`; `RideDetailFeature.segments`, `stravaSegmentsSource`
+- [x] Views: `StravaSegmentsRow`, `StravaSegmentsSheet`, card with `SyncedToRow` (renamed from `SyncedToSection`),
+      `PoweredByStravaFooter` shared with S12.1; `cyMedalGold/Silver/Bronze` + colors.md
+- [x] Docs: UX §S15/§S15.1, PRD §8.12 (0.6.31), DataModel §3.8.1, TCA §4.15
+- [x] Tests: policy, feature, RideDetail source, persistence, expiry, refused refresh; snapshots (card ×4, sheet ×3);
+      S15 full-screen references re-recorded (only the "Coming Soon" placeholder went)
+- [ ] Brian: device run; live check result → best-time decision
+- [ ] Full CyclometerTests, then commit → PR → review
+- [ ] Issue #633 text (best-time bullet, fixtures done-when) — wording to Brian first
+
+Review (2026-11-28):
+- Device (Brian): processing line never cleared on S15 after a re-upload → fixed (refetch on a backoff while
+  processing, a last fetch past the window, a cache older than the upload refetched); repro test first. Lesson added.
+- Brian's design notes, all done: Strava rows in the Summary card; small hero time; PR and KOM badges on separate
+  lines; solid symbols; rank as a badge in the award's colour, raised and tucked against it; light gold/bronze
+  re-tuned twice (`#A08C00`, `#86868B`, `#C2652A`, rank text `cyMedalOn`); Strava previews on S15 and the Summary
+  section. Device (Brian): good.
+- Full CyclometerTests: 3398 passed, 2 failed (`finishStatsNeverStored`, known; `testRideDashboardPausedSensorMissing`),
+  both pass alone.
+- Open: best-time live check (`scripts/strava-live-check.sh`, `segmentShape`).
+- Best time (2026-11-28): `segmentShape` showed `GET /segments/:id` carries `athlete_segment_stats.pr_elapsed_time` and
+  `pr_date` (subscriber account). Brian: don't show it (one read per segment). `bestElapsedSeconds`/`bestDate` removed
+  from `StravaSegmentEffort`; PRD/UX/DataModel record it. Live-check script now runs serially: on a parallel clone the
+  `print` lines were lost.
+- /code-review --fix (2026-11-28): 11 fixed (committed). Brian on the two skipped: a 404 clears the segments
+  (saved empty, `activityGone`), and pull to refresh fetches once. Full CyclometerTests: 3408 passed, 1 failed
+  (`finishStatsNeverStored`, known).

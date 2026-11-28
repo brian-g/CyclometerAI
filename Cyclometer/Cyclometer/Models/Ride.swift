@@ -144,6 +144,23 @@ final class Ride {
     var stravaSegmentEffortsData: Data?
     var stravaSegmentsFetchedAt: Date?
 
+    /// The cached efforts and their fetch time; nil when never fetched or unreadable (#633).
+    var stravaSegmentCache: StravaSegmentCache? {
+        guard let fetchedAt = stravaSegmentsFetchedAt,
+              let efforts = column("stravaSegmentEffortsData").read([StravaSegmentEffort].self, from: stravaSegmentEffortsData)
+        else { return nil }
+        return StravaSegmentCache(efforts: efforts, fetchedAt: fetchedAt)
+    }
+
+    /// Replaces the cache. Unlike the rider's own columns, bytes this build can't read are
+    /// overwritten: they are Strava's, and Strava answers again. An answer that doesn't encode
+    /// leaves the cache as it was.
+    func replaceStravaSegmentCache(with cache: StravaSegmentCache) {
+        guard let data = column("stravaSegmentEffortsData").encode(cache.efforts) else { return }
+        stravaSegmentEffortsData = data
+        stravaSegmentsFetchedAt = cache.fetchedAt
+    }
+
     // MARK: - State
     var recordingState: RecordingState
     /// Whether the current `.paused` state was auto-triggered (stoplight, #102)

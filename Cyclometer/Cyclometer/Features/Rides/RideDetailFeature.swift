@@ -79,10 +79,27 @@ struct RideDetailFeature {
         var healthPresence: HealthWorkoutPresence?
         /// The Strava activity was found deleted on Strava when the rider tapped it (#632).
         var isStravaActivityDeleted = false
+        /// The Strava Segments row and its S15.1 sheet (#633).
+        var segments: StravaSegmentsFeature.State
 
         init(summary: RideListSummary) {
             self.summary = summary
+            self.segments = StravaSegmentsFeature.State(rideId: summary.id)
         }
+
+        /// The activity S15 reads segment efforts from (#633): a ride synced to Strava, while
+        /// Strava is connected. Nil hides the row. Follows the live record, so an upload that
+        /// finishes while S15 is open brings the row.
+        var stravaSegmentsSource: StravaSegmentsFeature.Source? {
+            guard preferences.stravaAccount != nil,
+                  let record = stravaRecord, record.status == .synced,
+                  let activityID = record.remoteActivityId else { return nil }
+            return StravaSegmentsFeature.Source(activityID: activityID, uploadedAt: record.syncedAt)
+        }
+
+        /// Whether the Strava Segments row shows (UX §S15): an activity, and efforts or a ride
+        /// Strava is still processing.
+        var showsStravaSegments: Bool { stravaSegmentsSource != nil && segments.showsRow }
 
         /// Whether S15 keeps room for the map header (#538): once a drawable track has loaded,
         /// and while the track is still loading for a ride that covered ground, so the title
@@ -214,6 +231,7 @@ struct RideDetailFeature {
         case editFailed
         case editReverted(title: String, notes: String)
         case destination(PresentationAction<Destination.Action>)
+        case segments(StravaSegmentsFeature.Action)
         case delegate(Delegate)
 
         enum Delegate: Equatable {
@@ -276,6 +294,9 @@ struct RideDetailFeature {
     }
 
     var body: some ReducerOf<Self> {
+        Scope(state: \.segments, action: \.segments) {
+            StravaSegmentsFeature()
+        }
         Reduce { state, action in
             switch action {
 
@@ -537,7 +558,7 @@ struct RideDetailFeature {
                 state.stats?.notes = notes
                 return .none
 
-            case .destination, .delegate:
+            case .destination, .segments, .delegate:
                 return .none
             }
         }

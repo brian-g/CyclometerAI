@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-11-28 — §S15 Strava Segments and §S15.1 built (#633): the row heads the Synced To card; S15.1's rows add distance and grade under the name and a KOM/QOM badge (`crown` + rank) beside the PR medal (`medal` + rank, gold/silver/bronze); hidden efforts aren't listed; no best time (one read per segment)  
 **Updated:** 2026-11-27 — §S15 Synced To, §S14's Sync swipe and §S12.1's Uploads section built (#632): S15 shows no progress (a ride on its way is drawn sent) and a failure on a line under the capsules, with Retry; a grey capsule sends at once; Apple Health is filled for another source's workout too; a Strava activity deleted on Strava is found when its capsule is tapped and the ride offered again. Progress is on S12.1.  
 **Updated:** 2026-11-27 — §S10 Sync To built (#631): capsules between Notes and Summary, as Design.sketch's Sync Options frame draws them; a disconnected service reconnects in place rather than opening S12.1; never chosen, Apple Health starts on and a service off. The Locked state waits for #667.  
 **Updated:** 2026-11-25 — §S12 Accounts and §S12.1 built (#629): one row per supported service (Strava), after Cadence Zones; S12.1's Permissions copy.  
@@ -1566,9 +1567,18 @@ Sections appear on screen in the order listed below.
 - Route section: the route the ride followed, a link to its S20. A route deleted since shows its name with no link; a free ride has no section (#426)
 - **Vehicle pass summary:** Show count of vehicle passes, with the ability to navigate to show the details of each pass. The time of the pass, the speed of the vehicle at time of pass. Shown as a sheet. No tap on a pass. This section is hidden with no radar. 
 - **Strava Segments** (Phase 2, PRD §8.12), for a ride synced to Strava: the first row of the card that ends with Synced To, as Design.sketch — S15 - Ride Detail (Alternative) draws it. "Strava Segments", with the ride's awards under it: one SF Symbol `medal` per effort with a PR medal (Strava's 1st–3rd best), up to 5, then "…". The number of segments and a chevron trail. Opens S15.1. While Strava hasn't processed the ride, "Segments appear once Strava has processed the ride" replaces the count; the row is hidden when the activity has no segments. No "Powered by Strava" mark on the row (Brian, #637): S15.1 carries it, and Strava's app review (#288) decides whether the row needs one too
+  - **As built (#633):**
+    - **Place:** in the Summary card, after Vehicle Passes, with Synced To under it (Brian, #633), rather than a card of their own as Sketch draws them. The card shows for these rows alone when there are no hero numbers.
+    - **Shown:** for a ride synced to Strava (a record with an activity id) while Strava is connected, once its efforts have been read: hidden while the first fetch is in flight, when the activity has none, and when every effort is hidden. Follows the live record, so an upload that finishes while S15 is open brings the row.
+    - **Hidden efforts:** efforts Strava marks hidden aren't counted, medalled or listed, as Strava's activity page leaves them out (Brian, #633). The cache keeps them.
+    - **Medals:** `medal.fill`, tinted `medalGold`, `medalSilver` or `medalBronze` by PR rank (colors.md), in ride order. Solid rather than Sketch's outline, so the colour reads (Brian, #633).
+    - **Processing:** "Segments appear once Strava has processed the ride" goes under the title, where the medals would be, with no count or chevron, and the row is disabled (greyed, as a disabled Vehicle Passes row). Shown when the efforts read empty from a fetch within ten minutes of the upload.
+    - **Fetching:** each time S15 appears with an activity, and on each return to the app, the cache is read, and fetched again when missing, fetched before the upload (an earlier activity's, after a deletion on Strava and a re-upload), more than a day old, or empty inside the processing window. A failed fetch (offline, 429, a server error) keeps the cache and shows nothing new, except that an earlier activity's cache, or an empty one read after the processing window, isn't shown.
+    - **A 404 clears the segments** (Brian, #633): the activity was deleted on Strava, or is private without `activity:read_all`, so nothing of it may be shown. The row goes, an open S15.1 closes, and an empty answer is saved so S15 doesn't ask again for a day. This keeps a deletion on Strava inside PRD §8.12's 48 hours.
+    - **Processing clears on screen** (Brian, #633): while the answer is empty inside the window, S15 fetches again after 15, 30 and 60 s, then every 2 min, so the efforts appear without leaving the screen. The last wait ends just past the window, and that fetch clears the line for an activity with no segments.
 - **Synced To** (Phase 2, PRD §8.12), for a ride with any sync record or Health workout, and for a ride never sent anywhere while Strava is connected (every capsule grey): the last row of the Strava Segments card, one capsule per destination (Apple Health, Strava, Ride with GPS once it ships), styled as S10's Sync To capsules. A sent ride's capsule is `primaryDark`, as a selected one on S10, and tapping it opens the Apple Health Fitness record, or the ride on Strava (the Strava app first, else the web). A destination the ride wasn't sent to is grey, and tapping it asks whether to send it (**Add to Apple Health**, **Upload to Strava** when Strava is connected). An upload in progress reads "Uploading…" or "Processing on Strava", and a failed one shows the failure and offers **Retry**
   - **As built (#632):**
-    - **Place:** its own card under Summary until #633 adds the Strava Segments row above it. "Synced To" with the capsules beside it, or under it when they don't fit. S10's capsule (`SyncToCapsule`), a size smaller. The label and the capsules are centred on each other, not baseline-aligned: an exception to the baseline rule (Brian, #632).
+    - **Place:** the last row of the Summary card, under Strava Segments when that row shows (#633). "Synced To" with the capsules beside it, or under it when they don't fit. S10's capsule (`SyncToCapsule`), a size smaller. The label and the capsules are centred on each other, not baseline-aligned: an exception to the baseline rule (Brian, #632).
     - **Shown:** for a ride with a Strava record or in Health, or one never sent while Strava is connected (with no Strava capsule when Strava isn't connected and the ride has no record).
     - **No progress on S15** (Brian): a ride pending, uploading or processing is drawn sent. Progress is on §S12.1's Uploads section.
     - **A grey capsule sends at once**, with no confirmation (Brian): Strava is queued, and Apple Health is marked owed and written, as S10's close writes it.
@@ -1608,13 +1618,19 @@ Sections appear on screen in the order listed below.
 
 - A sheet, closed with the standard close button (§Sheet standards)
 - One row per segment effort, in ride order: the segment's name; trailing, a medal for a PR medal (gold, silver or bronze for Strava's 1st–3rd best), then the effort's elapsed time and a chevron. A row opens the segment on Strava (the Strava app first, else the web)
+- **As built (#633):**
+  - Under the name, the segment's distance and average grade ("1.3 mi · 6.8%"), footnote, `textSecondary`.
+  - Trailing, before the time: the PR medal, `medal.fill` tinted by rank, and its rank as a capsule badge filled with the same colour, the number in `medalOn`; under it, on its own line, a KOM/QOM rank in Strava's top 10, `crown.fill` and a badge in `textSecondary`, the number in `textInverted` (Brian, #633: solid symbols, the rank a badge in the award's colour, KOM on its own line; the crown is Claude's choice). Each badge sits 2 pt from its symbol (`Spacing.rankBadgeGap`), raised so its bottom edge is on the symbol's baseline: an exception to the baseline rule (Brian, #633).
+  - The time as a small `HeroNumber` (Brian, #633), in Strava's form, minutes unpadded ("2:35", "1:02:05"), as the frame draws it.
+  - Hidden efforts aren't listed (§S15). "Powered by Strava" is S12.1's mark (`PoweredByStravaFooter`), under the list. Medium and large detents, as the passes sheet.
 - Pull to refresh fetches the efforts again
+  - **As built (#633):** once: the spinner ends with Strava's answer. Polling while Strava processes is S15's own, when it appears (§S15).
 - Footer: Strava's "Powered by Strava" mark
 
 ### Open UX Questions
 
-- [ ] Strava also gives each effort's distance, average grade and KOM/QOM rank (top 10). The frame's rows don't show them: should they?
-- [ ] Best time and its date aren't in Strava's activity answer (#627); #633 decides whether to show them
+- [x] Strava also gives each effort's distance, average grade and KOM/QOM rank (top 10). The frame's rows don't show them: should they? Yes (Brian, #633): distance and grade under the name, the KOM/QOM rank as its own badge
+- [x] Best time and its date aren't in Strava's activity answer (#627). `GET /segments/:id` carries them, at one read per segment: not shown (Brian, #633)
 
 ---
 

@@ -283,6 +283,41 @@ actor RidePersistenceActor {
         }
     }
 
+    /// A ride's cached Strava efforts, or nil when never fetched or expired: expired data is
+    /// never shown, even before `purgeStravaCaches` runs (PRD §8.12). Nil for an unknown id.
+    func fetchStravaSegments(id: UUID, now: Date) throws -> StravaSegmentCache? {
+        guard let cache = try rideRow(id: id)?.stravaSegmentCache,
+              !StravaSegmentCachePolicy.isExpired(fetchedAt: cache.fetchedAt, now: now) else { return nil }
+        return cache
+    }
+
+    func saveStravaSegments(id: UUID, cache: StravaSegmentCache) throws {
+        try savingChanges("saveStravaSegments", id: id, context: modelContext) {
+            try fetchRide(id: id).replaceStravaSegmentCache(with: cache)
+        }
+    }
+
+    /// Deletes the efforts fetched before `date`: the seven-day sweep (PRD §8.12). The rides and
+    /// their `RideSyncRecord`s stay.
+    func purgeStravaCaches(fetchedBefore date: Date) throws {
+        do {
+            let rides = try modelContext.fetch(FetchDescriptor<Ride>(
+                predicate: #Predicate { ride in
+                    if let fetchedAt = ride.stravaSegmentsFetchedAt { fetchedAt < date } else { false }
+                }
+            ))
+            guard !rides.isEmpty else { return }
+            for ride in rides {
+                ride.stravaSegmentEffortsData = nil
+                ride.stravaSegmentsFetchedAt = nil
+            }
+            try modelContext.save()
+        } catch {
+            logger.error("purgeStravaCaches failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
     /// One ride's stored thumbnail (#248). Nil for a ride without one, and for an unknown
     /// id: a row can outlive its ride by the moment a delete takes, and a missing image is
     /// what the row already shows then.
