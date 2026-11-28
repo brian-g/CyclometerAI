@@ -16,7 +16,11 @@ enum StravaConfig {
 
     /// Requested at connect. Strava's consent screen lets the rider untick any of them, so what
     /// was granted is read from the callback, never assumed from this list.
-    static let requestedScopes = ["read", "read_all", "profile:read_all", privateActivitiesScope, uploadScope]
+    static let requestedScopes = ["read", privateDataScope, "profile:read_all", privateActivitiesScope, uploadScope]
+
+    /// The scope listing the rider's private routes (and private segments). Without it S19's
+    /// Strava tab lists public routes only and says so in a footer (#634).
+    static let privateDataScope = "read_all"
 
     /// The scope reading a private activity needs. Without it Strava answers 404 for one, so S15
     /// can't tell a private activity from a deleted one (#632).
@@ -33,6 +37,17 @@ enum StravaConfig {
 
     /// Routes per page in the S19 browser; Strava's default.
     static let routesPerPage = 30
+
+    /// The namespace of a cached Strava route's local id (DataModel.md §3.8.1). Fixed forever:
+    /// changing it would orphan every ride that followed a Strava route (`Ride.routeId`).
+    static let routeIDNamespace = UUID(uuidString: "CE72C2F9-AC67-4AF7-8709-ADC91E4BB8C7")!
+
+    /// A cached Strava route's local id: the version 5 UUID of `strava-route:<routeID>`. Every
+    /// fetch of the same route gets the same id, so the rides that followed it link to it again
+    /// after it expired or after a reconnect, with no Strava id stored on the ride.
+    static func routeUUID(_ routeID: String) -> UUID {
+        UUID(namespace: routeIDNamespace, name: "strava-route:\(routeID)")
+    }
 
     /// A token with less than this left is refreshed before use (PRD §8.12).
     static let refreshMargin: TimeInterval = 5 * 60

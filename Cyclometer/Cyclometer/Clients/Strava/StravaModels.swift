@@ -87,8 +87,14 @@ struct StravaRouteSummary: Equatable, Sendable, Identifiable {
     var isPrivate: Bool
     var isStarred: Bool
     var updatedAt: Date?
+    /// Strava's encoded summary polyline (`map.summary_polyline`), drawn as the row's thumbnail
+    /// on S19's Strava tab (#634). Decoded by `EncodedPolyline`.
+    var summaryPolyline: String? = nil
 
     var id: String { routeID }
+
+    /// Strava's route type for a ride (2 is a run). The browser lists rides only (UX.md §S19).
+    static let rideType = 1
 }
 
 /// A route with its segments (`GET /routes/:id`).

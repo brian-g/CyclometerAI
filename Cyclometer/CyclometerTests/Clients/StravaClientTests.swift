@@ -227,7 +227,7 @@ struct StravaClientTests {
 
     // MARK: - Routes
 
-    @Test("A page of routes decodes, with Strava's types passed through")
+    @Test("A page of routes decodes, with Strava's types and summary polyline passed through")
     func routesDecode() async throws {
         let server = Server(["GET /api/v3/athletes/134815/routes": try Self.ok("strava-routes-page")])
 
@@ -237,12 +237,12 @@ struct StravaClientTests {
             StravaRouteSummary(
                 routeID: "3344024577052366532", name: "Berkeley Hills Loop", distanceMeters: 48211.6,
                 elevationGainMeters: 812.3, type: 1, subType: 1, isPrivate: false, isStarred: true,
-                updatedAt: try Self.date("2026-10-11T09:15:00Z")
+                updatedAt: try Self.date("2026-10-11T09:15:00Z"), summaryPolyline: "a~l~Fjk~uOwHJy@P"
             ),
             StravaRouteSummary(
                 routeID: "3344024577052366533", name: "Lake Run", distanceMeters: 10022.0,
                 elevationGainMeters: 120.0, type: 2, subType: 4, isPrivate: true, isStarred: false,
-                updatedAt: try Self.date("2026-04-02T17:44:10Z")
+                updatedAt: try Self.date("2026-04-02T17:44:10Z"), summaryPolyline: "c~l~Fhk~uO"
             ),
         ])
         let url = try #require(server.requests.value.first?.url)
