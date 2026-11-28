@@ -507,48 +507,6 @@ struct RouteFilterSheetBody: View {
 
 // MARK: - Rows and map
 
-/// One saved route. Internal so S05.2's picker (#196) draws a route the way S19 does.
-struct RouteRow: View {
-    let route: RouteSummary
-    /// The stored map image (#273), drawn by S14's own thumbnail view so a route and a ride
-    /// share one size and one placeholder.
-    let thumbnail: RidesFeature.Thumbnail?
-    let unitSystem: UnitSystem
-
-    /// The route's summary line without its distance, which sits on the trailing edge as a
-    /// `HeroNumber`, matching `RideRow` (#252). Falls back to the file's own `<desc>` for a
-    /// route with no elevation whose surface has not been looked up, which has nothing else
-    /// to say about itself.
-    private var subtitle: String? {
-        let line = RouteSummaryLine.text(for: route, unit: unitSystem, includesDistance: false)
-        if !line.isEmpty { return line }
-        guard let terrain = route.terrainDescription, !terrain.isEmpty else { return nil }
-        return terrain
-    }
-
-    var body: some View {
-        HStack(spacing: Spacing.md) {
-            RideThumbnail(thumbnail: thumbnail)
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(route.name).font(.headline)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(2)
-                }
-            }
-            Spacer(minLength: Spacing.sm)
-            HeroNumber(unitSystem.distance(fromMeters: route.distanceMeters),
-                       unit: unitSystem.distanceLabel)
-                .heroNumberSize(.small)
-                .layout(.horizontal)
-        }
-        .padding(.vertical, Spacing.xs)
-    }
-}
-
 private struct RoutesMapView: View {
     /// What to draw — the sheet-filtered set, so the map and the list agree about distance and
     /// gain while the map still shows everything outside the captured viewport.

@@ -874,7 +874,7 @@ struct RoutesFeatureTests {
         context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
     }
 
-    private static func isLoaded(_ thumbnail: RidesFeature.Thumbnail?) -> Bool {
+    private static func isLoaded(_ thumbnail: MapThumbnail?) -> Bool {
         if case .loaded = thumbnail { return true }
         return false
     }

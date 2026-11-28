@@ -74,8 +74,8 @@ final class RidesSnapshotTests: XCTestCase {
     ]
 
     /// Every row's image as already loaded, except the third, which has none.
-    private static var thumbnails: [UUID: RidesFeature.Thumbnail] {
-        let images = RideThumbnailImages(light: thumbnail(.light), dark: thumbnail(.dark))
+    private static var thumbnails: [UUID: MapThumbnail] {
+        let images = MapThumbnailImages(light: thumbnail(.light), dark: thumbnail(.dark))
         return Dictionary(uniqueKeysWithValues: rides.enumerated().map { index, ride in
             (ride.id, index == 2 ? .missing : .loaded(images))
         })

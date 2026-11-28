@@ -22,22 +22,6 @@ extension PersistenceClient {
     }
 }
 
-/// A row's map thumbnail, decoded for both appearances. Decoded once, off the main thread,
-/// when the row first shows — never per render (#248).
-struct RideThumbnailImages: Equatable, Sendable {
-    let light: UIImage
-    let dark: UIImage
-
-    /// Both appearances decoded and prepared for display, or nil when either doesn't decode.
-    /// Shared by S14, S19 and S05.2's rows (#273).
-    static func decode(_ data: RideMapThumbnailData) async -> RideThumbnailImages? {
-        guard let light = await UIImage(data: data.light)?.byPreparingForDisplay(),
-              let dark = await UIImage(data: data.dark)?.byPreparingForDisplay()
-        else { return nil }
-        return RideThumbnailImages(light: light, dark: dark)
-    }
-}
-
 @Reducer
 struct RidesFeature {
     @ObservableState
@@ -55,7 +39,7 @@ struct RidesFeature {
 
         /// Thumbnails of the rows that have been on screen, by ride id. Absent until a row
         /// first appears, so a long history never reads images nobody scrolled to.
-        var thumbnails: [UUID: Thumbnail] = [:]
+        var thumbnails: [UUID: MapThumbnail] = [:]
 
         /// Rides removed optimistically whose delete hasn't finished. It can wait behind a workout
         /// backfill (#452), and a read that lands meanwhile still has the row, so reads skip them.
@@ -87,13 +71,6 @@ struct RidesFeature {
         }
     }
 
-    enum Thumbnail: Equatable {
-        case loading
-        /// No stored image: recorded before #177, no GPS track, or not captured yet.
-        case missing
-        case loaded(RideThumbnailImages)
-    }
-
     enum Action: Equatable {
         case task
         case reloadRides
@@ -111,7 +88,7 @@ struct RidesFeature {
         /// backfill.
         case mapThumbnailsCaptured
         case rowAppeared(UUID)
-        case thumbnailLoaded(UUID, RideThumbnailImages?)
+        case thumbnailLoaded(UUID, MapThumbnailImages?)
         case deleteRecordedRide(UUID)
         /// The delete is over, whether it succeeded or not. Sent before `deleteFailed`.
         case deleteFinished(UUID)
@@ -247,7 +224,7 @@ struct RidesFeature {
             case .thumbnailLoaded(let id, let images):
                 // The ride may have been deleted while its image was read.
                 guard state.thumbnails[id] != nil else { return .none }
-                state.thumbnails[id] = images.map(Thumbnail.loaded) ?? .missing
+                state.thumbnails[id] = images.map(MapThumbnail.loaded) ?? .missing
                 return .none
 
             // Optimistic, mirroring `RoutesFeature.deleteButtonTapped`: a swiped row that
@@ -318,7 +295,7 @@ struct RidesFeature {
                 await send(.thumbnailLoaded(id, nil))
                 return
             }
-            await send(.thumbnailLoaded(id, await RideThumbnailImages.decode(data)))
+            await send(.thumbnailLoaded(id, await MapThumbnailImages.decode(data)))
         }
     }
 }

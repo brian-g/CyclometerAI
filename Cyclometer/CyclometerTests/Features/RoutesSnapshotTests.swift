@@ -39,7 +39,7 @@ final class RoutesSnapshotTests: XCTestCase {
         filter: RouteFilter = RouteFilter(),
         mapFilterBounds: RouteBounds? = nil,
         mapFilteredRouteIDs: Set<UUID>? = nil,
-        thumbnails: [UUID: RidesFeature.Thumbnail] = [:],
+        thumbnails: [UUID: MapThumbnail] = [:],
         storeStatus: PersistentStoreStatus = .available
     ) -> some View {
         let storage = FileStorage.inMemory
@@ -114,7 +114,7 @@ final class RoutesSnapshotTests: XCTestCase {
     /// appearance, rather than MapKit tiles, which can't be pixel-tested.
     func testRoutesWithMapThumbnails() {
         let routes = RouteSummary.previewRoutes
-        let images = RideThumbnailImages(light: Self.flatImage(.systemGray4), dark: Self.flatImage(.systemGray))
+        let images = MapThumbnailImages(light: Self.flatImage(.systemGray4), dark: Self.flatImage(.systemGray))
         assertBothSchemes(
             screen(routes: routes, thumbnails: [routes[0].id: .loaded(images), routes[1].id: .loaded(images)]),
             named: "thumbnails"

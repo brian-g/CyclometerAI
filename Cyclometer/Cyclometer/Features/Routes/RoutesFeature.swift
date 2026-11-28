@@ -86,7 +86,7 @@ struct RoutesFeature {
 
         /// Map thumbnails of the rows that have been on screen, by route id (#273) — the same
         /// lazy, per-row read `RidesFeature.State.thumbnails` does.
-        var thumbnails: [UUID: RidesFeature.Thumbnail] = [:]
+        var thumbnails: [UUID: MapThumbnail] = [:]
 
         /// Nil until a fix arrives, and permanently nil when location is denied — which is
         /// an ordinary state for this screen, not a failure. `RoutesMapCamera` falls back.
@@ -138,7 +138,7 @@ struct RoutesFeature {
         /// look again.
         case mapThumbnailsCaptured
         case rowAppeared(UUID)
-        case thumbnailLoaded(UUID, RideThumbnailImages?)
+        case thumbnailLoaded(UUID, MapThumbnailImages?)
 
         case mapToggled
         case mapRegionChanged(RouteBounds?)
@@ -309,7 +309,7 @@ struct RoutesFeature {
             case .thumbnailLoaded(let id, let images):
                 // The route may have been deleted while its image was read.
                 guard state.thumbnails[id] != nil else { return .none }
-                state.thumbnails[id] = images.map(RidesFeature.Thumbnail.loaded) ?? .missing
+                state.thumbnails[id] = images.map(MapThumbnail.loaded) ?? .missing
                 return .none
 
             case .mapToggled:

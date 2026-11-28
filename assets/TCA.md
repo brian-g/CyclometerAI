@@ -1099,7 +1099,8 @@ Cyclometer/
 ├── UI/
 │   ├── DesignSystem/                      // Color+Cyclometer, AppFonts, Typography,
 │   │                                      // Spacing, Opacity, WidgetSize
-│   └── Components/                        // HeroNumber, WidgetLabel, SensorListRow,
+│   └── Components/                        // HeroNumber, WidgetLabel, SensorListRow, RouteRow +
+│                                          // MapThumbnail (S14/S19/S05.2 rows, #634),
 │                                          // RouteMap, RadarColumn, HRZoneBadge, WidgetDetail, WidgetSymbol, DonutChart,
 │                                          // OpenRingProgressView (S05.3 ring), …
 ├── PreviewContent/

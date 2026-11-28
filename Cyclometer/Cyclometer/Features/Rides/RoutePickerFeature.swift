@@ -34,7 +34,7 @@ struct RoutePickerFeature {
 
         /// Map thumbnails of the rows that have been on screen (#273), read as S19 reads them.
         /// Read only — rendering is S19's, after import.
-        var thumbnails: [UUID: RidesFeature.Thumbnail] = [:]
+        var thumbnails: [UUID: MapThumbnail] = [:]
 
         init(selection: RouteReference? = nil) {
             self.selection = selection
@@ -50,7 +50,7 @@ struct RoutePickerFeature {
         /// Nil is the None row.
         case routeTapped(RouteSummary?)
         case rowAppeared(UUID)
-        case thumbnailLoaded(UUID, RideThumbnailImages?)
+        case thumbnailLoaded(UUID, MapThumbnailImages?)
         case delegate(Delegate)
 
         @CasePathable
@@ -97,7 +97,7 @@ struct RoutePickerFeature {
                 }
 
             case .thumbnailLoaded(let id, let images):
-                state.thumbnails[id] = images.map(RidesFeature.Thumbnail.loaded) ?? .missing
+                state.thumbnails[id] = images.map(MapThumbnail.loaded) ?? .missing
                 return .none
 
             case .delegate:

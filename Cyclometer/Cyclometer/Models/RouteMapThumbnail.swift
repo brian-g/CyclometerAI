@@ -20,9 +20,9 @@ enum RouteMapThumbnail {
     /// One route's stored image, decoded for both appearances — what S19's and S05.2's rows
     /// read as they appear. Nil for none yet, or a failed read (logged inside
     /// `RoutePersistenceActor`).
-    static func images(_ routeId: UUID, from persistenceClient: PersistenceClient) async -> RideThumbnailImages? {
+    static func images(_ routeId: UUID, from persistenceClient: PersistenceClient) async -> MapThumbnailImages? {
         guard let data = try? await persistenceClient.fetchRouteMapThumbnail(routeId) else { return nil }
-        return await RideThumbnailImages.decode(data)
+        return await MapThumbnailImages.decode(data)
     }
 
     /// Renders the thumbnail of every route that lacks one, newest first, and returns how many
