@@ -2,7 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
-**Updated:** 2026-11-28 — §S15 Strava Segments and §S15.1 built (#633): the row heads the Synced To card; S15.1's rows add distance and grade under the name and a KOM/QOM badge (`crown` + rank) beside the PR medal (`medal` + rank, gold/silver/bronze); hidden efforts aren't listed; best time waits on a live check  
+**Updated:** 2026-11-28 — §S15 Strava Segments and §S15.1 built (#633): the row heads the Synced To card; S15.1's rows add distance and grade under the name and a KOM/QOM badge (`crown` + rank) beside the PR medal (`medal` + rank, gold/silver/bronze); hidden efforts aren't listed; no best time (one read per segment)  
 **Updated:** 2026-11-27 — §S15 Synced To, §S14's Sync swipe and §S12.1's Uploads section built (#632): S15 shows no progress (a ride on its way is drawn sent) and a failure on a line under the capsules, with Retry; a grey capsule sends at once; Apple Health is filled for another source's workout too; a Strava activity deleted on Strava is found when its capsule is tapped and the ride offered again. Progress is on S12.1.  
 **Updated:** 2026-11-27 — §S10 Sync To built (#631): capsules between Notes and Summary, as Design.sketch's Sync Options frame draws them; a disconnected service reconnects in place rather than opening S12.1; never chosen, Apple Health starts on and a service off. The Locked state waits for #667.  
 **Updated:** 2026-11-25 — §S12 Accounts and §S12.1 built (#629): one row per supported service (Strava), after Cadence Zones; S12.1's Permissions copy.  
@@ -1628,7 +1628,7 @@ Sections appear on screen in the order listed below.
 ### Open UX Questions
 
 - [x] Strava also gives each effort's distance, average grade and KOM/QOM rank (top 10). The frame's rows don't show them: should they? Yes (Brian, #633): distance and grade under the name, the KOM/QOM rank as its own badge
-- [ ] Best time and its date aren't in Strava's activity answer (#627). #633 checks whether `GET /segments/:id` carries them (`StravaLiveTests.segmentShape`) before deciding
+- [x] Best time and its date aren't in Strava's activity answer (#627). `GET /segments/:id` carries them, at one read per segment: not shown (Brian, #633)
 
 ---
 

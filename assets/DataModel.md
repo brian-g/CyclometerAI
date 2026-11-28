@@ -1,7 +1,7 @@
 # Cyclometer — Data Model Specification
 **Version:** 1.4
 **Date:** 2026-05-21
-**Updated:** 2026-11-28 (#633) — §3.8.1: S15 reads and writes the ride's efforts (`Ride.stravaSegmentCache`, `PersistenceClient.fetchStravaSegments` / `saveStravaSegments`); a read ignores efforts past seven days, and `purgeStravaCaches(fetchedBefore:)` is the sweep. S15 leaves out efforts with `isHidden`. A write replaces bytes this build can't read, unlike the rider's own JSON columns: the data is Strava's, and Strava answers again. No schema change.  
+**Updated:** 2026-11-28 (#633) — §3.8.1: S15 reads and writes the ride's efforts (`Ride.stravaSegmentCache`, `PersistenceClient.fetchStravaSegments` / `saveStravaSegments`); a read ignores efforts past seven days, and `purgeStravaCaches(fetchedBefore:)` is the sweep. S15 leaves out efforts with `isHidden`. `bestElapsedSeconds` and `bestDate` are removed: S15 shows no best time (#633). Older cached JSON still decodes, as the extra keys are ignored. A write replaces bytes this build can't read, unlike the rider's own JSON columns: the data is Strava's, and Strava answers again. No schema change.  
 **Previously:** 2026-11-26 (#630) — §3.1: `Ride.isSyncOwed: Bool = false`, true while any sync record is pending, uploading or processing, so the upload queue finds them with a predicate; `RideSyncRecord.remoteUploadId`, the upload id a `processing` record resumes polling. `SyncStatus.isOwed`. §9 adds 1.3.1.  
 **Previously:** 2026-11-25 (#629) — §3.8 `ConnectedService` loses `accountDisplayName`: S12.1 fetches the athlete's name each time it appears. Old records still decode. No schema change.  
 **Previously:** 2026-11-25 (Strava API terms, PRD §8.12 v0.6.28) — §3.8.1: Strava data is a cache of at most seven days, so a Route with a `stravaRouteID` is a cached Strava route, not an import. Its id is derived from the Strava id, `stravaSegmentsFetchedAt` is its fetch time, and it is deleted seven days after that fetch or on disconnect. Ride efforts follow the same cache. §10's cache test and OQDM11 (a Strava route's name on a ride) follow. S20's Strava segments are dropped (#637), so `Route.stravaSegmentsData` and `StravaRouteSegment` go unused; the column stays, since removing it would need a schema stage. No schema change.  
@@ -930,8 +930,6 @@ struct StravaSegmentEffort: Codable, Equatable, Sendable {
     var prRank: Int?                            // 1–3
     var komRank: Int?                           // 1–10
     var isHidden: Bool                          // Strava's `hidden`: its activity page hides it, and so does S15 (#633)
-    var bestElapsedSeconds: Int?                // not in Strava's activity answer (#627); #633's live check decides its fate
-    var bestDate: Date?
 }
 
 struct StravaRouteSegment: Codable, Equatable, Sendable {  // unused since S20 segments were dropped (#637)

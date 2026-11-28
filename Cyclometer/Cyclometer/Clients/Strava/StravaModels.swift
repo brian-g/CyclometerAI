@@ -57,10 +57,6 @@ struct StravaSegmentEffort: Codable, Equatable, Sendable {
     /// Strava's `hidden` flag: `include_all_efforts` returns efforts that Strava's own activity page
     /// hides. Passed through; S15 (#633) decides whether to show them.
     var isHidden: Bool
-    /// The rider's best time on the segment and its date. Strava's activity answer doesn't carry
-    /// them, so `StravaClient` leaves them nil; #633 decides how they are filled.
-    var bestElapsedSeconds: Int?
-    var bestDate: Date?
 }
 
 /// One segment on a route from Strava (`GET /routes/:id`). Cached as JSON on `Route`
@@ -72,8 +68,8 @@ struct StravaRouteSegment: Codable, Equatable, Sendable {
     var averageGradePercent: Double
     /// 0 = uncategorized … 5 = HC.
     var climbCategory: Int
-    /// Strava's route answer doesn't carry it, so `StravaClient` leaves it nil; #633 and #635
-    /// decide how it is filled.
+    /// Strava's route answer doesn't carry it, so `StravaClient` leaves it nil. Unused: S20's
+    /// segments were dropped (#637), and S15 doesn't show a best time (#633).
     var bestElapsedSeconds: Int?
     var bestDate: Date?
 }

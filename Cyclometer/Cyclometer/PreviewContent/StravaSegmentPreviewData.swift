@@ -12,7 +12,7 @@ extension StravaSegmentEffort {
             effortID: "e\(index)", segmentID: "s\(index)", name: name, distanceMeters: distanceMeters,
             averageGradePercent: grade, elapsedSeconds: elapsedSeconds, startIndex: index * 100,
             climbCategory: 0, startLatitude: 0, startLongitude: 0, endLatitude: 0, endLongitude: 0,
-            prRank: prRank, komRank: komRank, isHidden: isHidden, bestElapsedSeconds: nil, bestDate: nil
+            prRank: prRank, komRank: komRank, isHidden: isHidden
         )
     }
 

@@ -3591,3 +3591,7 @@ Review (2026-11-28):
 - Full CyclometerTests: 3398 passed, 2 failed (`finishStatsNeverStored`, known; `testRideDashboardPausedSensorMissing`),
   both pass alone.
 - Open: best-time live check (`scripts/strava-live-check.sh`, `segmentShape`).
+- Best time (2026-11-28): `segmentShape` showed `GET /segments/:id` carries `athlete_segment_stats.pr_elapsed_time` and
+  `pr_date` (subscriber account). Brian: don't show it (one read per segment). `bestElapsedSeconds`/`bestDate` removed
+  from `StravaSegmentEffort`; PRD/UX/DataModel record it. Live-check script now runs serially: on a parallel clone the
+  `print` lines were lost.

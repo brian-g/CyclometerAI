@@ -150,7 +150,7 @@ struct StravaLiveTests {
     @Test("An activity's segment efforts decode", .enabled(if: StravaLive.activityID != nil))
     func segmentEfforts() async throws {
         let efforts = try await client.segmentEfforts(try #require(StravaLive.activityID))
-        print("strava live: \(efforts.count) efforts, \(efforts.filter { $0.prRank != nil }.count) PRs, \(efforts.filter { $0.bestElapsedSeconds != nil }.count) with a best")
+        print("strava live: \(efforts.count) efforts, \(efforts.filter { $0.prRank != nil }.count) PRs")
     }
 }
 

@@ -13,8 +13,9 @@ private let logger = Logger.cyclometer(.network)
 ///
 /// No best time is read. Strava's reference shows `athlete_segment_stats` / `athlete_pr_effort` on
 /// segments, but its real activity and route answers carry neither, even for a subscriber on a ride
-/// with PRs (checked with `StravaLiveTests.answerShapes`, 2026-11-25). How S15 and S20 get one is
-/// #633's decision.
+/// with PRs (checked with `StravaLiveTests.answerShapes`, 2026-11-25). `GET /segments/:id` does
+/// (`athlete_segment_stats`, `StravaLiveTests.segmentShape`, 2026-11-28), at one read per segment,
+/// so S15 doesn't show one (Brian, #633).
 enum StravaWire {
     // MARK: - Uploads
 
