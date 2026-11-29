@@ -3691,3 +3691,8 @@ resend as today. A poll 404 goes through the same lookup.
 - [x] TestStore tests: lost reply → synced; inside / after 2 min; never sent → no lookup; quit mid-POST; no read_all; 404
 - [x] StravaClientTests: request + decode with fixture
 - [x] TCA.md §4.15, PRD §8.12
+
+Review: PR #676. Targeted suites (SyncQueueFeature, StravaClient) 61/61. Full CyclometerTests passed but for
+`RideSummaryFeatureTests/finishStatsNeverStored`, starved under load (36 s; passes alone in 0.06 s; no shared code).
+Open: Strava's activity `external_id` shape (as sent vs `<uuid>.gpx.gz`) unconfirmed; the prefix match covers both.
+Check on device with airplane mode at the upload.
