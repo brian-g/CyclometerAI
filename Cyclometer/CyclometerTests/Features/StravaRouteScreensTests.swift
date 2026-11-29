@@ -163,6 +163,19 @@ struct StravaRouteScreensTests {
         await store.finish()
     }
 
+    @Test("S20's map offers no Wind layer for a Strava route, which has none to draw")
+    func mapSheetNoWind() {
+        withDependencies {
+            $0.defaultFileStorage = .inMemory
+        } operation: {
+            let strava = Self.strava()
+            #expect(!RouteMapSheetFeature.State(summary: strava.summary, coordinates: strava.coordinates, wind: []).offersWind)
+            var library = strava
+            library.summary.stravaRouteID = nil
+            #expect(RouteMapSheetFeature.State(summary: library.summary, coordinates: library.coordinates, wind: []).offersWind)
+        }
+    }
+
     // MARK: - S05.1 and the ride
 
     @Test("S05.1 shows the rider's weather for a Strava route, never its start's")

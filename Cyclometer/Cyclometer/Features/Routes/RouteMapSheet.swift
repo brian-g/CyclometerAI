@@ -57,9 +57,11 @@ private struct RouteMapOptionsMenu: View {
                 }
             }
             .pickerStyle(.inline)
-            Section("Show") {
-                // Offered with or without a forecast yet: the arrows come when it lands.
-                Toggle("Wind", isOn: $store.showsWind.sending(\.windToggled))
+            if store.offersWind {
+                Section("Show") {
+                    // Offered with or without a forecast yet: the arrows come when it lands.
+                    Toggle("Wind", isOn: $store.showsWind.sending(\.windToggled))
+                }
             }
             Picker("Color Route By", selection: $store.coloring.sending(\.coloringSelected)) {
                 ForEach(store.availableColorings) { coloring in

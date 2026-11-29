@@ -35,6 +35,10 @@ struct RouteMapSheetFeature {
             self.wind = wind
         }
 
+        /// The wind layer, for a library route only: a Strava route's points never go to WeatherKit
+        /// (PRD §8.12, OQ-S4), so it has no wind to draw (#634).
+        var offersWind: Bool { !summary.isStravaRoute }
+
         /// Plain, then Grade for a route with elevation — the rule that shows S20's Elevation
         /// section, so the two never disagree about whether the route has any.
         var availableColorings: [RouteColoring] {

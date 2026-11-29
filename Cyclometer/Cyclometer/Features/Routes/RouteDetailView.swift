@@ -7,8 +7,8 @@ import SwiftUI
 ///
 /// Laid out as S15 is (#570), after Apple Fitness's workout detail: a map header that runs under the
 /// top safe area and fades as the list scrolls, the route's name and distance over the fade, then
-/// its Summary (#252), Elevation, the weather for a ride starting now (#204), a placeholder for
-/// Strava segments (Phase 2), and the rides ridden on it.
+/// its Summary (#252), Elevation, the weather for a ride starting now (#204), and the rides ridden
+/// on it. No Strava segments: dropped from Phase 2 (#637, #635 closed).
 ///
 /// This view owns only what a snapshot must not run — the loading, the clock — and the screen's
 /// measurements. The screen itself is `RouteDetailList`.
@@ -89,7 +89,8 @@ struct RouteDetailList<MapHeader: View>: View {
                 if hasHeader {
                     MapHeaderTapRow(height: mapHeight, isEnabled: drawsMap) { store.send(.mapTapped) }
                 }
-                RouteTitleBlock(name: store.summary.name, distanceMeters: store.summary.distanceMeters, unit: unit)
+                RouteTitleBlock(name: store.summary.name, distanceMeters: store.summary.distanceMeters, unit: unit,
+                                viewOnStrava: store.summary.isStravaRoute ? { store.send(.viewOnStravaTapped) } : nil)
                     .tracksTitleUnderToolbar(toolbarBottom, isUnder: $isTitleUnderToolbar)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -102,11 +103,6 @@ struct RouteDetailList<MapHeader: View>: View {
             if !store.summary.isStravaRoute {
                 RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
                                     now: now, unit: unit, windExposure: store.windExposure)
-            }
-            // Strava segments need Accounts, Phase 2. The section keeps its place in the layout
-            // and says plainly that nothing is missing by mistake.
-            Section("Strava Segments") {
-                LabeledContent("Connect Strava") { comingSoon }
             }
             // Hidden rather than empty for a route never ridden — UX.md §S20.
             if !store.previousRides.isEmpty {
@@ -125,12 +121,9 @@ struct RouteDetailList<MapHeader: View>: View {
                     }
                 }
             }
-            // Strava's data links back to Strava, under its mark (PRD §8.12, UX.md §S20).
+            // Strava's data carries its mark (PRD §8.12, UX.md §S20); the link back is under the
+            // distance.
             if store.summary.isStravaRoute {
-                Section {
-                    Button("View on Strava") { store.send(.viewOnStravaTapped) }
-                        .foregroundStyle(Color.cyPrimary)
-                }
                 Section {
                     PoweredByStravaFooter()
                 }
@@ -154,9 +147,12 @@ struct RouteDetailList<MapHeader: View>: View {
             if !isUseRouteHidden {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Styled like Start Ride, the other way into the same sheet.
+                    // Never squeezed: the principal title, kept at full width while hidden, would
+                    // shrink it to a stub under a long name. The title truncates instead.
                     Button("Use Route") { store.send(.useRouteButtonTapped) }
                         .buttonStyle(.bordered)
                         .foregroundStyle(Color.cyPrimary)
+                        .fixedSize()
                 }
             }
         }
@@ -164,11 +160,6 @@ struct RouteDetailList<MapHeader: View>: View {
             RouteMapSheet(store: store)
         }
         .alert($store.scope(state: \.alert, action: \.alert))
-    }
-
-    /// The repo's placeholder idiom for a section whose data is not in MVP yet.
-    private var comingSoon: some View {
-        Text("Coming Soon").foregroundStyle(Color.cyTextSecondary)
     }
 }
 
@@ -185,11 +176,14 @@ extension RouteDetailList where MapHeader == RouteHeaderMap {
 // MARK: - Title block
 
 /// The title over the map's fade (UX.md §S20, #570): the route's name, wrapping, then its distance
-/// as a small hero, as S15's title block leads with the ride's.
+/// as a small hero, as S15's title block leads with the ride's. A Strava route links back to Strava
+/// under the distance (#634).
 private struct RouteTitleBlock: View {
     let name: String
     let distanceMeters: Double
     let unit: UnitSystem
+    /// Opens the route on Strava; nil for a library route.
+    var viewOnStrava: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -203,6 +197,13 @@ private struct RouteTitleBlock: View {
                 .accessibilityLabel("Distance")
                 .accessibilityValue(unit.spokenDistance(fromMeters: distanceMeters))
                 .padding(.top, Spacing.xs)
+            if let viewOnStrava {
+                // Borderless, so only the link takes the tap, not the whole row.
+                Button("View on Strava", action: viewOnStrava)
+                    .buttonStyle(.borderless)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.cyPrimary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -390,6 +391,19 @@ private extension WeatherClient {
         routeDetails: RouteDetail.previewRouteDetails,
         ridesByRoute: [route.id: RouteRideSummary.previewRides]
     ), weatherClient: .unavailable, networkStatus: .offline)
+}
+
+/// A cached Strava route with a long name, as Strava's often are: no Weather, View on Strava under
+/// the distance, Powered by Strava at the end (#634).
+#Preview("Route Detail — Strava route") {
+    var route = RouteSummary.previewRoutes[1]
+    route.name = "Berkeley Hills Loop via Grizzly Peak and Claremont"
+    route.stravaRouteID = "3344556677"
+    route.stravaFetchedAt = .now
+    return routeDetailPreview(route, persistenceClient: .mock(
+        routes: RouteSummary.previewRoutes,
+        routeDetails: RouteDetail.previewRouteDetails
+    ))
 }
 
 #Preview("Route Detail — dark") {
