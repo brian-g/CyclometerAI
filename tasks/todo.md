@@ -3694,5 +3694,5 @@ resend as today. A poll 404 goes through the same lookup.
 
 Review: PR #676. Targeted suites (SyncQueueFeature, StravaClient) 61/61. Full CyclometerTests passed but for
 `RideSummaryFeatureTests/finishStatsNeverStored`, starved under load (36 s; passes alone in 0.06 s; no shared code).
-Open: Strava's activity `external_id` shape (as sent vs `<uuid>.gpx.gz`) unconfirmed; the prefix match covers both.
-Check on device with airplane mode at the upload.
+`external_id` form settled by `StravaLiveTests.externalIDShapes` (2026-11-29): Strava keeps `<uuid>.gpx`; the prefix
+match finds both Cyclometer uploads. Fixtures and tests use that form.

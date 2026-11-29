@@ -234,7 +234,7 @@ struct StravaClientTests {
         let activities = try await Self.makeClient(server).activities(Self.now, Self.now.addingTimeInterval(3600))
 
         #expect(activities == [
-            StravaActivitySummary(activityID: "15000000001", externalID: "00000000-0000-0000-0000-000000000663"),
+            StravaActivitySummary(activityID: "15000000001", externalID: "00000000-0000-0000-0000-000000000663.gpx"),
             StravaActivitySummary(activityID: "15000000002", externalID: nil),
         ])
         let url = try #require(server.requests.value.first?.url)

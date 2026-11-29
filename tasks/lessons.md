@@ -1109,3 +1109,17 @@ rider who stays on the screen, which is the common case right after an upload fr
 **Rule.** For any transient state a screen displays (processing, pending, loading), name what ends it while the
 screen stays open (a poll, a push, a timer) and test that exit with the screen open. A spec's "on the next
 appearance" covers a cache, not a message the rider is looking at.
+
+---
+
+## A device check that needs split-second timing isn't a check (2026-11-29, #663)
+
+**What happened.** To confirm the form Strava keeps an upload's `external_id` in, I asked Brian to turn on airplane mode
+in the instant after the POST left and before its answer came back. Brian: "there is no way I can time that manual
+check." The fact was already on Strava: the rides he uploaded while testing #630 carry it. `StravaLiveTests` read it
+in one run (`<uuid>.gpx`, which a bare-UUID match would have missed).
+
+**Rule.** Before handing over a device check, ask what fact it proves and whether existing data or the live test
+harness (`scripts/strava-live-check.sh`) can read that fact directly. Ask Brian to recreate a fault on device only
+when the fault itself is under test, and only with steps a person can actually do: no timing windows under a second
+or two.

@@ -147,9 +147,9 @@ struct StravaLiveTests {
         }
     }
 
-    /// The form Strava keeps an upload's `external_id` in (#663): the ride's UUID as sent, or a file
-    /// name made from it. Reads the last two weeks of activities, so the rides Cyclometer uploaded,
-    /// and prints each `external_id`'s form, never the id: "uuid", "uuid + .gpx.gz", "other" (an
+    /// The form Strava keeps an upload's `external_id` in (#663): `<uuid>.gpx` on 2026-11-29, though
+    /// Cyclometer sends the bare UUID. Reads the last two weeks of activities, so the rides Cyclometer uploaded,
+    /// and prints each `external_id`'s form, never the id: "uuid", "uuid + .gpx", "other" (an
     /// upload from another app), "absent" (recorded in Strava). Every UUID-led id must match
     /// `StravaActivitySummary.isUpload(of:)`, which is how a lost upload is found.
     @Test("Prints the form of each recent activity's external_id, and the lookup's match finds every Cyclometer upload")

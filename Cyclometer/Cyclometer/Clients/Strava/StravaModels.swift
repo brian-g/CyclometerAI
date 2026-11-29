@@ -10,7 +10,7 @@ struct StravaUpload: Equatable, Sendable {
     var name: String
     var description: String?
     /// The ride's UUID. Strava doesn't use it to catch a second upload of the same file, but its
-    /// activity carries it, so an upload whose answer was lost can be found (#663).
+    /// activity carries it (as `<uuid>.gpx`), so an upload whose answer was lost can be found (#663).
     var externalID: String
 }
 
@@ -41,7 +41,8 @@ struct StravaActivitySummary: Equatable, Sendable {
     var externalID: String?
 
     /// The activity Strava made from this ride's upload. Matched as a prefix, case aside: Strava
-    /// keeps the id as sent, or a file name made from it (`StravaLiveTests.externalIDShapes`).
+    /// keeps the id with `.gpx` added, `<uuid>.gpx`, not as sent (`StravaLiveTests.externalIDShapes`,
+    /// 2026-11-29).
     func isUpload(of rideId: UUID) -> Bool {
         externalID?.lowercased().hasPrefix(rideId.uuidString.lowercased()) ?? false
     }

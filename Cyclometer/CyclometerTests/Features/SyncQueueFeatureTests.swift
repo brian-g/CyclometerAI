@@ -658,8 +658,8 @@ struct SyncQueueFeatureTests {
         )
     }
 
-    /// The ride's activity as `GET /athlete/activities` lists it.
-    private static let landed = StravaActivitySummary(activityID: "777", externalID: rideId.uuidString.lowercased())
+    /// The ride's activity as `GET /athlete/activities` lists it: Strava adds `.gpx` to the id sent.
+    private static let landed = StravaActivitySummary(activityID: "777", externalID: "\(rideId.uuidString.lowercased()).gpx")
 
     @Test("A POST Strava took whose answer was lost ends synced against the one activity Strava made")
     func lostAnswerEndsSyncedAgainstItsActivity() async {
@@ -746,7 +746,7 @@ struct SyncQueueFeatureTests {
         let store = makeStore(
             strava: strava(statuses: [], log: log, activities: { [
                 StravaActivitySummary(activityID: "1", externalID: nil),
-                StravaActivitySummary(activityID: "777", externalID: "\(Self.rideId.uuidString).gpx.gz"),
+                StravaActivitySummary(activityID: "777", externalID: "\(Self.rideId.uuidString).gpx"),
             ] }),
             log: log,
             owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: nil, reason: nil))]
