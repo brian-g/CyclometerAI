@@ -4,8 +4,9 @@ import ComposableArchitecture
 import UIKit
 @testable import Cyclometer
 
-/// S05.2 — the Route picker's own reducer (#196). How its answer reaches the sheet and the ride is
-/// `StartSheetFeatureTests` and `AppRouteSelectionTests`.
+/// S05.2 — the Route picker's own reducer (#196), and its source tabs (#636). How its answer reaches
+/// the sheet and the ride is `StartSheetFeatureTests` and `AppRouteSelectionTests`; the Strava tab's
+/// own list is `StravaRoutesFeatureTests`.
 @MainActor
 @Suite("RoutePickerFeature")
 struct RoutePickerFeatureTests {
@@ -17,21 +18,38 @@ struct RoutePickerFeatureTests {
     private func makeStore(
         selection: RouteReference? = nil,
         library: RoutePickerFeature.Library = .loading,
-        persistenceClient: PersistenceClient = .mock(routes: RouteSummary.previewRoutes)
+        persistenceClient: PersistenceClient = .mock(routes: RouteSummary.previewRoutes),
+        stravaConnected: Bool = false,
+        strava: StravaClient = .mock(),
+        configure: (inout RoutePickerFeature.State) -> Void = { _ in }
     ) -> TestStoreOf<RoutePickerFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.connectedServices = stravaConnected ? [StravaRoutesFeatureTests.account()] : [] }
             var state = RoutePickerFeature.State(selection: selection)
             state.library = library
+            configure(&state)
             return TestStore(initialState: state) {
                 RoutePickerFeature()
             } withDependencies: {
                 $0.persistenceClient = persistenceClient
                 $0.defaultFileStorage = storage
+                $0.strava = strava
+                $0.date = .constant(Self.now)
             }
         }
+    }
+
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let hour: TimeInterval = 3_600
+
+    /// A cached Strava route, as the Strava tab reads it from the cache.
+    private static func cachedStrava(_ id: String, age: TimeInterval) -> RouteSummary {
+        .cachedStrava(try! GPXRouteImporter.route(from: StravaRoutesFeatureTests.gpx), stravaRouteID: id,
+                      fetchedAt: now.addingTimeInterval(-age))
     }
 
     private static var failingClient: PersistenceClient {
@@ -127,5 +145,87 @@ struct RoutePickerFeatureTests {
             $0.selection = nil
         }
         await store.receive(.delegate(.routeSelected(nil)))
+    }
+
+    // MARK: - Source tabs (#636)
+
+    @Test("The tabs show only while Strava is connected; without it the Strava tab can't show")
+    func tabsNeedAConnection() {
+        let connected = makeStore(stravaConnected: true)
+        #expect(connected.state.isStravaConnected)
+
+        let strava = RouteReference(id: StravaConfig.routeUUID("a"), name: "Strava Route")
+        let disconnected = makeStore(selection: strava)
+        #expect(!disconnected.state.isStravaConnected)
+        #expect(disconnected.state.source == .strava)
+        #expect(!disconnected.state.showsStrava)
+    }
+
+    @Test("The picker opens on the chosen route's tab: Strava for a Strava route, Local otherwise")
+    func opensOnTheChoicesTab() {
+        let strava = RouteReference(id: StravaConfig.routeUUID("a"), name: "Strava Route")
+        #expect(makeStore(selection: strava, stravaConnected: true).state.showsStrava)
+        #expect(makeStore(selection: Self.routes[1].reference, stravaConnected: true).state.source == .local)
+        #expect(makeStore(selection: nil, stravaConnected: true).state.source == .local)
+    }
+
+    @Test("A cached Strava route under a day old is chosen at once, with no fetch")
+    func choosesFreshCachedStrava() async {
+        let cached = Self.cachedStrava("a", age: Self.hour)
+        var strava = StravaClient.mock()
+        strava.routeGPX = { _ in Issue.record("A fresh copy needs no fetch"); return Data() }
+        let store = makeStore(stravaConnected: true, strava: strava) { $0.strava.cached = ["a": cached] }
+
+        await store.send(.strava(.rowTapped("a")))
+        await store.receive(.strava(.delegate(.open(cached)))) {
+            $0.selection = cached.reference
+        }
+        await store.receive(.delegate(.routeSelected(cached.reference)))
+        #expect(cached.reference.id == StravaConfig.routeUUID("a"))
+    }
+
+    @Test("A Strava route not yet cached is fetched into the cache, then chosen; nothing is imported")
+    func fetchesUncachedStrava() async {
+        let saved = LockIsolated<[String]>([])
+        let store = makeStore(
+            persistenceClient: .mock(onSaveStravaRoute: { _, id, _ in saved.withValue { $0.append(id) } }),
+            stravaConnected: true,
+            strava: StravaClient.mock(gpx: ["a": StravaRoutesFeatureTests.gpx])
+        ) { $0.strava.rows = [StravaRoutesFeatureTests.ride("a", name: "Strava Name")] }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.strava(.rowTapped("a"))) { $0.strava.opening = "a" }
+        await store.receive(\.strava.routeFetched)
+        await store.receive(\.strava.delegate.open)
+        await store.receive(\.delegate.routeSelected)
+        #expect(saved.value == ["a"])
+        #expect(store.state.selection == RouteReference(id: StravaConfig.routeUUID("a"), name: "Strava Name"))
+    }
+
+    @Test("Offline, a cached Strava copy more than a day old is still chosen")
+    func choosesCachedStravaOffline() async {
+        let cached = Self.cachedStrava("a", age: 2 * 24 * Self.hour)
+        var strava = StravaClient.mock()
+        strava.routeGPX = { _ in throw URLError(.notConnectedToInternet) }
+        let store = makeStore(stravaConnected: true, strava: strava) { $0.strava.cached = ["a": cached] }
+
+        await store.send(.strava(.rowTapped("a"))) { $0.strava.opening = "a" }
+        await store.receive(.strava(.routeFetched("a", .failure(.failed)))) { $0.strava.opening = nil }
+        await store.receive(.strava(.delegate(.open(cached)))) { $0.selection = cached.reference }
+        await store.receive(.delegate(.routeSelected(cached.reference)))
+    }
+
+    @Test("Losing the account goes back to Local and drops the list read from Strava")
+    func disconnectFallsBack() async {
+        let store = makeStore(stravaConnected: true) { state in
+            state.source = .strava
+            state.strava.rows = [StravaRoutesFeatureTests.ride("a")]
+            state.strava.listFetchedAt = Self.now
+        }
+
+        await store.send(.stravaConnectionChanged(false)) {
+            $0.source = .local
+            $0.strava = StravaRoutesFeature.State()
+        }
     }
 }

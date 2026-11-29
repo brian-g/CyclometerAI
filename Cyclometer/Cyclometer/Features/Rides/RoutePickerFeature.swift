@@ -1,7 +1,12 @@
 import ComposableArchitecture
 import Foundation
 
-/// S05.2 — the Route picker: which saved route, if any, the ride about to start follows (#196).
+/// S05.2 — the Route picker: which route, if any, the ride about to start follows (#196).
+///
+/// Source tabs (#636), as S19 has them: **Local**, the saved routes, then **Strava** while it is
+/// connected, S19's own Strava tab. Choosing a Strava route that isn't cached fetches it into the
+/// seven-day cache first (`StravaRoutesFeature`); nothing is imported. The picker opens on the tab
+/// of the route already chosen.
 ///
 /// Pushed on the Start sheet's own stack from its Route row. A choice goes back as a delegate and
 /// `StartSheetFeature` pops, so the answer and the navigation land in one reducer pass.
@@ -36,21 +41,38 @@ struct RoutePickerFeature {
         /// Read only — rendering is S19's, after import.
         var thumbnails: [UUID: MapThumbnail] = [:]
 
+        /// Which tab shows (#636). The control shows only while Strava is connected.
+        var source: RouteSource
+        /// The Strava tab: S19's, read only once the tab shows.
+        var strava = StravaRoutesFeature.State()
+
         init(selection: RouteReference? = nil) {
             self.selection = selection
+            // A Strava route opens its own tab, where its checkmark is (#636). Read from the id,
+            // as nothing else on a `RouteReference` says where it came from.
+            source = selection.map { StravaConfig.isRouteUUID($0.id) } == true ? .strava : .local
         }
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
+
+        /// One tab per connected service; with none, no tabs (UX.md §S05.2).
+        var isStravaConnected: Bool { preferences.stravaAccount != nil }
+
+        var showsStrava: Bool { isStravaConnected && source == .strava }
     }
 
     enum Action: Equatable {
         case task
         case retryButtonTapped
         case routesResponse(Result<[RouteSummary], PersistenceFailure>)
-        /// Nil is the None row.
+        /// Nil is the None button.
         case routeTapped(RouteSummary?)
         case rowAppeared(UUID)
         case thumbnailLoaded(UUID, MapThumbnailImages?)
+        case sourceChanged(RouteSource)
+        /// Strava's account came or went (connect, disconnect, a refused refresh).
+        case stravaConnectionChanged(Bool)
+        case strava(StravaRoutesFeature.Action)
         case delegate(Delegate)
 
         @CasePathable
@@ -63,6 +85,9 @@ struct RoutePickerFeature {
     @Dependency(\.persistenceClient) var persistenceClient
 
     var body: some ReducerOf<Self> {
+        Scope(state: \.strava, action: \.strava) {
+            StravaRoutesFeature()
+        }
         Reduce { state, action in
             switch action {
 
@@ -100,7 +125,21 @@ struct RoutePickerFeature {
                 state.thumbnails[id] = images.map(MapThumbnail.loaded) ?? .missing
                 return .none
 
-            case .delegate:
+            case .sourceChanged(let source):
+                state.source = source
+                return .none
+
+            case .stravaConnectionChanged(let isConnected):
+                guard !isConnected else { return .none }
+                state.source = .local
+                return StravaRoutesFeature.reset(&state.strava)
+
+            case .strava(.delegate(.open(let route))):
+                // Cached by now, fetched first if it wasn't: chosen as a saved route is.
+                state.selection = route.reference
+                return .send(.delegate(.routeSelected(route.reference)))
+
+            case .strava, .delegate:
                 return .none
             }
         }

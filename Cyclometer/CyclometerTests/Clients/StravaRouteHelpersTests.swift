@@ -20,6 +20,15 @@ struct StravaRouteHelpersTests {
         #expect(StravaConfig.routeUUID("1").uuidString == UUID(namespace: StravaConfig.routeIDNamespace, name: "strava-route:1").uuidString)
     }
 
+    @Test("A Strava route's id reads as one; a library route's random id doesn't (#636)")
+    func isRouteUUID() throws {
+        #expect(StravaConfig.isRouteUUID(StravaConfig.routeUUID("3344024577052366532")))
+        #expect(StravaConfig.isRouteUUID(StravaConfig.routeUUID("1")))
+        // Library ids are `uuid()`'s: random (version 4) live, incrementing (version 0) in tests.
+        for _ in 0..<100 { #expect(!StravaConfig.isRouteUUID(UUID())) }
+        #expect(!StravaConfig.isRouteUUID(try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))))
+    }
+
     @Test("Google's documented polyline decodes")
     func polylineDecodes() {
         let points = EncodedPolyline.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@")

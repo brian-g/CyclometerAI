@@ -6,8 +6,20 @@ import SwiftUI
 /// route fetches its line. Tapping a row fetches it when it isn't cached, then S20. The distance
 /// and gain filter is the Local tab's sheet and chips on this tab's own filter; its button is in
 /// `RoutesView`'s toolbar.
+///
+/// S05.2's Strava tab is this list too (#636), its rows choosing rather than opening.
 struct StravaRoutesList: View {
     @Bindable var store: StoreOf<StravaRoutesFeature>
+    var accessory: RowAccessory = .disclosure
+
+    /// What trails each row, and a spinner in its place while the route is fetched.
+    enum RowAccessory: Equatable {
+        /// S19: the row opens S20, so it draws the navigation link's chevron.
+        case disclosure
+        /// S05.2 (#636): the row chooses the route, and the chosen one, by its local id, is
+        /// checked as on the Local tab.
+        case selection(UUID?)
+    }
 
     var body: some View {
         let items = store.items
@@ -28,26 +40,23 @@ struct StravaRoutesList: View {
                 List {
                     Section {
                         ForEach(shown) { item in
+                            // Once per row: on S05.2 it hashes the route's id (`routeUUID`).
+                            let selected = isSelected(item)
                             Button {
                                 store.send(.rowTapped(item.id))
                             } label: {
                                 HStack(spacing: Spacing.sm) {
                                     RouteRow(strava: item, thumbnail: store.thumbnails[item.id], unitSystem: store.unitSystem)
-                                    // The Local tab's rows are navigation links; these fetch first,
-                                    // so they draw the link's chevron themselves, and the spinner
-                                    // in its place while the route is fetched.
                                     if store.opening == item.id {
                                         ProgressView()
                                     } else {
-                                        Image(systemName: "chevron.forward")
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(Color.cyTextTertiary)
-                                            .accessibilityHidden(true)
+                                        trailing(isSelected: selected)
                                     }
                                 }
                                 .foregroundStyle(Color.cyTextPrimary)
                             }
                             .disabled(store.opening != nil && store.opening != item.id)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                             .onAppear { store.send(.rowAppeared(item.id)) }
                         }
                         if store.load == .loading {
@@ -95,6 +104,26 @@ struct StravaRoutesList: View {
         // Not awaited, as `RoutesView`'s own `.task`: the reads it starts are finite, and pushing
         // S20 must not cancel a page in flight.
         .task { store.send(.task) }
+    }
+
+    private func isSelected(_ item: StravaRoutesFeature.Item) -> Bool {
+        guard case .selection(let id?) = accessory else { return false }
+        return id == StravaConfig.routeUUID(item.id)
+    }
+
+    /// The Local tab's rows are navigation links; these fetch first, so on S19 they draw the
+    /// link's chevron themselves. On S05.2 the Local tab's checkmark.
+    @ViewBuilder
+    private func trailing(isSelected: Bool) -> some View {
+        switch accessory {
+        case .disclosure:
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.cyTextTertiary)
+                .accessibilityHidden(true)
+        case .selection:
+            SelectionCheckmark(isSelected: isSelected)
+        }
     }
 
     static let privateRoutesMessage = "Private routes need permission to view them. Reconnect Strava in Settings to allow it."
@@ -197,15 +226,21 @@ private extension StravaRoutesFeature.State {
     ]
 }
 
-private func previewList(_ state: StravaRoutesFeature.State) -> some View {
+private func previewList(_ state: StravaRoutesFeature.State,
+                         accessory: StravaRoutesList.RowAccessory = .disclosure) -> some View {
     NavigationStack {
-        StravaRoutesList(store: Store(initialState: state) { EmptyReducer() })
+        StravaRoutesList(store: Store(initialState: state) { EmptyReducer() }, accessory: accessory)
             .navigationTitle("Routes")
     }
 }
 
 #Preview("Routes") {
     previewList(.preview(rows: StravaRoutesFeature.State.sampleRows))
+}
+
+#Preview("Choosing (S05.2)") {
+    previewList(.preview(rows: StravaRoutesFeature.State.sampleRows),
+                accessory: .selection(StravaConfig.routeUUID("1")))
 }
 
 #Preview("No read_all") {

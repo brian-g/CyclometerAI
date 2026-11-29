@@ -441,6 +441,15 @@ struct StravaRoutesFeature {
         .cancellable(id: CancelID.cache)
     }
 
+    /// Strava's account went (disconnect, a refused refresh), for whichever screen holds a tab:
+    /// S19 and S05.2 (#636). The list read from Strava is Strava data too: it goes with the
+    /// account, as the cached routes do (PRD §8.12), and a reconnect reads it afresh. Its reads
+    /// stop too, so a route being opened neither lands in the cleared cache nor reaches the parent.
+    static func reset<ParentAction>(_ state: inout State) -> Effect<ParentAction> {
+        state = State()
+        return .merge(CancelID.allCases.map { .cancel(id: $0) })
+    }
+
     private static func drop(_ id: String, from state: inout State) {
         state.rows.removeAll { $0.routeID == id }
         state.cached[id] = nil
