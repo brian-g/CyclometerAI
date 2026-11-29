@@ -142,13 +142,25 @@ extension RouteFilterDomain {
     /// longest route read so far, meaning "no upper limit"; without this, every longer route a
     /// later page brings would be filtered out.
     func carrying(_ filter: RouteFilter, from previous: RouteFilterDomain?) -> RouteFilter {
+        normalizing(carryingEnds(filter, from: previous))
+    }
+
+    /// `carrying` without the normalising: an end thumb moved, nothing clamped or dropped. For a
+    /// domain still partial, as the Strava tab's is until its read reaches the last page.
+    func carryingEnds(_ filter: RouteFilter, from previous: RouteFilterDomain?) -> RouteFilter {
         var result = filter
         if let previous, let range = filter.distanceMeters {
-            let lower = range.lowerBound <= previous.distance.lowerBound ? distance.lowerBound : range.lowerBound
-            let upper = range.upperBound >= previous.distance.upperBound ? distance.upperBound : range.upperBound
+            // At an end means on the slider's end stop, within half a step of it. A bound beyond
+            // the end isn't at it: that's a bound not yet clamped to a domain still partial (the
+            // Strava tab mid-read), which the rider set inside a wider one.
+            let tolerance = previous.distanceStep / 2
+            let isLowerAtEnd = abs(range.lowerBound - previous.distance.lowerBound) < tolerance
+            let isUpperAtEnd = abs(range.upperBound - previous.distance.upperBound) < tolerance
+            let lower = isLowerAtEnd ? distance.lowerBound : range.lowerBound
+            let upper = isUpperAtEnd ? distance.upperBound : range.upperBound
             result.distanceMeters = lower <= upper ? lower...upper : range
         }
-        return normalizing(result)
+        return result
     }
 
     /// `filter` brought back into this domain: values outside it clamped, values covering the

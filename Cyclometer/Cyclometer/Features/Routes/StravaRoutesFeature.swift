@@ -39,7 +39,16 @@ struct StravaRoutesFeature {
         var seenIDs: Set<String> = []
         /// When page 1 was last read. Shown more than a day later, the list is read again.
         var listFetchedAt: Date?
+        /// The account page 1 was last read with, when known. A reconnect that grants `read_all`
+        /// (the footer's own advice) or brings another athlete reads the list again on the next
+        /// show, rather than keeping the old one for up to a day.
+        var listAccount: ConnectedService?
         var load: Load = .idle
+        /// The latest read failed and none has succeeded since. Unlike `load`, it stays set while
+        /// Try Again or a pull to refresh runs, so the list it shows (the cached routes, when
+        /// none of Strava's are held) stays on screen with its refresh control rather than giving
+        /// way to the first-load spinner, which would cancel that refresh mid-read.
+        var lastReadFailed = false
         /// Row thumbnails, drawn in memory from each route's summary polyline as rows appear.
         var thumbnails: [String: MapThumbnail] = [:]
         /// The route whose GPX is being fetched, which shows a spinner on its row and holds
@@ -61,7 +70,7 @@ struct StravaRoutesFeature {
         /// Every route the tab holds: Strava's rows, or, when the list couldn't be read and none
         /// are held, the cached routes, which open offline. `filteredItems` is what it lists.
         var items: [Item] {
-            if !rows.isEmpty || load != .failed {
+            if !rows.isEmpty || !lastReadFailed {
                 return rows.map(Item.init)
             }
             return cached.values
@@ -160,7 +169,13 @@ struct StravaRoutesFeature {
         }
     }
 
-    enum CancelID { case list }
+    enum CancelID: CaseIterable {
+        case list
+        /// Opening a row: its GPX fetch and save.
+        case open
+        /// Reads of the cache, and the end-of-list cleanup.
+        case cache
+    }
 
     @Dependency(\.strava) var strava
     @Dependency(\.persistenceClient) var persistenceClient
@@ -170,33 +185,55 @@ struct StravaRoutesFeature {
         Reduce { state, action in
             switch action {
             case .task:
+                // Reconnected since the list was read: never show another athlete's routes, nor a
+                // list read without a scope the rider has since granted. A read still running
+                // for the old account is replaced (`cancelInFlight`).
+                let isReconnected = state.listAccount.map { $0 != state.preferences.stravaAccount } ?? false
+                if isReconnected {
+                    state.rows = []
+                    state.thumbnails = [:]
+                    state.listFetchedAt = nil
+                }
                 let isStale = state.listFetchedAt.map { StravaCachePolicy.needsRefresh(fetchedAt: $0, now: date.now) } ?? true
-                guard isStale, state.load != .loading else { return loadCached() }
+                guard isReconnected || (isStale && state.load != .loading) else { return loadCached() }
                 return .merge(loadCached(), loadPage(1, &state))
 
             case .refresh:
                 return .merge(loadCached(), loadPage(1, &state))
 
             case .retryButtonTapped:
-                return .merge(loadCached(), loadPage(state.rows.isEmpty ? 1 : state.nextPage, &state))
+                // `nextPage` is the page that failed: a failed page 1 reset it (`loadPage`), so a
+                // read that restarted at the top restarts there again.
+                return .merge(loadCached(), loadPage(state.nextPage, &state))
 
             case let .pageResponse(page, .success(routes), fetchedAt):
                 state.load = .idle
+                state.lastReadFailed = false
                 let domainBefore = state.filterDomain
                 let rides = routes.filter { $0.type == StravaRouteSummary.rideType }
+                let added: Int
                 if page == 1 {
                     state.rows = rides
+                    added = rides.count
                     state.seenIDs = Set(routes.map(\.routeID))
                     state.listFetchedAt = fetchedAt
                 } else {
                     let held = Set(state.rows.map(\.routeID))
-                    state.rows += rides.filter { !held.contains($0.routeID) }
+                    let new = rides.filter { !held.contains($0.routeID) }
+                    state.rows += new
+                    added = new.count
                     state.seenIDs.formUnion(routes.map(\.routeID))
                 }
                 state.nextPage = page + 1
                 state.reachedEnd = routes.count < StravaConfig.routesPerPage
-                Self.normalizeFilter(&state, from: domainBefore)
-                guard state.reachedEnd else { return readOnIfFiltered(&state) }
+                Self.carryFilter(&state, from: domainBefore)
+                guard state.reachedEnd else {
+                    // A page with no new ride (runs only) brings no new last row to appear and
+                    // ask for the next one: read on, or the list stalls, on a spinner for good
+                    // when the rider's latest 30 routes are all runs.
+                    if added == 0 { return loadPage(state.nextPage, &state) }
+                    return readOnIfFiltered(&state)
+                }
                 // Read from page 1 to the end: a cached route Strava didn't list is gone there.
                 let kept = state.seenIDs
                 return .run { [persistenceClient] send in
@@ -207,14 +244,24 @@ struct StravaRoutesFeature {
                         logger.error("Strava routes cleanup failed: \(error.localizedDescription, privacy: .public)")
                     }
                 }
+                .cancellable(id: CancelID.cache)
 
             case .pageResponse(_, .failure, _):
                 state.load = .failed
+                state.lastReadFailed = true
                 return .none
 
             case .cachedLoaded(let routes):
+                // Past seven days a copy is never shown, even before the sweep in `AppFeature`
+                // deletes it (PRD §8.12): the app can stay active across that boundary.
+                let now = date.now
                 state.cached = Dictionary(
-                    routes.compactMap { route in route.stravaRouteID.map { ($0, route) } },
+                    routes.compactMap { route in
+                        guard let stravaRouteID = route.stravaRouteID, let fetchedAt = route.stravaFetchedAt,
+                              !StravaCachePolicy.isExpired(fetchedAt: fetchedAt, now: now)
+                        else { return nil }
+                        return (stravaRouteID, route)
+                    },
                     uniquingKeysWith: { first, _ in first }
                 )
                 return .none
@@ -226,20 +273,22 @@ struct StravaRoutesFeature {
                 if id == state.rows.last?.routeID, !state.reachedEnd, state.load == .idle {
                     effects.append(loadPage(state.nextPage, &state))
                 }
-                if state.thumbnails[id] == nil {
-                    if let polyline = state.rows.first(where: { $0.routeID == id })?.summaryPolyline {
-                        state.thumbnails[id] = .loading
-                        effects.append(.run { send in
-                            await send(.thumbnailRendered(id, await RouteMapThumbnail.stravaImages(summaryPolyline: polyline)))
-                        })
-                    } else {
-                        state.thumbnails[id] = .missing
-                    }
+                // No entry draws the placeholder, as `.missing` would, but leaves the row free to
+                // try again: a cached row shown offline has no line until Strava's list lands,
+                // and a render that failed offline can succeed once back online.
+                if state.thumbnails[id] == nil,
+                   let polyline = state.rows.first(where: { $0.routeID == id })?.summaryPolyline {
+                    state.thumbnails[id] = .loading
+                    effects.append(.run { send in
+                        await send(.thumbnailRendered(id, await RouteMapThumbnail.stravaImages(summaryPolyline: polyline)))
+                    })
                 }
                 return .merge(effects)
 
             case let .thumbnailRendered(id, images):
-                state.thumbnails[id] = images.map(MapThumbnail.loaded) ?? .missing
+                // The row may have been dropped, or the tab reset, while its image rendered.
+                guard state.thumbnails[id] == .loading else { return .none }
+                state.thumbnails[id] = images.map(MapThumbnail.loaded)
                 return .none
 
             case .rowTapped(let id):
@@ -262,6 +311,7 @@ struct StravaRoutesFeature {
                         await send(.routeFetched(id, .failure(error)))
                     }
                 }
+                .cancellable(id: CancelID.open)
 
             case let .routeFetched(id, .success(route)):
                 state.opening = nil
@@ -276,8 +326,10 @@ struct StravaRoutesFeature {
 
             case .routeFetched(let id, .failure(.failed)):
                 state.opening = nil
-                // Offline, a cached copy still opens until it expires (PRD §8.12).
-                if let cached = state.cached[id] {
+                // Offline, a cached copy still opens until it expires (PRD §8.12). Checked here
+                // too: `cached` was read when the tab appeared, and may have aged past it since.
+                if let cached = state.cached[id], let fetchedAt = cached.stravaFetchedAt,
+                   !StravaCachePolicy.isExpired(fetchedAt: fetchedAt, now: date.now) {
                     return .send(.delegate(.open(cached)))
                 }
                 state.alert = Self.alert("Couldn't Reach Strava", "Check your connection and try again.")
@@ -325,12 +377,15 @@ struct StravaRoutesFeature {
     }
 
     /// Reads one page. Page 1 starts the read over, so the end-of-list cleanup only ever
-    /// compares against a read that began at the top.
+    /// compares against a read that began at the top: `nextPage` goes back to 1 with it, so a
+    /// retry after a failed page 1 doesn't resume the earlier read with `seenIDs` emptied.
     private func loadPage(_ page: Int, _ state: inout State) -> Effect<Action> {
         state.load = .loading
         if page == 1 {
             state.seenIDs = []
             state.reachedEnd = false
+            state.nextPage = 1
+            state.listAccount = state.preferences.stravaAccount
         }
         return .run { [strava, date] send in
             do {
@@ -363,6 +418,18 @@ struct StravaRoutesFeature {
         state.filter = previous.map { domain.carrying(state.filter, from: $0) } ?? domain.normalizing(state.filter)
     }
 
+    /// The filter after a page landed. A thumb at an end of `previous` follows the domain to its
+    /// new end at once; the clamp and the drop to nil wait for the last page. Mid-read the domain
+    /// spans only the pages read so far (page 1 of a refresh can be far narrower than what the
+    /// rider filtered), and clamping to it would drop a bound the next pages bring back in range.
+    private static func carryFilter(_ state: inout State, from previous: RouteFilterDomain?) {
+        if state.reachedEnd {
+            normalizeFilter(&state, from: previous)
+        } else if let domain = state.filterDomain {
+            state.filter = domain.carryingEnds(state.filter, from: previous)
+        }
+    }
+
     private func loadCached() -> Effect<Action> {
         .run { [persistenceClient] send in
             do {
@@ -371,6 +438,7 @@ struct StravaRoutesFeature {
                 logger.error("fetchStravaRoutes failed: \(error.localizedDescription, privacy: .public)")
             }
         }
+        .cancellable(id: CancelID.cache)
     }
 
     private static func drop(_ id: String, from state: inout State) {

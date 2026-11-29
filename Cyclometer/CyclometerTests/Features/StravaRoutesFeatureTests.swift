@@ -409,6 +409,103 @@ struct StravaRoutesFeatureTests {
         #expect(!store.state.hasNoMatches)
         #expect(store.state.filteredItems.count == 2)
     }
+
+    // MARK: - Review follow-ups
+
+    @Test("A full page with no ride reads on by itself: it brings no last row to ask for the next")
+    func runsOnlyPageReadsOn() async {
+        let runs = (0..<StravaConfig.routesPerPage).map { Self.ride("run-\($0)", type: 2) }
+        let reads = LockIsolated<[Int]>([])
+        let store = makeStore(strava: Self.strava(pages: [1: runs, 2: [Self.ride("a")]], reads: reads))
+
+        await store.send(.task)
+        await settle(store)
+        #expect(reads.value == [1, 2])
+        #expect(store.state.rows.map(\.routeID) == ["a"])
+        #expect(store.state.reachedEnd)
+    }
+
+    @Test("Try Again after a failed refresh reads page 1, so the cleanup never compares against a partial read")
+    func retryAfterFailedRefreshRestarts() async {
+        let reads = LockIsolated<[Int]>([])
+        let kept = LockIsolated<[Set<String>]>([])
+        let failPage1 = LockIsolated(true)
+        let first = Self.fullPage("p1", km: 20), second = Self.fullPage("p2", km: 50)
+        let pages = [1: first, 2: second, 3: [Self.ride("p3", km: 80, gain: 100)]]
+        var client = Self.strava(reads: reads)
+        client.routes = { page in
+            reads.withValue { $0.append(page) }
+            if page == 1 && failPage1.value { throw URLError(.notConnectedToInternet) }
+            return pages[page] ?? []
+        }
+        let store = makeStore({ initial in
+            initial.rows = first + second
+            initial.nextPage = 3
+            initial.listFetchedAt = Self.now
+        }, strava: client, persistence: .mock(onDeleteStravaRoutesNotIn: { set in kept.withValue { $0.append(set) } }))
+
+        await store.send(.refresh)
+        await settle(store)
+        #expect(store.state.load == .failed)
+
+        failPage1.setValue(false)
+        await store.send(.retryButtonTapped)
+        await settle(store)
+        #expect(reads.value == [1, 1])
+        #expect(kept.value.isEmpty, "Page 3 alone would have pruned every cached route from pages 1 and 2")
+    }
+
+    @Test("A refresh keeps a filter beyond page 1's range: only the whole list can clamp it")
+    func refreshKeepsTheFilter() async {
+        let near = Self.fullPage("near", km: 20), far = Self.fullPage("far", km: 100)
+        let store = makeStore({ initial in
+            initial.rows = near + far
+            initial.reachedEnd = true
+            initial.nextPage = 3
+            initial.listFetchedAt = Self.now
+            initial.filter = RouteFilter(distanceMeters: 105_000...115_000)
+        }, strava: Self.strava(pages: [1: near, 2: far]))
+
+        await store.send(.refresh)
+        await settle(store)
+        #expect(store.state.reachedEnd)
+        #expect(store.state.filter.distanceMeters == 105_000...115_000)
+        #expect(store.state.filteredItems.map(\.id) == (5...15).map { "far-\($0)" })
+    }
+
+    @Test("A reconnect reads the list again on the next show, however fresh the old one")
+    func reconnectRereads() async {
+        let reads = LockIsolated<[Int]>([])
+        let store = makeStore({ initial in
+            initial.rows = [Self.ride("public")]
+            initial.listFetchedAt = Self.now
+            // Read before the rider granted `read_all`, as the footer asks.
+            initial.listAccount = Self.account(scopes: ["read"])
+        }, strava: Self.strava(pages: [1: [Self.ride("public"), Self.ride("private")]], reads: reads))
+
+        await store.send(.task)
+        await settle(store)
+        #expect(reads.value == [1])
+        #expect(store.state.rows.map(\.routeID) == ["public", "private"])
+    }
+
+    @Test("A cached copy past seven days is neither listed nor opened, even before the sweep")
+    func expiredCacheNeverShown() async {
+        let fresh = Self.cached("fresh", age: 2 * 24 * Self.hour)
+        let expired = Self.cached("old", age: 8 * 24 * Self.hour)
+        var offline = Self.strava()
+        offline.routes = { _ in throw URLError(.notConnectedToInternet) }
+        let store = makeStore(strava: offline, persistence: .mock(stravaRoutes: [fresh, expired]))
+        await store.send(.task)
+        await settle(store)
+        #expect(store.state.items.map(\.id) == ["fresh"])
+
+        // Read into `cached` while fresh, then aged past seven days on screen.
+        let aged = makeStore({ $0.cached = ["old": expired] }, strava: Self.strava(routeGPXError: URLError(.notConnectedToInternet)))
+        await aged.send(.rowTapped("old")) { $0.opening = "old" }
+        await aged.receive(.routeFetched("old", .failure(.failed)))
+        #expect(aged.state.alert != nil, "Not opened: the rider is told Strava can't be reached")
+    }
 }
 
 extension ImportedRoute {

@@ -248,14 +248,18 @@ extension PersistenceClient: DependencyKey {
             fetchRouteIdsMissingMapThumbnail: { try await stores.routeActor.routeIdsMissingMapThumbnail() },
             fetchRouteMapThumbnail: { try await stores.routeActor.fetchMapThumbnail(id: $0) },
             clearStravaCaches: {
-                try await stores.rideActor.clearStravaCaches()
-                try await stores.routeActor.clearStravaCaches()
+                try await bothStravaStores(
+                    { try await stores.rideActor.clearStravaCaches() },
+                    { try await stores.routeActor.clearStravaCaches() }
+                )
             },
             fetchStravaSegments: { try await stores.rideActor.fetchStravaSegments(id: $0, now: $1) },
             saveStravaSegments: { try await stores.rideActor.saveStravaSegments(id: $0, cache: $1) },
-            purgeStravaCaches: {
-                try await stores.rideActor.purgeStravaCaches(fetchedBefore: $0)
-                try await stores.routeActor.purgeStravaCaches(fetchedBefore: $0)
+            purgeStravaCaches: { cutoff in
+                try await bothStravaStores(
+                    { try await stores.rideActor.purgeStravaCaches(fetchedBefore: cutoff) },
+                    { try await stores.routeActor.purgeStravaCaches(fetchedBefore: cutoff) }
+                )
             },
             fetchStravaRoutes: { try await stores.routeActor.fetchStravaRoutes() },
             saveStravaRoute: { try await stores.routeActor.saveStravaRoute($0, stravaRouteID: $1, fetchedAt: $2) },
@@ -397,6 +401,19 @@ private func batchInsertTrackPoints(_ points: [TrackPointDTO], container: NSPers
         let result = try context.execute(request) as! NSBatchInsertResult
         guard result.result as? Bool == true else { throw PersistenceError.batchInsertFailed }
     }
+}
+
+/// Runs a Strava cache deletion on the ride store, then the route store, the second even when
+/// the first throws, and rethrows the first failure. One store failing must not keep the other's
+/// Strava data past its seven days or a disconnect (PRD §8.12, #634).
+private func bothStravaStores(
+    _ rides: () async throws -> Void,
+    _ routes: () async throws -> Void
+) async throws {
+    var failure: (any Error)?
+    do { try await rides() } catch { failure = error }
+    try await routes()
+    if let failure { throw failure }
 }
 
 /// Deletes a ride's file, its time series and its rows, in that order (#261).

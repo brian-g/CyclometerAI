@@ -19,7 +19,9 @@ struct StravaRoutesList: View {
                 } description: {
                     Text(store.isMissingPrivateRoutes ? Self.privateRoutesMessage : "Routes you make on Strava appear here.")
                 }
-            } else if items.isEmpty && store.load != .failed {
+            } else if items.isEmpty && !store.lastReadFailed {
+                // The first read only. After a failure the list stays, so Try Again or a pull to
+                // refresh doesn't swap it, and its refresh control, for this spinner.
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -180,6 +182,7 @@ private extension StravaRoutesFeature.State {
         }
         state.rows = rows
         state.load = load
+        state.lastReadFailed = load == .failed
         state.reachedEnd = reachedEnd
         state.filter = filter
         state.cached = Dictionary(uniqueKeysWithValues: cached.compactMap { r in r.stravaRouteID.map { ($0, r) } })

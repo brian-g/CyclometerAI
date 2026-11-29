@@ -37,6 +37,8 @@ struct StravaRouteScreensTests {
             } withDependencies: {
                 $0.defaultFileStorage = storage
                 $0.persistenceClient = .mock()
+                // The Strava tab dates its cached routes (seven days at most) as they load.
+                $0.date = .constant(Self.now)
             }
         }
     }

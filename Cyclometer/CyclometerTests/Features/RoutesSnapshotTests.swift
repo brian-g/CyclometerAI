@@ -324,6 +324,7 @@ final class RoutesSnapshotTests: XCTestCase {
         assertBothSchemes(
             screen(routes: [], stravaScopes: Self.allScopes, source: .strava) {
                 $0.load = .failed
+                $0.lastReadFailed = true
                 $0.cached = ["1": cached]
             },
             named: "strava-offline"

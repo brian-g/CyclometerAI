@@ -3637,3 +3637,12 @@ list footer + "View on Strava" on S20; S20 refetches a stale Strava route and de
 - [ ] Brian's device run; full CyclometerTests; commit, PR
 - [x] S20 map sheet: no Wind toggle for a Strava route (`RouteMapSheetFeature.State.offersWind`); OQ-S4 question posted on #288
 - [x] S19 Local tab: an import or delete carries an end thumb to the new range (`RouteFilterDomain.carrying`), so a route imported past a raised minimum isn't hidden; RoutesFeatureFilterTests +1
+- /code-review xhigh --fix (2026-11-28, uncommitted): 7 fixed in the Strava tab and persistence: a full page of runs stalled
+  the list; pull to refresh after an offline failure swapped the list for a spinner that could stick; Try Again after a
+  failed refresh resumed a stale `nextPage` and pruned live cached routes; a refresh dropped a filter beyond page 1's
+  range (`carryingEnds`, end = the slider's stop); a reconnect granting `read_all` didn't re-read (`listAccount`); expired
+  cached copies listed/opened before the sweep; one store's purge/clear failing skipped the other's. Also: thumbnails
+  retry after a failed render, disconnect cancels in-flight opens and cache reads. StravaRoutesFeatureTests +5. Ran
+  StravaRoutes/StravaRouteScreens/RouteFilter/StravaCachePersistence/RoutesFeatureFilter/RoutesSnapshot: 99 passed. Full
+  CyclometerTests still to run (shared persistence path). Skipped: S20 shows an expired-but-unswept copy reached from
+  S15; the cleanup can prune a live route when Strava's list shifts mid-read.
