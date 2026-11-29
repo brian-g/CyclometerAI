@@ -702,7 +702,7 @@ struct SyncQueueFeatureTests {
         let store = makeStore(
             strava: strava(statuses: [], log: log),
             log: log,
-            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 30))]
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 590))]
         )
 
         await store.send(.resume)
@@ -716,7 +716,7 @@ struct SyncQueueFeatureTests {
 
         #expect(log.uploads.value.isEmpty)
         #expect(log.lookups.value == 1)
-        #expect(log.records.value == [Self.unanswered(attemptedAgo: 30, reason: SyncReason.stillProcessing)])
+        #expect(log.records.value == [Self.unanswered(attemptedAgo: 590, reason: SyncReason.stillProcessing)])
     }
 
     @Test("Not among the rider's activities after Strava's processing time: sent again")
@@ -726,7 +726,7 @@ struct SyncQueueFeatureTests {
         let store = makeStore(
             strava: strava(statuses: [.ready(activityID: "888")], log: log),
             log: log,
-            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 121))],
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 601))],
             clock: clock
         )
 

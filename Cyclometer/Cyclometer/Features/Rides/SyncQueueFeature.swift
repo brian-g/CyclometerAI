@@ -74,9 +74,15 @@ struct SyncQueueFeature {
     /// at the café waiting until the rider next switches apps.
     static let retryDelays: [Duration] = [.seconds(30), .seconds(60), .seconds(120), .seconds(300), .seconds(600), .seconds(900)]
 
-    /// How long Strava is given to process an upload: the polling's span, and how long a lost
-    /// upload not yet among the rider's activities waits before it's sent again (#663).
+    /// How long one job polls Strava for an upload's activity (PRD §8.12). Past it, the record
+    /// stays `processing` and is polled again at the next `resume`.
     static let processingWindow: Duration = .seconds(120)
+
+    /// How long a lost upload not yet among the rider's activities waits before it's sent again
+    /// (#663). Longer than the polling: a ride sent again while Strava is still processing the first
+    /// copy becomes two activities, and a ride whose file never arrived only waits. The same ten
+    /// minutes S15 gives Strava to process a ride (`StravaSegmentCache.processingWindow`).
+    static let landingWindow: Duration = .seconds(600)
 
     /// Strava answers `POST /uploads` before it has processed the file: polled after 1, 2 and
     /// 4 s, then every 8 s, for two minutes (PRD §8.12). The last poll is at 119 s.
@@ -351,7 +357,7 @@ private struct StravaUploadJob {
         }
         // No attempt time (a record from before #663) is long past.
         if let attemptedAt = record.uploadAttemptedAt,
-           Duration.seconds(now().timeIntervalSince(attemptedAt)) < SyncQueueFeature.processingWindow {
+           Duration.seconds(now().timeIntervalSince(attemptedAt)) < SyncQueueFeature.landingWindow {
             return .stillProcessing
         }
         logger.notice("strava upload: not among the rider's activities; sending again")

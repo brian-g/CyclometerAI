@@ -3680,7 +3680,7 @@ connected.
 
 Plan: a record `uploading` with no upload id means "a POST may have landed". Before resending it, look up the ride's
 `external_id` among the athlete's activities around the ride's start. Found → synced with that activity. Not found
-within 2 min of the POST → wait (Strava may still be processing). After that → resend. No `activity:read_all` →
+within 10 min of the POST → wait (Strava may still be processing; was 2 min until review). After that → resend. No `activity:read_all` →
 resend as today. A poll 404 goes through the same lookup.
 
 - [x] `RideSyncRecord.uploadAttemptedAt`; `SyncStatus.uploading` doc
