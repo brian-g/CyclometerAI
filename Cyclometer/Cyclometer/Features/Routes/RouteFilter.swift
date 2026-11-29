@@ -23,16 +23,22 @@ struct RouteFilter: Equatable, Sendable {
     var isEmpty: Bool { activeCount == 0 }
 
     func matches(_ summary: RouteSummary) -> Bool {
+        matches(distanceMeters: summary.distanceMeters, elevationGainMeters: summary.elevationGainMeters)
+    }
+
+    /// The rule on its own two numbers, so S19's Strava tab (#634), whose rows are Strava's list
+    /// rather than saved routes, filters exactly as the library does.
+    func matches(distanceMeters routeDistance: Double, elevationGainMeters routeGain: Double?) -> Bool {
         // `ClosedRange.contains` is inclusive at both ends, which is what "filter correctly at
         // both edges" asks for: a route exactly as long as the minimum is not excluded by it.
-        if let distanceMeters, !distanceMeters.contains(summary.distanceMeters) { return false }
+        if let distanceMeters, !distanceMeters.contains(routeDistance) { return false }
 
         if let maxElevationGainMeters {
             // A GPX with no `<ele>` yields nil gain, which means *unknown*, not zero. Dropping
             // those would hide every no-elevation route behind any gain filter — the same
             // confident-zero conflation `RouteGeometry.elevationGainLoss` goes out of its way
             // to refuse (`RouteGeometry.swift:196-212`).
-            if let gain = summary.elevationGainMeters, gain > maxElevationGainMeters {
+            if let routeGain, routeGain > maxElevationGainMeters {
                 return false
             }
         }
@@ -68,11 +74,17 @@ extension RouteFilterDomain {
     /// Nil for an empty library: there is nothing to derive a domain from, and S19 hides the
     /// filter button entirely rather than opening a sheet of dead sliders.
     static func from(_ routes: [RouteSummary]) -> RouteFilterDomain? {
-        let distances = routes.map(\.distanceMeters).filter(\.isFinite)
+        from(distances: routes.map(\.distanceMeters), elevationGains: routes.compactMap(\.elevationGainMeters))
+    }
+
+    /// The domain of any set of routes' distances and known gains, saved or not: S19's Strava
+    /// tab (#634) derives its own from the routes it has read.
+    static func from(distances allDistances: [Double], elevationGains: [Double]) -> RouteFilterDomain? {
+        let distances = allDistances.filter(\.isFinite)
         guard let minimum = distances.min(), let maximum = distances.max() else { return nil }
         let (distanceRange, distanceStep) = bracket(minimum: minimum, maximum: maximum)
 
-        let gains = routes.compactMap(\.elevationGainMeters).filter(\.isFinite)
+        let gains = elevationGains.filter(\.isFinite)
         var gainRange: ClosedRange<Double>?
         var gainStep: Double?
         if let gainMinimum = gains.min(), let gainMaximum = gains.max() {
@@ -120,6 +132,35 @@ extension RouteFilterDomain {
         case ..<7.5:  return 5 * magnitude
         default:      return 10 * magnitude
         }
+    }
+
+    /// `filter` moved from `previous` to this domain, a thumb at an end of `previous`'s range
+    /// staying at the end of this one, then normalised.
+    ///
+    /// For a domain that grows while the rider filters: S19's Strava tab (#634) reads Strava's
+    /// list a page at a time. A rider who raises only the minimum leaves the maximum at the
+    /// longest route read so far, meaning "no upper limit"; without this, every longer route a
+    /// later page brings would be filtered out.
+    func carrying(_ filter: RouteFilter, from previous: RouteFilterDomain?) -> RouteFilter {
+        normalizing(carryingEnds(filter, from: previous))
+    }
+
+    /// `carrying` without the normalising: an end thumb moved, nothing clamped or dropped. For a
+    /// domain still partial, as the Strava tab's is until its read reaches the last page.
+    func carryingEnds(_ filter: RouteFilter, from previous: RouteFilterDomain?) -> RouteFilter {
+        var result = filter
+        if let previous, let range = filter.distanceMeters {
+            // At an end means on the slider's end stop, within half a step of it. A bound beyond
+            // the end isn't at it: that's a bound not yet clamped to a domain still partial (the
+            // Strava tab mid-read), which the rider set inside a wider one.
+            let tolerance = previous.distanceStep / 2
+            let isLowerAtEnd = abs(range.lowerBound - previous.distance.lowerBound) < tolerance
+            let isUpperAtEnd = abs(range.upperBound - previous.distance.upperBound) < tolerance
+            let lower = isLowerAtEnd ? distance.lowerBound : range.lowerBound
+            let upper = isUpperAtEnd ? distance.upperBound : range.upperBound
+            result.distanceMeters = lower <= upper ? lower...upper : range
+        }
+        return result
     }
 
     /// `filter` brought back into this domain: values outside it clamped, values covering the

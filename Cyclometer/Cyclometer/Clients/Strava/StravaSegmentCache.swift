@@ -9,11 +9,8 @@ struct StravaSegmentCache: Equatable, Sendable {
 
 /// Strava's cache rules for a ride's efforts (PRD §8.12, Strava API Policy §6.2).
 enum StravaSegmentCachePolicy {
-    /// Strava data may be kept at most this long after its fetch. Older is deleted and never shown.
-    static let maxAge: TimeInterval = 7 * 24 * 60 * 60
-    /// Shown more than this long after its fetch, the cache is fetched again, which keeps a
-    /// deletion on Strava inside the policy's 48 hours.
-    static let refreshAge: TimeInterval = 24 * 60 * 60
+    static let maxAge = StravaCachePolicy.maxAge
+    static let refreshAge = StravaCachePolicy.refreshAge
     /// Strava matches segments after it processes an upload, so an empty answer this soon after
     /// the upload may just be early.
     static let processingWindow: TimeInterval = 10 * 60
@@ -33,9 +30,8 @@ enum StravaSegmentCachePolicy {
         return min(delay, untilWindowEnds)
     }
 
-    /// Past `maxAge`: deleted at the next sweep, and treated as never fetched until then.
     static func isExpired(fetchedAt: Date, now: Date) -> Bool {
-        now.timeIntervalSince(fetchedAt) > maxAge
+        StravaCachePolicy.isExpired(fetchedAt: fetchedAt, now: now)
     }
 
     /// Whether S15 fetches the efforts when it appears: never fetched (or expired), fetched

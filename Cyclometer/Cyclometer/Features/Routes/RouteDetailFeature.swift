@@ -35,6 +35,11 @@ struct RouteDetailFeature {
         /// with no map drawn in it, and doesn't open the map sheet (#570).
         var coordinates: [RouteCoordinate] = []
 
+        /// A cached Strava route more than seven days past its fetch, the sweep not yet run (#634):
+        /// its copy is never shown (PRD §8.12), so S20 waits on the refetch, without geometry and
+        /// with Use Route disabled, and closes if the fetch fails.
+        var isAwaitingStravaRefetch = false
+
         /// Nil until the route loads, and nil for a route with no `<ele>`.
         ///
         /// Deliberately separate from `summary.elevationGainMeters`, which gates the *section*:
@@ -64,6 +69,9 @@ struct RouteDetailFeature {
 
         /// The full-screen map, opened from the map header (#570).
         @Presents var mapSheet: RouteMapSheetFeature.State?
+
+        /// A cached Strava route that Strava says is gone (#634): S20 closes once it's read.
+        @Presents var alert: AlertState<Action.Alert>?
 
         init(summary: RouteSummary) {
             self.summary = summary
@@ -95,13 +103,28 @@ struct RouteDetailFeature {
         case mapTapped
         case mapSheet(PresentationAction<RouteMapSheetFeature.Action>)
         case useRouteButtonTapped
+        /// A cached Strava route more than a day old, fetched again and replaced in place (#634).
+        case stravaRouteRefreshed(RouteSummary, coordinates: [RouteCoordinate], elevationProfile: [Double]?)
+        /// Strava answered 404 for this cached route, which is deleted.
+        case stravaRouteGone
+        /// An expired copy's refetch failed (offline): nothing left that may be shown.
+        case expiredStravaRouteUnavailable
+        case viewOnStravaTapped
+        case alert(PresentationAction<Alert>)
         case delegate(Delegate)
+
+        enum Alert: Equatable {
+            case ok
+        }
 
         @CasePathable
         enum Delegate: Equatable {
             /// UX.md §S20: "sets active route in Start Sheet and navigates to S05.1". Both halves
             /// belong to `AppFeature`, which owns the sheet.
             case useRoute(RouteReference)
+            /// This cached Strava route was deleted as gone from Strava, for S19's Strava tab to
+            /// drop its row (#634).
+            case stravaRouteGone(stravaRouteID: String)
         }
     }
 
@@ -109,6 +132,13 @@ struct RouteDetailFeature {
     @Dependency(\.weatherClient) var weatherClient
     @Dependency(\.networkStatus) var networkStatus
     @Dependency(\.date) var date
+    @Dependency(\.strava) var strava
+    @Dependency(\.openURL) var openURL
+    @Dependency(\.dismiss) var dismiss
+
+    /// The route in the Strava app, which `openURL` reports false for when it isn't installed.
+    static func stravaAppURL(routeID: String) -> URL? { URL(string: "strava://routes/\(routeID)") }
+    static func stravaWebURL(routeID: String) -> URL? { URL(string: "https://www.strava.com/routes/\(routeID)") }
 
     var body: some ReducerOf<Self> {
         Scope(state: \.wind, action: \.wind) {
@@ -121,6 +151,13 @@ struct RouteDetailFeature {
                 let id = state.summary.id
                 state.hasFreshForecast = false
                 state.hasFreshRides = false
+                // A Strava route sends none of its points to WeatherKit (PRD §8.12, OQ-S4): no
+                // forecast, so no wind either, and the section is hidden.
+                let isStravaRoute = state.summary.isStravaRoute
+                // `date` read only for a Strava route: a test of a library route needn't provide it.
+                state.isAwaitingStravaRefetch = isStravaRoute && StravaCachePolicy.isExpired(
+                    fetchedAt: state.summary.stravaFetchedAt ?? .distantPast, now: date.now
+                )
                 // Two independent reads against two different actors, so merged rather than
                 // queued. A failure in either leaves the screen on what it already shows: the
                 // summary it was seeded with, and a Previous Rides section that stays hidden —
@@ -130,7 +167,8 @@ struct RouteDetailFeature {
                 // stays in the same effect, so leaving S20 cancels it and coming back fetches it
                 // again: the "live at view time" UX.md §S20 asks for.
                 return .merge(
-                    .run { [persistenceClient, weatherClient, networkStatus] send in
+                    // An expired Strava copy is never read: its geometry comes with the refetch.
+                    state.isAwaitingStravaRefetch ? .none : .run { [persistenceClient, weatherClient, networkStatus] send in
                         let coordinates: [RouteCoordinate]
                         do {
                             guard let detail = try await persistenceClient.fetchRoute(id) else {
@@ -151,6 +189,7 @@ struct RouteDetailFeature {
                             await send(.weatherUnavailable(.failed))
                             return
                         }
+                        guard !isStravaRoute else { return }
                         // A polyline that could not be decoded has no start to ask about.
                         guard let start = coordinates.first else {
                             await send(.weatherUnavailable(.failed))
@@ -174,7 +213,8 @@ struct RouteDetailFeature {
                             // The wind map waits on the rides, so it still has to hear back.
                             await send(.previousRidesUnavailable)
                         }
-                    }
+                    },
+                    refreshStravaRoute(state.summary, expired: state.isAwaitingStravaRefetch)
                 )
 
             case let .routeLoaded(coordinates, elevationProfile):
@@ -233,12 +273,77 @@ struct RouteDetailFeature {
             case .useRouteButtonTapped:
                 return .send(.delegate(.useRoute(state.summary.reference)))
 
-            case .delegate:
+            case let .stravaRouteRefreshed(summary, coordinates, elevationProfile):
+                state.isAwaitingStravaRefetch = false
+                state.summary = summary
+                state.coordinates = coordinates
+                state.elevationProfileMeters = elevationProfile
+                return .none
+
+            case .stravaRouteGone:
+                guard let stravaRouteID = state.summary.stravaRouteID else { return .none }
+                state.alert = AlertState {
+                    TextState("Route Not on Strava")
+                } actions: {
+                    ButtonState(role: .cancel, action: .ok) { TextState("OK") }
+                } message: {
+                    TextState("This route was deleted on Strava, or is private.")
+                }
+                return .send(.delegate(.stravaRouteGone(stravaRouteID: stravaRouteID)))
+
+            case .expiredStravaRouteUnavailable:
+                state.alert = AlertState {
+                    TextState("Couldn't Reach Strava")
+                } actions: {
+                    ButtonState(role: .cancel, action: .ok) { TextState("OK") }
+                } message: {
+                    TextState("This copy of the route is more than seven days old. Open it again when you're online.")
+                }
+                return .none
+
+            case .alert(.presented(.ok)):
+                return .run { [dismiss] _ in await dismiss() }
+
+            case .viewOnStravaTapped:
+                guard let routeID = state.summary.stravaRouteID else { return .none }
+                return .run { [openURL] _ in
+                    if let app = Self.stravaAppURL(routeID: routeID), await openURL(app) { return }
+                    if let web = Self.stravaWebURL(routeID: routeID) { await openURL(web) }
+                }
+
+            case .alert, .delegate:
                 return .none
             }
         }
         .ifLet(\.$mapSheet, action: \.mapSheet) {
             RouteMapSheetFeature()
+        }
+        .ifLet(\.$alert, action: \.alert)
+    }
+
+    /// A cached Strava route shown more than a day after its fetch is fetched again, replacing the
+    /// row in place, and deleted when Strava answers 404 (PRD §8.12, TCA.md §4.15): S20 is reached
+    /// from S15's Route section too, not only from the Strava tab. A failed fetch (offline) keeps
+    /// the cached copy on screen until it expires; an expired copy, never shown, closes S20.
+    private func refreshStravaRoute(_ summary: RouteSummary, expired: Bool) -> Effect<Action> {
+        guard let stravaRouteID = summary.stravaRouteID,
+              StravaCachePolicy.needsRefresh(fetchedAt: summary.stravaFetchedAt ?? .distantPast, now: date.now)
+        else { return .none }
+        return .run { [strava, persistenceClient, now = date.now] send in
+            do throws(StravaRouteFetchError) {
+                let refreshed = try await StravaRouteCache.fetch(
+                    stravaRouteID: stravaRouteID, name: nil, fallbackName: summary.name,
+                    strava: strava, persistence: persistenceClient, now: now
+                )
+                guard let detail = try? await persistenceClient.fetchRoute(refreshed.id) else { return }
+                let profile = RouteGeometry.elevationProfile(detail.coordinates, sampleCount: Self.elevationProfileSampleCount)
+                await send(.stravaRouteRefreshed(refreshed, coordinates: detail.coordinates, elevationProfile: profile))
+            } catch .gone {
+                await send(.stravaRouteGone)
+            } catch {
+                // Logged in StravaRouteCache; the cached copy stays, unless it's expired.
+                if expired { await send(.expiredStravaRouteUnavailable) }
+            }
         }
     }
 }

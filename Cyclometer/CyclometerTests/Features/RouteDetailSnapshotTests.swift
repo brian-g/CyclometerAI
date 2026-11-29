@@ -121,6 +121,15 @@ final class RouteDetailSnapshotTests: XCTestCase {
                           named: "elevation-rides")
     }
 
+    /// A cached Strava route (#634): View on Strava under the distance, no Weather section (OQ-S4),
+    /// Powered by Strava at the end.
+    func testRouteDetailStravaRoute() {
+        var route = RouteSummary.previewRoutes[1]
+        route.stravaRouteID = "3344556677"
+        route.stravaFetchedAt = WeatherReading.fixtureNow
+        assertBothSchemes(screen(route, rides: RouteRideSummary.previewRides), named: "strava-route")
+    }
+
     func testWithElevationNeverRidden() {
         assertBothSchemes(screen(RouteSummary.previewRoutes[1], rides: []), named: "elevation-no-rides")
     }

@@ -127,7 +127,7 @@ struct RidesNavigationStack: View {
 /// the next render without a reload.
 struct RideRow: View {
     let ride: RideListSummary
-    let thumbnail: RidesFeature.Thumbnail?
+    let thumbnail: MapThumbnail?
     let unitSystem: UnitSystem
     /// See `RidesView.now`.
     let now: Date?
@@ -149,7 +149,7 @@ struct RideRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
-            RideThumbnail(thumbnail: thumbnail)
+            MapThumbnailView(thumbnail: thumbnail)
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 // S10 names every ride it shows (#249), but one recorded before it, or closed
                 // out at launch, has a "" `title` — a blank row would read as broken.
@@ -184,34 +184,6 @@ struct RideRow: View {
             }
             .fixedSize()
         }
-    }
-}
-
-/// The ride's stored map image (#177) in the current appearance, or a placeholder while it
-/// loads and for a ride with none — recorded before #177, with no GPS track, or whose capture
-/// hasn't landed yet. Same frame either way, so a missing image never collapses the row.
-struct RideThumbnail: View {
-    let thumbnail: RidesFeature.Thumbnail?
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Group {
-            if case .loaded(let images) = thumbnail {
-                Image(uiImage: colorScheme == .dark ? images.dark : images.light)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color.cyBgTertiary
-                    .overlay {
-                        Image(systemName: "map")
-                            .font(.title3)
-                            .foregroundStyle(Color.cyTextTertiary)
-                    }
-                    .accessibilityHidden(true)
-            }
-        }
-        .frame(width: Spacing.rideThumbnail, height: Spacing.rideThumbnail)
-        .clipShape(RoundedRectangle(cornerRadius: Spacing.cornerSm, style: .continuous))
     }
 }
 

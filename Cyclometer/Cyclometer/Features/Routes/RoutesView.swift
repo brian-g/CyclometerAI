@@ -46,40 +46,29 @@ struct RoutesView: View {
     }()
 
     var body: some View {
-        Group {
-            if store.storeStatus.history != nil {
-                // Ahead of the map, which would show an empty library as if it were real.
-                HistoryUnavailableView(isResetDisabled: isStartRideHidden) {
-                    store.send(.resetStoreButtonTapped)
+        // The tabs sit under the title and above whichever tab shows, as Design.sketch draws S19
+        // (#634). Above the content rather than an inset over it: an inset covered the large title.
+        VStack(spacing: 0) {
+            if store.isStravaConnected && store.storeStatus.history == nil {
+                Picker("Routes", selection: $store.source.sending(\.sourceChanged)) {
+                    Text("Local").tag(RouteSource.local)
+                    Text("Strava").tag(RouteSource.strava)
                 }
-            } else if store.showsMap {
-                mapView
-            } else if store.hasLoaded && store.routes.isEmpty {
-                emptyLibrary
-            } else {
-                // Read once. `filteredRoutes` walks every route and then a `Set`, and this
-                // branch would otherwise ask for it three times per body pass — which is the
-                // very cost `mapFilteredRouteIDs` is stored to avoid.
-                let shown = store.filteredRoutes
-                // Three empty states, kept distinct on purpose: not read yet renders a blank
-                // list, nothing saved is `emptyLibrary` above, and nothing *matching* is this.
-                // Collapsing the last two would tell a rider who filtered too hard that their
-                // routes are gone.
-                if store.hasLoaded && shown.isEmpty {
-                    VStack(spacing: 0) {
-                        filterChips(shown: shown.count)
-                        noMatches
-                    }
-                } else {
-                    routeList(shown)
-                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.bottom, Spacing.sm)
             }
+            content
         }
         .navigationTitle("Routes")
+        .onChange(of: store.isStravaConnected) { _, isConnected in
+            store.send(.stravaConnectionChanged(isConnected))
+        }
         .toolbar {
             // Not while history is unavailable (#206): an import would land in the stand-in,
-            // out of sight behind this screen, and be gone when the app quits.
-            if store.storeStatus.history == nil {
+            // out of sight behind this screen, and be gone when the app quits. Nor on the Strava
+            // tab: an import goes to the library.
+            if store.storeStatus.history == nil && !store.showsStrava {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         store.send(.importButtonTapped)
@@ -97,9 +86,21 @@ struct RoutesView: View {
             // Gated on the domain, not merely on `routes.isEmpty`: `RouteFilterDomain.from`
             // also answers nil when no route has a finite distance, and the button must not
             // open a sheet whose sliders have no travel to offer.
-            if store.filterDomain != nil {
+            // Each tab filters its own routes (#634): the Strava tab's domain is the routes read
+            // from Strava, not the library's.
+            if store.showsStrava {
+                if store.strava.filterDomain != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        RouteFilterButton(activeCount: store.strava.filter.activeCount) {
+                            store.send(.strava(.filterButtonTapped))
+                        }
+                    }
+                }
+            } else if store.filterDomain != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    filterButton
+                    RouteFilterButton(activeCount: store.activeFilterCount) {
+                        store.send(.filterButtonTapped)
+                    }
                 }
             }
             if !isStartRideHidden {
@@ -112,8 +113,8 @@ struct RoutesView: View {
         // ride's accessory both belong to this view's bottom safe area, so the control stays
         // above whichever is showing (#331).
         .safeAreaInset(edge: .bottom, alignment: .trailing) {
-            // Nothing to map while history is unavailable (#206).
-            if store.storeStatus.history == nil {
+            // Nothing to map while history is unavailable (#206), and the Strava tab has no map.
+            if store.storeStatus.history == nil && !store.showsStrava {
                 MapSheetButton(title: store.showsMap ? "Show as List" : "Show on Map",
                                systemImage: store.showsMap ? "list.bullet" : "map") {
                     store.send(.mapToggled)
@@ -149,6 +150,41 @@ struct RoutesView: View {
     }
 
     // MARK: - Branches
+
+    /// Whichever tab shows, or the notice that history is unavailable.
+    @ViewBuilder
+    private var content: some View {
+        if store.storeStatus.history != nil {
+            // Ahead of the map, which would show an empty library as if it were real.
+            HistoryUnavailableView(isResetDisabled: isStartRideHidden) {
+                store.send(.resetStoreButtonTapped)
+            }
+        } else if store.showsStrava {
+            StravaRoutesList(store: store.scope(state: \.strava, action: \.strava))
+        } else if store.showsMap {
+            mapView
+        } else if store.hasLoaded && store.routes.isEmpty {
+            emptyLibrary
+        } else {
+            // Read once. `filteredRoutes` walks every route and then a `Set`, and this
+            // branch would otherwise ask for it three times per body pass — which is the
+            // very cost `mapFilteredRouteIDs` is stored to avoid.
+            let shown = store.filteredRoutes
+            // Three empty states, kept distinct on purpose: not read yet renders a blank
+            // list, nothing saved is `emptyLibrary` above, and nothing *matching* is this.
+            // Collapsing the last two would tell a rider who filtered too hard that their
+            // routes are gone.
+            if store.hasLoaded && shown.isEmpty {
+                VStack(spacing: 0) {
+                    filterChips(shown: shown.count)
+                    noMatches
+                }
+            } else {
+                routeList(shown)
+            }
+        }
+    }
+
 
     /// The chips ride in the list's own section header rather than in a bar stacked above it.
     /// Stacked, the bar sat outside the list's insets so it never lined up with the rows, and
@@ -222,49 +258,18 @@ struct RoutesView: View {
     @ViewBuilder
     private func filterChips(shown: Int) -> some View {
         if store.isFiltered {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.sm) {
-                    Text("\(shown) of \(store.routes.count)")
-                        .font(.footnote)
-                        .foregroundStyle(Color.cyTextSecondary)
-                        .fixedSize()
-                    if let range = store.filter.distanceMeters {
-                        FilterChip(label: distanceRangeLabel(range),
-                                   accessibilityLabel: "Clear distance filter") {
-                            store.send(.distanceFilterCleared)
-                        }
-                    }
-                    if let gain = store.filter.maxElevationGainMeters {
-                        FilterChip(label: "≤ " + elevationLabel(gain, store.unitSystem),
-                                   accessibilityLabel: "Clear elevation gain filter") {
-                            store.send(.elevationGainFilterCleared)
-                        }
-                    }
-                    if store.mapFilterBounds != nil {
-                        FilterChip(label: "In map area",
-                                   accessibilityLabel: "Clear map filter") {
-                            store.send(.mapFilterCleared)
-                        }
+            RouteFilterChips(shown: shown, total: store.routes.count, filter: store.filter,
+                             unitSystem: store.unitSystem,
+                             onClearDistance: { store.send(.distanceFilterCleared) },
+                             onClearGain: { store.send(.elevationGainFilterCleared) }) {
+                if store.mapFilterBounds != nil {
+                    FilterChip(label: "In map area",
+                               accessibilityLabel: "Clear map filter") {
+                        store.send(.mapFilterCleared)
                     }
                 }
-                .padding(.vertical, Spacing.xs)
             }
-            // Ideal height, not every point offered: left to itself the scroll view claims the
-            // whole header and pushes the rows off. It still scrolls sideways once Dynamic Type
-            // makes the labels too wide to fit.
-            .fixedSize(horizontal: false, vertical: true)
-            // A section header is uppercased by default, which would shout the chip labels.
-            .textCase(nil)
         }
-    }
-
-    private func distanceRangeLabel(_ range: ClosedRange<Double>) -> String {
-        let unit = store.unitSystem
-        let low = unit.distance(fromMeters: range.lowerBound)
-            .formatted(.number.precision(.fractionLength(1)))
-        let high = unit.distance(fromMeters: range.upperBound)
-            .formatted(.number.precision(.fractionLength(1)))
-        return "\(low)–\(high) \(unit.distanceLabel)"
     }
 
     private var noMatches: some View {
@@ -307,24 +312,28 @@ struct RoutesView: View {
         }
     }
 
-    private var filterButton: some View {
-        Button {
-            store.send(.filterButtonTapped)
-        } label: {
+}
+
+/// S19's toolbar filter button, for whichever tab shows (#634).
+struct RouteFilterButton: View {
+    let activeCount: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             // Filled when something is applied, and nothing more. A count badge belongs
             // outside the glyph's bounds, and a toolbar clips its items — the badge was being
             // cut off. The chips above the list carry the detail instead, and say *which*
             // filters are on rather than only how many.
-            Image(systemName: store.activeFilterCount > 0
+            Image(systemName: activeCount > 0
                   ? "line.3.horizontal.decrease.circle.fill"
                   : "line.3.horizontal.decrease.circle")
         }
         .accessibilityLabel("Filter Routes")
         // Without this the badge reads to VoiceOver as a stray number beside an icon.
-        .accessibilityValue(store.activeFilterCount == 0
+        .accessibilityValue(activeCount == 0
                             ? "No filters active"
-                            : (store.activeFilterCount == 1 ? "1 filter active"
-                                                            : "\(store.activeFilterCount) filters active"))
+                            : (activeCount == 1 ? "1 filter active" : "\(activeCount) filters active"))
     }
 }
 
@@ -352,9 +361,64 @@ struct RoutesNavigationStack: View {
 
 // MARK: - Filter status
 
+/// The chip row over a filtered list: how many routes survive, then one chip per sheet filter,
+/// then `extra` (the Local tab's map chip). Shared by both of S19's tabs (#634).
+struct RouteFilterChips<Extra: View>: View {
+    let shown: Int
+    let total: Int
+    let filter: RouteFilter
+    let unitSystem: UnitSystem
+    let onClearDistance: () -> Void
+    let onClearGain: () -> Void
+    @ViewBuilder let extra: Extra
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.sm) {
+                Text("\(shown) of \(total)")
+                    .font(.footnote)
+                    .foregroundStyle(Color.cyTextSecondary)
+                    .fixedSize()
+                if let range = filter.distanceMeters {
+                    FilterChip(label: distanceRangeLabel(range),
+                               accessibilityLabel: "Clear distance filter", onClear: onClearDistance)
+                }
+                if let gain = filter.maxElevationGainMeters {
+                    FilterChip(label: "≤ " + elevationLabel(gain, unitSystem),
+                               accessibilityLabel: "Clear elevation gain filter", onClear: onClearGain)
+                }
+                extra
+            }
+            .padding(.vertical, Spacing.xs)
+        }
+        // Ideal height, not every point offered: left to itself the scroll view claims the
+        // whole header and pushes the rows off. It still scrolls sideways once Dynamic Type
+        // makes the labels too wide to fit.
+        .fixedSize(horizontal: false, vertical: true)
+        // A section header is uppercased by default, which would shout the chip labels.
+        .textCase(nil)
+    }
+
+    private func distanceRangeLabel(_ range: ClosedRange<Double>) -> String {
+        let low = unitSystem.distance(fromMeters: range.lowerBound)
+            .formatted(.number.precision(.fractionLength(1)))
+        let high = unitSystem.distance(fromMeters: range.upperBound)
+            .formatted(.number.precision(.fractionLength(1)))
+        return "\(low)–\(high) \(unitSystem.distanceLabel)"
+    }
+}
+
+extension RouteFilterChips where Extra == EmptyView {
+    init(shown: Int, total: Int, filter: RouteFilter, unitSystem: UnitSystem,
+         onClearDistance: @escaping () -> Void, onClearGain: @escaping () -> Void) {
+        self.init(shown: shown, total: total, filter: filter, unitSystem: unitSystem,
+                  onClearDistance: onClearDistance, onClearGain: onClearGain) { EmptyView() }
+    }
+}
+
 /// One applied filter, with its own way out. Used for all three, so a filter set from the
 /// sheet and one set by panning the map are cleared the same way.
-private struct FilterChip: View {
+struct FilterChip: View {
     let label: String
     let accessibilityLabel: String
     let onClear: () -> Void
@@ -400,7 +464,14 @@ private struct RouteFilterSheet: View {
 
     var body: some View {
         NavigationStack {
-            RouteFilterSheetBody(store: store)
+            // Read here, in the presented body, so the sliders follow the store (#144).
+            RouteFilterSheetBody(
+                filter: store.filter, domain: store.filterDomain, unitSystem: store.unitSystem,
+                isFiltered: store.isFiltered,
+                onDistanceChanged: { store.send(.distanceFilterChanged($0)) },
+                onGainChanged: { store.send(.elevationGainFilterChanged($0)) },
+                onClearAll: { store.send(.allFiltersCleared) }
+            )
                 .navigationTitle("Filter Routes")
                 .navigationBarTitleDisplayMode(.inline)
                 .sheetCloseButton { store.send(.filterSheetPresentationChanged(false)) }
@@ -408,12 +479,21 @@ private struct RouteFilterSheet: View {
     }
 }
 
+/// The filter sheet's sliders, for either of S19's tabs (#634): each passes its own filter,
+/// domain and actions, read in its presented body.
 struct RouteFilterSheetBody: View {
-    @Bindable var store: StoreOf<RoutesFeature>
+    let filter: RouteFilter
+    let domain: RouteFilterDomain?
+    let unitSystem: UnitSystem
+    /// Any filter on, the Local tab's map area included: what enables Clear All.
+    let isFiltered: Bool
+    let onDistanceChanged: (ClosedRange<Double>) -> Void
+    let onGainChanged: (Double) -> Void
+    let onClearAll: () -> Void
 
     var body: some View {
         Form {
-            if let domain = store.filterDomain {
+            if let domain {
                 Section("Distance") {
                     distanceRow(domain)
                 }
@@ -427,26 +507,26 @@ struct RouteFilterSheetBody: View {
                 }
             }
             Section {
-                Button("Clear All Filters") { store.send(.allFiltersCleared) }
-                    .disabled(!store.isFiltered)
+                Button("Clear All Filters", action: onClearAll)
+                    .disabled(!isFiltered)
             }
         }
     }
 
     private func distanceRow(_ domain: RouteFilterDomain) -> some View {
         // Nil means unset, which on the sliders is the domain at full width.
-        let range = store.filter.distanceMeters ?? domain.distance
+        let range = filter.distanceMeters ?? domain.distance
         return VStack(alignment: .leading, spacing: Spacing.sm) {
             valueLabels(leading: distanceText(range.lowerBound),
                         trailing: distanceText(range.upperBound))
             RangeSlider(
                 lowerValue: Binding(
                     get: { range.lowerBound },
-                    set: { store.send(.distanceFilterChanged(min($0, range.upperBound)...range.upperBound)) }
+                    set: { onDistanceChanged(min($0, range.upperBound)...range.upperBound) }
                 ),
                 upperValue: Binding(
                     get: { range.upperBound },
-                    set: { store.send(.distanceFilterChanged(range.lowerBound...max($0, range.lowerBound))) }
+                    set: { onDistanceChanged(range.lowerBound...max($0, range.lowerBound)) }
                 ),
                 in: domain.distance,
                 step: domain.distanceStep,
@@ -459,13 +539,13 @@ struct RouteFilterSheetBody: View {
     }
 
     private func gainRow(range: ClosedRange<Double>, step: Double) -> some View {
-        let maximum = store.filter.maxElevationGainMeters ?? range.upperBound
+        let maximum = filter.maxElevationGainMeters ?? range.upperBound
         return VStack(alignment: .leading, spacing: Spacing.sm) {
             valueLabels(leading: "Up to", trailing: elevationText(maximum))
             RangeSlider(
                 upperValue: Binding(
                     get: { maximum },
-                    set: { store.send(.elevationGainFilterChanged($0)) }
+                    set: { onGainChanged($0) }
                 ),
                 in: range,
                 step: step,
@@ -497,57 +577,15 @@ struct RouteFilterSheetBody: View {
     }
 
     private func distanceText(_ meters: Double) -> String {
-        distanceLabel(meters, store.unitSystem)
+        distanceLabel(meters, unitSystem)
     }
 
     private func elevationText(_ meters: Double) -> String {
-        elevationLabel(meters, store.unitSystem)
+        elevationLabel(meters, unitSystem)
     }
 }
 
 // MARK: - Rows and map
-
-/// One saved route. Internal so S05.2's picker (#196) draws a route the way S19 does.
-struct RouteRow: View {
-    let route: RouteSummary
-    /// The stored map image (#273), drawn by S14's own thumbnail view so a route and a ride
-    /// share one size and one placeholder.
-    let thumbnail: RidesFeature.Thumbnail?
-    let unitSystem: UnitSystem
-
-    /// The route's summary line without its distance, which sits on the trailing edge as a
-    /// `HeroNumber`, matching `RideRow` (#252). Falls back to the file's own `<desc>` for a
-    /// route with no elevation whose surface has not been looked up, which has nothing else
-    /// to say about itself.
-    private var subtitle: String? {
-        let line = RouteSummaryLine.text(for: route, unit: unitSystem, includesDistance: false)
-        if !line.isEmpty { return line }
-        guard let terrain = route.terrainDescription, !terrain.isEmpty else { return nil }
-        return terrain
-    }
-
-    var body: some View {
-        HStack(spacing: Spacing.md) {
-            RideThumbnail(thumbnail: thumbnail)
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(route.name).font(.headline)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(2)
-                }
-            }
-            Spacer(minLength: Spacing.sm)
-            HeroNumber(unitSystem.distance(fromMeters: route.distanceMeters),
-                       unit: unitSystem.distanceLabel)
-                .heroNumberSize(.small)
-                .layout(.horizontal)
-        }
-        .padding(.vertical, Spacing.xs)
-    }
-}
 
 private struct RoutesMapView: View {
     /// What to draw — the sheet-filtered set, so the map and the list agree about distance and

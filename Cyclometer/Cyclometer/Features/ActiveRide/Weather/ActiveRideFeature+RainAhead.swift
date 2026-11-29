@@ -21,7 +21,7 @@ extension ActiveRideFeature {
     func checkRainAhead(_ state: inout State) -> Effect<Action> {
         let now = date.now
         guard state.isDashboardVisible, !state.navigation.isOffRoute,
-              let route = state.navigation.activeRoute, let coordinate = state.coordinate,
+              let route = Self.weatherRoute(state), let coordinate = state.coordinate,
               state.weather.forecast(at: now) != nil
         else { return .none }
         let rider = RouteCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude, elevationMeters: nil)

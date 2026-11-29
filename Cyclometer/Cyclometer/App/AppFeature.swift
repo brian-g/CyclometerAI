@@ -807,7 +807,7 @@ struct AppFeature {
     /// Deletes Strava data seven days past its fetch (PRD §8.12, Strava API Policy §6.2). A failure
     /// only logs: reads skip expired data anyway, and the next `.active` tries again.
     private func purgeExpiredStravaData() -> Effect<Action> {
-        let cutoff = date.now.addingTimeInterval(-StravaSegmentCachePolicy.maxAge)
+        let cutoff = date.now.addingTimeInterval(-StravaCachePolicy.maxAge)
         return .run { [persistenceClient] _ in
             do {
                 try await persistenceClient.purgeStravaCaches(cutoff)

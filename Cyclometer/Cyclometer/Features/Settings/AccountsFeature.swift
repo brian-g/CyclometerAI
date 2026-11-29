@@ -200,7 +200,7 @@ struct StravaPermission: Equatable, Identifiable, Sendable {
     static let all: [StravaPermission] = [
         StravaPermission(scope: StravaConfig.uploadScope, explanation: "Uploads need “Upload your activities”."),
         StravaPermission(scope: StravaConfig.privateActivitiesScope, explanation: "Segments on private rides need “View data about your private activities”."),
-        StravaPermission(scope: "read_all", explanation: "Private routes and segments need “View data about your private routes, segments, and events”."),
+        StravaPermission(scope: StravaConfig.privateDataScope, explanation: "Private routes and segments need “View data about your private routes, segments, and events”."),
     ]
 
     static func missing(from granted: Set<String>) -> [StravaPermission] {

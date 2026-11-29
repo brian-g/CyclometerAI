@@ -20,9 +20,9 @@ enum RouteMapThumbnail {
     /// One route's stored image, decoded for both appearances — what S19's and S05.2's rows
     /// read as they appear. Nil for none yet, or a failed read (logged inside
     /// `RoutePersistenceActor`).
-    static func images(_ routeId: UUID, from persistenceClient: PersistenceClient) async -> RideThumbnailImages? {
+    static func images(_ routeId: UUID, from persistenceClient: PersistenceClient) async -> MapThumbnailImages? {
         guard let data = try? await persistenceClient.fetchRouteMapThumbnail(routeId) else { return nil }
-        return await RideThumbnailImages.decode(data)
+        return await MapThumbnailImages.decode(data)
     }
 
     /// Renders the thumbnail of every route that lacks one, newest first, and returns how many
@@ -65,14 +65,42 @@ enum RouteMapThumbnail {
     @discardableResult
     static func capture(routeId: UUID) async throws -> Bool {
         @Dependency(\.persistenceClient) var persistenceClient
+        guard let route = try await persistenceClient.fetchRoute(routeId),
+              let images = try await render(route.coordinates)
+        else { return false }
+        try await persistenceClient.saveRouteMapThumbnail(routeId, images.light, images.dark)
+        return true
+    }
+
+    /// Both appearances of a line's thumbnail, as PNG. Nil when it has nothing to draw.
+    static func render(_ coordinates: [RouteCoordinate]) async throws -> RideMapThumbnailData? {
         @Dependency(\.mapSnapshotClient) var mapSnapshotClient
-        guard let route = try await persistenceClient.fetchRoute(routeId) else { return false }
-        let segments = drawableSegments(route.coordinates)
-        guard !segments.isEmpty else { return false }
+        let segments = drawableSegments(coordinates)
+        guard !segments.isEmpty else { return nil }
         let mapRect = RideMapThumbnail.mapRect(for: segments)
         async let light = mapSnapshotClient.render(mapRect, segments, .cyMapRoute, .light)
         async let dark = mapSnapshotClient.render(mapRect, segments, .cyMapRoute, .dark)
-        try await persistenceClient.saveRouteMapThumbnail(routeId, light, dark)
-        return true
+        return RideMapThumbnailData(light: try await light, dark: try await dark)
+    }
+
+    /// A Strava route's row thumbnail (#634), drawn from Strava's summary polyline and held in
+    /// memory only: Strava data is a cache, and a stored image of it would be one more copy to
+    /// expire. Through the gate, one render at a time, like the backfills. Nil when the line is
+    /// empty or malformed, or the render fails (offline).
+    static func stravaImages(summaryPolyline: String) async -> MapThumbnailImages? {
+        @Dependency(\.mapThumbnailGate) var gate
+        let coordinates = EncodedPolyline.decode(summaryPolyline)
+        let rendered: Result<RideMapThumbnailData?, any Error> = await gate.run {
+            do { return .success(try await render(coordinates)) } catch { return .failure(error) }
+        }
+        switch rendered {
+        case .success(let data?):
+            return await MapThumbnailImages.decode(data)
+        case .success(nil):
+            return nil
+        case .failure(let error):
+            logger.error("Strava route thumbnail render failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 }

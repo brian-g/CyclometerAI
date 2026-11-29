@@ -86,7 +86,7 @@ struct RoutesFeature {
 
         /// Map thumbnails of the rows that have been on screen, by route id (#273) — the same
         /// lazy, per-row read `RidesFeature.State.thumbnails` does.
-        var thumbnails: [UUID: RidesFeature.Thumbnail] = [:]
+        var thumbnails: [UUID: MapThumbnail] = [:]
 
         /// Nil until a fix arrives, and permanently nil when location is denied — which is
         /// an ordinary state for this screen, not a failure. `RoutesMapCamera` falls back.
@@ -99,7 +99,19 @@ struct RoutesFeature {
         /// and `NavigationLink(state:)` is what tells the reducer which one was tapped.
         var path = StackState<RideRoutePath.State>()
 
+        /// Which tab of S19's segmented control shows (UX.md §S19): the library, or the rider's
+        /// Strava routes (#634). The control shows only while Strava is connected.
+        var source: RouteSource = .local
+        /// The Strava tab. Not optional: it holds the list read this session, so switching tabs
+        /// doesn't read it again.
+        var strava = StravaRoutesFeature.State()
+
         var unitSystem: UnitSystem { preferences.preferredUnit }
+
+        /// One tab per connected service; with none, no tabs (UX.md §S19).
+        var isStravaConnected: Bool { preferences.stravaAccount != nil }
+
+        var showsStrava: Bool { isStravaConnected && source == .strava }
 
         /// The travel of the sheet's sliders, derived from what is actually saved. Nil for an
         /// empty library, which is also when the filter button is hidden.
@@ -138,7 +150,7 @@ struct RoutesFeature {
         /// look again.
         case mapThumbnailsCaptured
         case rowAppeared(UUID)
-        case thumbnailLoaded(UUID, RideThumbnailImages?)
+        case thumbnailLoaded(UUID, MapThumbnailImages?)
 
         case mapToggled
         case mapRegionChanged(RouteBounds?)
@@ -165,6 +177,11 @@ struct RoutesFeature {
 
         /// S19's leading swipe: "Use Route" without pushing S20 first (#230).
         case useRouteSwiped(RouteReference)
+
+        case sourceChanged(RouteSource)
+        /// Strava's account came or went (connect, disconnect, a refused refresh).
+        case stravaConnectionChanged(Bool)
+        case strava(StravaRoutesFeature.Action)
 
         case alert(PresentationAction<Alert>)
         case path(StackActionOf<RideRoutePath>)
@@ -197,6 +214,9 @@ struct RoutesFeature {
     @Dependency(\.permissionsClient) var permissionsClient
 
     var body: some ReducerOf<Self> {
+        Scope(state: \.strava, action: \.strava) {
+            StravaRoutesFeature()
+        }
         Reduce { state, action in
             switch action {
 
@@ -245,8 +265,9 @@ struct RoutesFeature {
                     if routes[index].surface == nil { routes[index].surface = known[id]?.surface }
                     if routes[index].narrative == nil { routes[index].narrative = known[id]?.narrative }
                 }
+                let domainBefore = state.filterDomain
                 state.routes = routes
-                Self.refreshFilters(&state)
+                Self.refreshFilters(&state, from: domainBefore)
                 return .merge(
                     state.showsMap ? loadMissingPolylines(state) : .none,
                     resolveMissingSurfaces(&state),
@@ -309,7 +330,7 @@ struct RoutesFeature {
             case .thumbnailLoaded(let id, let images):
                 // The route may have been deleted while its image was read.
                 guard state.thumbnails[id] != nil else { return .none }
-                state.thumbnails[id] = images.map(RidesFeature.Thumbnail.loaded) ?? .missing
+                state.thumbnails[id] = images.map(MapThumbnail.loaded) ?? .missing
                 return .none
 
             case .mapToggled:
@@ -467,8 +488,9 @@ struct RoutesFeature {
                 state.isImporting = false
                 // `fetchRoutes` sorts newest first and this route was just imported, so one
                 // insert preserves that order without a second round trip to the store.
+                let domainBefore = state.filterDomain
                 state.routes.insert(summary, at: 0)
-                Self.refreshFilters(&state)
+                Self.refreshFilters(&state, from: domainBefore)
                 // Nothing else loads this one's geometry: the two other loaders run on the
                 // map toggle and on a re-read, and importing from the map does neither.
                 return .merge(
@@ -486,10 +508,11 @@ struct RoutesFeature {
             case .deleteButtonTapped(let id):
                 // Optimistic: a swiped row that lingers while SwiftData saves reads as a
                 // gesture that didn't take. `.deleteFailed` puts the list back.
+                let domainBefore = state.filterDomain
                 state.routes.removeAll { $0.id == id }
                 state.polylines[id] = nil
                 state.thumbnails[id] = nil
-                Self.refreshFilters(&state)
+                Self.refreshFilters(&state, from: domainBefore)
                 return .run { send in
                     do {
                         try await persistenceClient.deleteRoute(id)
@@ -513,6 +536,26 @@ struct RoutesFeature {
             case .resetStoreButtonTapped:
                 return .send(.delegate(.resetHistoryRequested))
 
+            case .sourceChanged(let source):
+                state.source = source
+                return .none
+
+            case .stravaConnectionChanged(let isConnected):
+                guard !isConnected else { return .none }
+                // The list read from Strava is Strava data too: it goes with the account, as the
+                // cached routes do (PRD §8.12). A reconnect reads it afresh. Its reads stop too,
+                // so a route being opened neither lands in the cleared cache nor pushes S20.
+                state.source = .local
+                state.strava = StravaRoutesFeature.State()
+                return .merge(StravaRoutesFeature.CancelID.allCases.map { .cancel(id: $0) })
+
+            case .strava(.delegate(.open(let route))):
+                state.path.append(.route(RouteDetailFeature.State(summary: route)))
+                return .none
+
+            case .path(.element(id: _, action: .route(.delegate(.stravaRouteGone(let id))))):
+                return .send(.strava(.routeGone(stravaRouteID: id)))
+
             case .path(.element(id: _, action: .route(.delegate(.useRoute(let route))))):
                 return .send(.delegate(.useRoute(route)))
 
@@ -527,7 +570,7 @@ struct RoutesFeature {
             case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))
 
-            case .alert, .path, .delegate:
+            case .alert, .path, .delegate, .strava:
                 return .none
             }
         }
@@ -662,10 +705,10 @@ struct RoutesFeature {
 
     // MARK: - Filters
 
-    /// The route set changed: bring any active filter back into the domain it now implies, and
-    /// re-decide what the map viewport holds.
-    private static func refreshFilters(_ state: inout State) {
-        normalizeFilter(&state)
+    /// The route set changed from one whose domain was `previous`: bring any active filter into
+    /// the domain it now implies, and re-decide what the map viewport holds.
+    private static func refreshFilters(_ state: inout State, from previous: RouteFilterDomain?) {
+        normalizeFilter(&state, from: previous)
         refreshMapFilter(&state)
     }
 
@@ -674,15 +717,18 @@ struct RoutesFeature {
     /// Run on every change to `routes`, not only when a thumb moves. Import a 200 km route while
     /// the upper thumb sits at what *was* the longest route — which the rider read as "no upper
     /// limit" — and without this the new route is filtered out the instant it arrives, badge
-    /// reading 1, with nothing on screen to explain it.
-    private static func normalizeFilter(_ state: inout State) {
+    /// reading 1, with nothing on screen to explain it. With `previous`, the domain before the
+    /// change, a thumb at an end of it moves to the same end of the new one
+    /// (`RouteFilterDomain.carrying`): that covers a raised minimum too, where the clamp alone
+    /// would keep the old maximum and hide the new route.
+    private static func normalizeFilter(_ state: inout State, from previous: RouteFilterDomain? = nil) {
         guard let domain = RouteFilterDomain.from(state.routes) else {
             // Nothing saved. The filter button is hidden in this state, so a filter left set
             // would be unreachable.
             state.filter = RouteFilter()
             return
         }
-        state.filter = domain.normalizing(state.filter)
+        state.filter = previous.map { domain.carrying(state.filter, from: $0) } ?? domain.normalizing(state.filter)
     }
 
     /// Which routes the captured viewport holds.
@@ -766,4 +812,10 @@ struct RouteImportFailure: Error, Equatable {
             "The route was read but couldn't be saved."
         }
     }
+}
+
+/// S19's tabs (UX.md §S19): the routes saved on the device, then one per connected service.
+enum RouteSource: Hashable {
+    case local
+    case strava
 }

@@ -12,12 +12,19 @@ extension ActiveRideFeature {
 
     private enum RouteWindCancelID { case estimate }
 
+    /// The route whose points may be sent to WeatherKit: the one being ridden, but never a Strava
+    /// route (PRD §8.12, OQ-S4), whose ride has the rider's own forecast and nothing along it.
+    static func weatherRoute(_ state: State) -> NavigationRoute? {
+        guard let route = state.navigation.activeRoute, !route.isStravaRoute else { return nil }
+        return route
+    }
+
     /// The sheet's opening samples the route ahead, unless a sampling began within
     /// `RideWeatherFeature.refreshInterval`. Nothing to do on a free ride, before the first fix,
     /// or with no forecast to be the first sample.
     func openWeatherSheet(_ state: inout State) -> Effect<Action> {
         let now = date.now
-        guard state.navigation.activeRoute != nil, state.coordinate != nil,
+        guard Self.weatherRoute(state) != nil, state.coordinate != nil,
               state.weather.forecast(at: now) != nil,
               !state.weather.routeWind.isFresh(at: now)
         else { return .none }
@@ -36,7 +43,7 @@ extension ActiveRideFeature {
 
     /// Before `routeWindOwnSpeedMeters`: the route ridden in its estimate, as S05.1 and S20 assume.
     func loadRouteWind(_ state: inout State, estimate: TimeInterval?) -> Effect<Action> {
-        guard let route = state.navigation.activeRoute else { return .none }
+        guard let route = Self.weatherRoute(state) else { return .none }
         return loadRouteWind(
             &state,
             speedMPS: WindSampling.speedMPS(routeDistanceMeters: route.totalDistanceMeters, estimate: estimate)
@@ -48,7 +55,7 @@ extension ActiveRideFeature {
     /// cost requests.
     private func loadRouteWind(_ state: inout State, speedMPS: Double) -> Effect<Action> {
         let now = date.now
-        guard let route = state.navigation.activeRoute, let coordinate = state.coordinate,
+        guard let route = Self.weatherRoute(state), let coordinate = state.coordinate,
               let forecast = state.weather.forecast(at: now)
         else { return .none }
         let rider = RouteCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude, elevationMeters: nil)

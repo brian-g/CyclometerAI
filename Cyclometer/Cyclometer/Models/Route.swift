@@ -76,15 +76,17 @@ final class Route {
     // MARK: - Strava (#628)
     // DataModel.md §3.8.1. All optional, so an older store migrates lightly with nil in each.
 
-    /// Set by a Strava import; importing the same route again updates this one in place.
-    /// Kept when Strava is disconnected, with the route the rider chose to keep.
+    /// Non-nil for a cached Strava route (#634), nil for a library route. A cached route is
+    /// browsed, never imported (Strava API Policy §6.2): its `id` is derived from this
+    /// (`StravaConfig.routeUUID`), and the row is deleted seven days after its fetch, on
+    /// disconnect, and when Strava answers that it's gone.
     var stravaRouteID: String?
 
-    /// JSON `[StravaRouteSegment]`, from Strava's route detail. Deleted when Strava is
-    /// disconnected.
+    /// Unused, stays nil: S20's segments were dropped (#637). Kept so the store needs no migration.
     var stravaSegmentsData: Data?
 
-    /// When `stravaSegmentsData` was fetched; S20 refetches after seven days.
+    /// A cached Strava route's fetch time (the name predates #637): refetched when shown more
+    /// than a day after it, deleted seven days after it (`StravaCachePolicy`).
     var stravaSegmentsFetchedAt: Date?
 
     // MARK: - Bounding box
@@ -189,7 +191,9 @@ extension Route {
             ),
             terrain: terrain,
             surface: surface,
-            narrative: terrainNarrative
+            narrative: terrainNarrative,
+            stravaRouteID: stravaRouteID,
+            stravaFetchedAt: stravaSegmentsFetchedAt
         )
     }
 
@@ -228,6 +232,13 @@ struct RouteSummary: Sendable, Equatable, Identifiable {
     var surface: RouteSurfaceBreakdown?
     /// Nil until the on-device model has written it (#203).
     var narrative: String? = nil
+    /// Set for a cached Strava route (#634): not the rider's, so it gets no surface lookup, no
+    /// narrative, no weather and no Spotlight entry (PRD §8.12).
+    var stravaRouteID: String? = nil
+    /// A cached Strava route's fetch time, which decides when it's fetched again.
+    var stravaFetchedAt: Date? = nil
+
+    var isStravaRoute: Bool { stravaRouteID != nil }
 }
 
 extension RouteSummary {
@@ -250,6 +261,15 @@ extension RouteSummary {
             // The one thing import does not derive: it needs the network (`RoutesFeature`).
             surface: nil
         )
+    }
+
+    /// A fetched Strava route as `RoutePersistenceActor.saveStravaRoute` stores it: its derived
+    /// id, and `fetchedAt` as both its import and fetch time (#634).
+    static func cachedStrava(_ imported: ImportedRoute, stravaRouteID: String, fetchedAt: Date) -> RouteSummary {
+        var summary = RouteSummary(imported: imported, id: StravaConfig.routeUUID(stravaRouteID), importedAt: fetchedAt)
+        summary.stravaRouteID = stravaRouteID
+        summary.stravaFetchedAt = fetchedAt
+        return summary
     }
 
     /// What a `Ride` denormalizes at start, for a caller holding only the summary — S20's "Use

@@ -569,13 +569,18 @@ struct NavigationRoute: Equatable, Sendable {
     /// The route's categorized climbs in ride order (#463), from the analysis S20 shows, or found at
     /// load for a route that has none stored yet: W22's.
     let climbs: [RouteClimb]
+    /// A cached Strava route (#634): none of its points go to WeatherKit, so the ride has no
+    /// rain-ahead check and no wind along it (PRD §8.12, OQ-S4).
+    let isStravaRoute: Bool
 
     var totalDistanceMeters: Double { cumulativeDistances.last ?? 0 }
 
     /// Nil for a polyline with no segment to follow: a one-point GPX imports fine
     /// (`GPXRouteImporter` rejects only an empty one).
-    init?(coordinates: [RouteCoordinate], maneuvers: [Maneuver], terrain: RouteTerrainAnalysis? = nil) {
+    init?(coordinates: [RouteCoordinate], maneuvers: [Maneuver], terrain: RouteTerrainAnalysis? = nil,
+          isStravaRoute: Bool = false) {
         guard coordinates.count > 1 else { return nil }
+        self.isStravaRoute = isStravaRoute
         self.coordinates = coordinates
         self.cumulativeDistances = RouteGeometry.cumulativeDistances(coordinates)
         self.maneuvers = maneuvers
@@ -601,7 +606,8 @@ struct NavigationRoute: Equatable, Sendable {
         self.init(
             coordinates: detail.coordinates,
             maneuvers: TurnDerivation.maneuvers(for: detail),
-            terrain: detail.summary.terrain
+            terrain: detail.summary.terrain,
+            isStravaRoute: detail.summary.isStravaRoute
         )
     }
 }

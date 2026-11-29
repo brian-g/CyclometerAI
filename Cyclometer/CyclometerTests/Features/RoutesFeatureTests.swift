@@ -874,7 +874,7 @@ struct RoutesFeatureTests {
         context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
     }
 
-    private static func isLoaded(_ thumbnail: RidesFeature.Thumbnail?) -> Bool {
+    private static func isLoaded(_ thumbnail: MapThumbnail?) -> Bool {
         if case .loaded = thumbnail { return true }
         return false
     }
@@ -1719,6 +1719,37 @@ struct RoutesFeatureFilterTests {
         // The cap survives the domain growing, and the new route is correctly outside it.
         #expect(store.state.filter.distanceMeters == 20_000...30_000)
         #expect(store.state.filteredRoutes.map(\.name) == ["Near"])
+        await store.finish()
+    }
+
+    @Test("an import past the top of a raised minimum stays in view: the upper thumb follows the domain")
+    func importPastARaisedMinimumStaysInView() async {
+        let routes = [Self.near, Self.far]
+        let store = makeStore(persistenceClient: .mock(routes: routes))
+        await store.send(.task)
+        await store.receive(\.reloadRoutes)
+        await store.receive(\.routesResponse) {
+            $0.hasLoaded = true
+            $0.routes = routes
+            $0.surfaceLookupsStarted = Set(routes.map(\.id))
+        }
+
+        // Only the minimum raised; the upper thumb stays at the longest route, read as "no limit".
+        let upper = store.state.filterDomain!.distance.upperBound
+        await store.send(.distanceFilterChanged(30_000...upper)) {
+            $0.filter.distanceMeters = 30_000...upper
+        }
+
+        let epicID = UUID(uuidString: "00000000-0000-0000-0000-0000000000E2")!
+        let epic = Self.summary(id: epicID, name: "Epic", distanceMeters: 200_000,
+                                elevationGainMeters: 4_000, bounds: Self.far.bounds)
+        let grown = RouteFilterDomain.from([epic] + routes)!
+        await store.send(.importResponse(.success(epic))) {
+            $0.routes.insert(epic, at: 0)
+            $0.surfaceLookupsStarted.insert(epic.id)
+            $0.filter.distanceMeters = 30_000...grown.distance.upperBound
+        }
+        #expect(store.state.filteredRoutes.map(\.name) == ["Epic", "Far"])
         await store.finish()
     }
 

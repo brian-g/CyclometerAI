@@ -3598,3 +3598,52 @@ Review (2026-11-28):
 - /code-review --fix (2026-11-28): 11 fixed (committed). Brian on the two skipped: a 404 clears the segments
   (saved empty, `activityGone`), and pull to refresh fetches once. Full CyclometerTests: 3408 passed, 1 failed
   (`finishStatsNeverStored`, known).
+
+---
+
+## #634 Strava route browser and cache (S19) — 2026-11-28
+
+Plan approved in plan mode. Decisions: `export_gpx` only (no `GET /routes/:id`); OQ-S4 WeatherKit suppression pulled
+in from #636 (S05.1, rain-ahead, route wind, S20); offline Strava tab falls back to cached rows; `PoweredByStrava`
+list footer + "View on Strava" on S20; S20 refetches a stale Strava route and deletes on 404.
+
+- [x] 1. Refactor: `MapThumbnail` + generalised `RouteRow` into `UI/Components/` (snapshots unchanged)
+- [x] 2. Strava wire + helpers: `summary_polyline`, `EncodedPolyline`, v5 UUID, `StravaCachePolicy`, `privateDataScope`
+- [x] 3. Persistence: library filter, Strava upsert/delete, clear deletes, purge deletes, thumbnail backfill filter
+- [x] 4. `StravaRouteCache` (routeGPX → parse → save; 404 → delete)
+- [x] 5. `StravaRoutesFeature` + S19 Local | Strava tab
+- [x] 6. S20 Strava handling + WeatherKit suppression (S05.1, rain-ahead, route wind)
+- [x] 7. Docs (UX §S19/§S20, TCA §4.15/§8, DataModel tests)
+- [ ] Build; hand over to Brian to run; full CyclometerTests when asked
+
+### Review (2026-11-28)
+- Six commits on `feat/634-strava-route-browser` (refactor, helpers, persistence, Strava tab + S20, OQ-S4, docs).
+- Tests run so far: RoutesSnapshotTests (12, incl. 5 new Strava references, stable over two runs), RouteDetailSnapshotTests,
+  StravaRoutesFeatureTests (15), StravaRouteScreensTests (11), StravaCachePersistenceTests (12), StravaRouteHelpersTests (5),
+  StravaClientTests, RoutesFeatureTests, RouteDetailFeatureTests, StartSheetFeatureTests, AccountsFeatureTests: all pass.
+- Snapshot catch: a top `safeAreaInset` for the tabs hid the large title; moved to a `VStack` above the content.
+- Not yet: Brian's device run; full CyclometerTests (shared persistence path); PR.
+
+
+---
+
+## #634 follow-ups (Brian's device run, 2026-11-28)
+
+- [x] S20: View on Strava moved under the distance (title block, borderless link)
+- [x] S20: Strava Segments "Coming Soon" section removed from every route (dropped from Phase 2, #635 closed)
+- [x] S20: Use Route clipped under a long name (any route; the hidden principal title kept its width) → `.fixedSize()`
+- [x] S19 Strava tab: distance and gain filter, on its own `RouteFilter`; shared `RouteFilterSheetBody` / `RouteFilterChips` / `RouteFilterButton`; reads on to the last page while a filter is on; `RouteFilterDomain.carrying` keeps an end thumb at the end as pages widen the range
+- [x] Tests: StravaRoutesFeatureTests (+5), RouteFilterTests (+2), S20 references re-recorded + Strava route, Strava tab references (filter button) + filtered + no matches
+- [ ] Brian's device run; full CyclometerTests; commit, PR
+- [x] S20 map sheet: no Wind toggle for a Strava route (`RouteMapSheetFeature.State.offersWind`); OQ-S4 question posted on #288
+- [x] S19 Local tab: an import or delete carries an end thumb to the new range (`RouteFilterDomain.carrying`), so a route imported past a raised minimum isn't hidden; RoutesFeatureFilterTests +1
+- /code-review xhigh --fix (2026-11-28, uncommitted): 7 fixed in the Strava tab and persistence: a full page of runs stalled
+  the list; pull to refresh after an offline failure swapped the list for a spinner that could stick; Try Again after a
+  failed refresh resumed a stale `nextPage` and pruned live cached routes; a refresh dropped a filter beyond page 1's
+  range (`carryingEnds`, end = the slider's stop); a reconnect granting `read_all` didn't re-read (`listAccount`); expired
+  cached copies listed/opened before the sweep; one store's purge/clear failing skipped the other's. Also: thumbnails
+  retry after a failed render, disconnect cancels in-flight opens and cache reads. StravaRoutesFeatureTests +5. Ran
+  StravaRoutes/StravaRouteScreens/RouteFilter/StravaCachePersistence/RoutesFeatureFilter/RoutesSnapshot: 99 passed. Full
+  CyclometerTests still to run (shared persistence path). Skipped: S20 shows an expired-but-unswept copy reached from
+  S15; the cleanup can prune a live route when Strava's list shifts mid-read.
+- [x] Review leftover 1: S20 never shows an expired (>7 d, unswept) Strava copy: waits on the refetch, Use Route disabled; failed refetch alerts and closes (`isAwaitingStravaRefetch`). Leftover 2 (prune after a mid-read Strava deletion): won't fix

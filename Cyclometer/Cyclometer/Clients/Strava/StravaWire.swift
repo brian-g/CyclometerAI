@@ -214,10 +214,15 @@ private extension StravaWire {
         var starred: Bool?
         var updatedAt: String?
         var segments: [Row<Segment>]?
+        var map: RouteMap?
 
         enum CodingKeys: String, CodingKey {
-            case id, idStr, name, distance, elevationGain, type, subType, starred, updatedAt, segments
+            case id, idStr, name, distance, elevationGain, type, subType, starred, updatedAt, segments, map
             case isPrivate = "private"
+        }
+
+        struct RouteMap: Decodable {
+            var summaryPolyline: String?
         }
 
         var summary: StravaRouteSummary {
@@ -230,7 +235,8 @@ private extension StravaWire {
                 subType: subType,
                 isPrivate: isPrivate ?? false,
                 isStarred: starred ?? false,
-                updatedAt: StravaWire.date(updatedAt)
+                updatedAt: StravaWire.date(updatedAt),
+                summaryPolyline: map?.summaryPolyline.flatMap { $0.isEmpty ? nil : $0 }
             )
         }
     }

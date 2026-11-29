@@ -22,6 +22,7 @@ extension PersistenceClient {
         routeIdsMissingMapThumbnail: [UUID] = [],
         routeMapThumbnails: [UUID: RideMapThumbnailData] = [:],
         stravaSegments: [UUID: StravaSegmentCache] = [:],
+        stravaRoutes: [RouteSummary] = [],
         onFlush: @escaping @Sendable ([TrackPointDTO]) -> Void = { _ in },
         onCreateRide: @escaping @Sendable (UUID, Date, RouteReference?) -> Void = { _, _, _ in },
         onUpdateRideSummary: @escaping @Sendable (RideSummaryUpdate) -> Void = { _ in },
@@ -46,6 +47,9 @@ extension PersistenceClient {
         onClearStravaCaches: @escaping @Sendable () -> Void = {},
         onSaveStravaSegments: @escaping @Sendable (UUID, StravaSegmentCache) -> Void = { _, _ in },
         onPurgeStravaCaches: @escaping @Sendable (Date) -> Void = { _ in },
+        onSaveStravaRoute: @escaping @Sendable (ImportedRoute, String, Date) -> Void = { _, _, _ in },
+        onDeleteStravaRoute: @escaping @Sendable (String) -> Void = { _ in },
+        onDeleteStravaRoutesNotIn: @escaping @Sendable (Set<String>) -> Void = { _ in },
         backfilledRouteCount: Int = 0,
         storeStatus: PersistentStoreStatus = .available,
         storeReset: PersistentStoreReset = PersistentStoreReset(preservedStores: [], status: .available)
@@ -118,6 +122,14 @@ extension PersistenceClient {
             },
             saveStravaSegments: { onSaveStravaSegments($0, $1) },
             purgeStravaCaches: { onPurgeStravaCaches($0) },
+            fetchStravaRoutes: { stravaRoutes },
+            saveStravaRoute: { imported, stravaRouteID, fetchedAt in
+                onSaveStravaRoute(imported, stravaRouteID, fetchedAt)
+                // The live derivation, so a feature test sees the id and summary the store would.
+                return .cachedStrava(imported, stravaRouteID: stravaRouteID, fetchedAt: fetchedAt)
+            },
+            deleteStravaRoute: { onDeleteStravaRoute($0) },
+            deleteStravaRoutesNotIn: { onDeleteStravaRoutesNotIn($0) },
             storeStatus: { storeStatus },
             resetUnavailableStores: { storeReset }
         )
