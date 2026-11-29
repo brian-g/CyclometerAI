@@ -225,6 +225,35 @@ struct StravaClientTests {
         #expect(try await Self.makeClient(server).segmentEfforts("9000000001") == [])
     }
 
+    // MARK: - Activities
+
+    @Test("The rider's activities between two times decode with the external_id each was uploaded with")
+    func activitiesDecode() async throws {
+        let server = Server(["GET /api/v3/athlete/activities": try Self.ok("strava-athlete-activities")])
+
+        let activities = try await Self.makeClient(server).activities(Self.now, Self.now.addingTimeInterval(3600))
+
+        #expect(activities == [
+            StravaActivitySummary(activityID: "15000000001", externalID: "00000000-0000-0000-0000-000000000663"),
+            StravaActivitySummary(activityID: "15000000002", externalID: nil),
+        ])
+        let url = try #require(server.requests.value.first?.url)
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+            URLQueryItem(name: "after", value: "1800000000"),
+            URLQueryItem(name: "before", value: "1800003600"),
+            URLQueryItem(name: "per_page", value: "50"),
+        ])
+    }
+
+    @Test("A malformed activity is dropped alone, not the whole answer")
+    func malformedActivityDropped() async throws {
+        let server = Server(["GET /api/v3/athlete/activities": [
+            Server.Answer(status: 200, body: try Self.fixture("strava-athlete-activities", replacing: #""id": 15000000002"#, with: #""id": null"#)),
+        ]])
+
+        #expect(try await Self.makeClient(server).activities(Self.now, Self.now).map(\.activityID) == ["15000000001"])
+    }
+
     // MARK: - Routes
 
     @Test("A page of routes decodes, with Strava's types and summary polyline passed through")

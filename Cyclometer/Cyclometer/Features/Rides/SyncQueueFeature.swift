@@ -16,7 +16,9 @@ private let logger = Logger.cyclometer(.network)
 /// One ride: `pending` → `uploading` (the GPX goes up) → `processing` (Strava has the file; its
 /// upload id is kept) → `synced` with the activity id, or `failed` with Strava's reason. Strava
 /// rejecting the file as a duplicate is `synced` with the existing activity: many riders' Strava
-/// app imports Apple Health. Anything that can pass (offline, the rate limit, an account that needs
+/// app imports Apple Health. Strava makes a second activity of the same file sent twice, so a ride
+/// left `uploading` without an upload id (the answer lost, or a quit while it went up) is looked for
+/// among the rider's activities before it's sent again (#663). Anything that can pass (offline, the rate limit, an account that needs
 /// reconnecting) leaves the record where it was, with the reason, for a later `resume`: on a backoff
 /// timer for what passes by itself, when a 429 resets, or when the rider reconnects.
 @Reducer
@@ -72,17 +74,26 @@ struct SyncQueueFeature {
     /// at the café waiting until the rider next switches apps.
     static let retryDelays: [Duration] = [.seconds(30), .seconds(60), .seconds(120), .seconds(300), .seconds(600), .seconds(900)]
 
+    /// How long Strava is given to process an upload: the polling's span, and how long a lost
+    /// upload not yet among the rider's activities waits before it's sent again (#663).
+    static let processingWindow: Duration = .seconds(120)
+
     /// Strava answers `POST /uploads` before it has processed the file: polled after 1, 2 and
     /// 4 s, then every 8 s, for two minutes (PRD §8.12). The last poll is at 119 s.
     static let pollDelays: [Duration] = {
         var delays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)]
         var elapsed: Duration = .seconds(7)
-        while elapsed + .seconds(8) <= .seconds(120) {
+        while elapsed + .seconds(8) <= processingWindow {
             delays.append(.seconds(8))
             elapsed += .seconds(8)
         }
         return delays
     }()
+
+    /// Where a lost upload's activity is looked for, around the ride's start: an hour before, a
+    /// margin for the GPX's first point, to a day after, which no ride's start outlasts (#663).
+    static let lookupLead: TimeInterval = 60 * 60
+    static let lookupTrail: TimeInterval = 24 * 60 * 60
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -99,7 +110,7 @@ struct SyncQueueFeature {
                     }
                 }
                 state.inFlight.insert(rideId)
-                return upload([rideId])
+                return upload([rideId], canLookUp: canLookUp(state))
 
             case .resume:
                 state.isRetryPending = false
@@ -123,7 +134,7 @@ struct SyncQueueFeature {
                 guard !rideIds.isEmpty else { return .none }
                 logger.info("strava resume: \(rideIds.count, privacy: .public) upload(s)")
                 state.inFlight.formUnion(rideIds)
-                return upload(rideIds)
+                return upload(rideIds, canLookUp: canLookUp(state))
 
             case let .jobFinished(rideId, outcome):
                 state.inFlight.remove(rideId)
@@ -171,6 +182,13 @@ struct SyncQueueFeature {
         return nil
     }
 
+    /// A lost upload can be looked for: Strava lists the rider's private activities only with
+    /// `activity:read_all`, so without it a lookup could miss the ride's and send it again anyway
+    /// (#663). The same gate as S15's `activityExists` check.
+    private func canLookUp(_ state: State) -> Bool {
+        state.preferences.stravaAccount?.grantedScopes.contains(StravaConfig.privateActivitiesScope) ?? false
+    }
+
     /// Where a ride's upload starts, read as it starts: the record it's owed from, so an upload id
     /// carries on polling, or a fresh pending one. Nil for a ride already on Strava: Strava doesn't
     /// catch the same GPX sent twice, so a second upload would be a second activity. Nil too for a
@@ -195,7 +213,7 @@ struct SyncQueueFeature {
     /// stops the rest rather than each of them spending another request of the app's shared
     /// limit. Each starts from its record as it stands once the ride is in flight, not from what
     /// `resume` read: a job that settled the ride in between leaves it synced, and isn't repeated.
-    private func upload(_ rideIds: [UUID]) -> Effect<Action> {
+    private func upload(_ rideIds: [UUID], canLookUp: Bool) -> Effect<Action> {
         .run { [strava, persistenceClient, clock, date] send in
             var isHeld = false
             for rideId in rideIds {
@@ -203,7 +221,8 @@ struct SyncQueueFeature {
                 // After a 429 the rest only leave `inFlight`; their records wait for the hold to end.
                 if !isHeld, let record = await Self.startingRecord(rideId: rideId, persistenceClient: persistenceClient) {
                     let job = StravaUploadJob(
-                        rideId: rideId, strava: strava, persistenceClient: persistenceClient, clock: clock, now: { date.now }
+                        rideId: rideId, strava: strava, persistenceClient: persistenceClient, clock: clock, now: { date.now },
+                        canLookUp: canLookUp
                     )
                     outcome = await job.run(from: record)
                     if case .held = outcome { isHeld = true }
@@ -253,12 +272,29 @@ private struct StravaUploadJob {
     let persistenceClient: PersistenceClient
     let clock: any Clock<Duration>
     let now: @Sendable () -> Date
+    /// `activity:read_all` is granted, so a lost upload can be looked for (`SyncQueueFeature.canLookUp`).
+    let canLookUp: Bool
 
     /// Runs to a settled record, or to one left waiting, and says which.
     func run(from start: RideSyncRecord) async -> SyncQueueFeature.JobOutcome {
         var record = start
         do {
             if record.remoteUploadId == nil {
+                // `uploading` with no upload id: sent, but no answer came. Strava may have the file.
+                if record.status == .uploading {
+                    switch try await lookForUpload(record) {
+                    case .found(let activityID):
+                        try await save(record.synced(activityID: activityID, at: now()))
+                        logger.info("strava upload: synced, found among the rider's activities")
+                        return .settled
+                    case .stillProcessing:
+                        try await save(record.waiting(SyncReason.stillProcessing))
+                        logger.notice("strava upload: not among the rider's activities yet; waiting for Strava to process it")
+                        return .waiting
+                    case .notFound:
+                        break
+                    }
+                }
                 try await upload(&record)
             }
             return try await poll(record) ? .settled : .waiting
@@ -273,23 +309,74 @@ private struct StravaUploadJob {
         }
     }
 
+    /// What a lookup for a lost upload found.
+    private enum Lookup {
+        case found(activityID: String)
+        /// Not there yet, inside the time Strava is given to process the file.
+        case stillProcessing
+        /// Not there: sent again.
+        case notFound
+    }
+
+    /// Looks for the ride's activity, by the `external_id` it was sent with, among the rider's
+    /// activities around its start. Matched as a prefix, case aside: Strava keeps the id as sent,
+    /// or a file name made from it. Without `activity:read_all` nothing is looked for, and the
+    /// ride is sent again, as before #663.
+    private func lookForUpload(_ record: RideSyncRecord) async throws -> Lookup {
+        guard canLookUp else {
+            logger.notice("strava upload: sending again without looking: no activity:read_all")
+            return .notFound
+        }
+        let startedAt = try await persistenceClient.fetchRide(rideId).startedAt
+        let activities = try await strava.activities(
+            startedAt.addingTimeInterval(-SyncQueueFeature.lookupLead),
+            startedAt.addingTimeInterval(SyncQueueFeature.lookupTrail)
+        )
+        let externalID = rideId.uuidString.lowercased()
+        if let activity = activities.first(where: { $0.externalID?.lowercased().hasPrefix(externalID) ?? false }) {
+            return .found(activityID: activity.activityID)
+        }
+        // No attempt time (a record from before #663) is long past.
+        if let attemptedAt = record.uploadAttemptedAt,
+           Duration.seconds(now().timeIntervalSince(attemptedAt)) < SyncQueueFeature.processingWindow {
+            return .stillProcessing
+        }
+        logger.notice("strava upload: not among the rider's activities; sending again")
+        return .notFound
+    }
+
     /// `uploading`, the GPX up, then `processing` with Strava's upload id. The id is in `record`
     /// before it's saved, so a save that fails still leaves it for `recordWaiting`: Strava has the
     /// file, and sending it again would make a second activity.
+    ///
+    /// `uploading` and the time are saved before the file goes, so a quit while it's in the air
+    /// leaves a record that's looked for, not sent again. A failure that can't have reached Strava
+    /// goes back to `pending`, sent again without a lookup; one that may have stays `uploading`
+    /// (`SyncFailure.mayHaveLanded`, #663).
     private func upload(_ record: inout RideSyncRecord) async throws {
         record.status = .uploading
         record.errorMessage = nil
-        try await save(record)
-        logger.info("strava upload: uploading")
+        record.uploadAttemptedAt = now()
+        let uploadID: StravaUploadID
+        do {
+            try await save(record)
+            logger.info("strava upload: uploading")
 
-        let inputs = try await GPXExporter.fetchInputs(rideId: rideId)
-        let notes = inputs.ride.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        let uploadID = try await strava.upload(StravaUpload(
-            gpx: Data(GPXExporter.buildXML(inputs).utf8),
-            name: inputs.ride.title,
-            description: notes.isEmpty ? nil : notes,
-            externalID: rideId.uuidString
-        ))
+            let inputs = try await GPXExporter.fetchInputs(rideId: rideId)
+            let notes = inputs.ride.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            uploadID = try await strava.upload(StravaUpload(
+                gpx: Data(GPXExporter.buildXML(inputs).utf8),
+                name: inputs.ride.title,
+                description: notes.isEmpty ? nil : notes,
+                externalID: rideId.uuidString
+            ))
+        } catch {
+            if !SyncFailure.mayHaveLanded(error) {
+                record.status = .pending
+                record.uploadAttemptedAt = nil
+            }
+            throw error
+        }
 
         record.status = .processing
         record.remoteUploadId = uploadID.rawValue
@@ -313,12 +400,7 @@ private struct StravaUploadJob {
             case .processing:
                 continue
             case .ready(let activityID), .duplicate(let activityID):
-                record.status = .synced
-                record.syncedAt = now()
-                record.remoteActivityId = activityID
-                record.remoteUploadId = nil
-                record.errorMessage = nil
-                try await save(record)
+                try await save(record.synced(activityID: activityID, at: now()))
                 if case .duplicate = status {
                     logger.info("strava upload: synced, as a duplicate of an activity Strava had")
                 } else {
@@ -328,6 +410,7 @@ private struct StravaUploadJob {
             case .failed(let reason):
                 record.status = .failed
                 record.remoteUploadId = nil
+                record.uploadAttemptedAt = nil
                 record.errorMessage = reason
                 try await save(record)
                 logger.notice("strava upload: failed: \(reason, privacy: .public)")
@@ -348,12 +431,13 @@ private struct StravaUploadJob {
         case .wait:
             record = record.waiting(outcome.reason)
         case .reupload:
-            record.status = .pending
+            record.status = .uploading
             record.remoteUploadId = nil
             record.errorMessage = outcome.reason
         case .fail:
             record.status = .failed
             record.remoteUploadId = nil
+            record.uploadAttemptedAt = nil
             record.errorMessage = outcome.reason
         }
         logger.notice(
@@ -373,8 +457,9 @@ struct SyncFailure: Equatable {
     enum Action: Equatable {
         /// It can pass: the record keeps its place (`pending`, or `processing` with its upload id).
         case wait
-        /// Strava doesn't know the upload id: sent again from `pending`. A second copy of a file
-        /// Strava did process answers as a duplicate, which ends `synced`.
+        /// Strava doesn't know the upload id, but may have made the activity: back to `uploading`
+        /// without it, so the ride is looked for among the rider's activities before it's sent
+        /// again. A second copy would be a second activity: Strava doesn't catch it (#663).
         case reupload
         /// Trying again won't help; the rider's Retry (#632) can.
         case fail
@@ -393,6 +478,23 @@ struct SyncFailure: Equatable {
         case .reupload: .waiting
         case .wait:
             if let heldUntil { .held(until: heldUntil) } else if waitsOnRider { .waitingOnRider } else { .waiting }
+        }
+    }
+
+    /// A failed `POST /uploads` may have reached Strava anyway: the answer lost on the way back, or
+    /// a 5xx from in front of a Strava that took the file. A lookup costs one read and a wrong
+    /// "no" a second activity, so anything that may have left the device counts (#663). Not an
+    /// error from before the request went (the store, the token, the gzip), a connection that was
+    /// never made, or Strava's own refusal (401, 429, any other 4xx).
+    static func mayHaveLanded(_ error: any Error) -> Bool {
+        switch error {
+        case let error as URLError:
+            ![.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
+                .contains(error.code)
+        case StravaError.http(let status):
+            status >= 500
+        default:
+            false
         }
     }
 
@@ -443,12 +545,28 @@ struct SyncFailure: Equatable {
 }
 
 private extension RideSyncRecord {
-    /// Left for the next `resume`: `pending` unless Strava already has the file, in which case it
-    /// stays `processing` with its upload id.
+    /// Left for the next `resume`: `processing` with its upload id when Strava has the file,
+    /// `uploading` when it may have (looked for before it's sent again, #663), else `pending`.
     func waiting(_ reason: String) -> RideSyncRecord {
         var record = self
-        record.status = remoteUploadId == nil ? .pending : .processing
+        if remoteUploadId != nil {
+            record.status = .processing
+        } else if status != .uploading {
+            record.status = .pending
+        }
         record.errorMessage = reason
+        return record
+    }
+
+    /// On Strava as this activity: by a poll, or found after its answer was lost (#663).
+    func synced(activityID: String, at date: Date) -> RideSyncRecord {
+        var record = self
+        record.status = .synced
+        record.syncedAt = date
+        record.remoteActivityId = activityID
+        record.remoteUploadId = nil
+        record.uploadAttemptedAt = nil
+        record.errorMessage = nil
         return record
     }
 }

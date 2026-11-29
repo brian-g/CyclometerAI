@@ -3673,3 +3673,21 @@ with a checkmark accessory; None moves to a toolbar button on every tab; the pic
 row hash, snapshot docs, UX.md log order. Won't fix (Brian): a Strava route deleted (refused refresh or 404) while
 S05.1 holds it rides without navigation; page 1 read on each picker open; "connect a service" copy with Strava
 connected.
+
+---
+
+## #663 — Strava upload: don't resend an upload Strava already has
+
+Plan: a record `uploading` with no upload id means "a POST may have landed". Before resending it, look up the ride's
+`external_id` among the athlete's activities around the ride's start. Found → synced with that activity. Not found
+within 2 min of the POST → wait (Strava may still be processing). After that → resend. No `activity:read_all` →
+resend as today. A poll 404 goes through the same lookup.
+
+- [x] `RideSyncRecord.uploadAttemptedAt`; `SyncStatus.uploading` doc
+- [x] `StravaClient.activities(after:before:)`: model, API, wire, mock, test value
+- [x] `SyncFailure.mayHaveLanded`; `upload` resets to `pending` when the POST can't have landed; `waiting()` keeps `uploading`
+- [x] Poll 404 → `uploading` (lookup before the resend)
+- [x] `findLanded` in `StravaUploadJob.run`, gated on `activity:read_all`; shared `settle`
+- [x] TestStore tests: lost reply → synced; inside / after 2 min; never sent → no lookup; quit mid-POST; no read_all; 404
+- [x] StravaClientTests: request + decode with fixture
+- [x] TCA.md §4.15, PRD §8.12

@@ -10,6 +10,8 @@ extension StravaClient {
     /// - Parameter routes: The first page; later pages are empty.
     /// - Parameter deletedActivities: Activity ids `activityExists` answers false for; any other
     ///   id exists.
+    /// - Parameter activities: Answers `activities`, called each time, so a test can have an
+    ///   activity appear once Strava has processed an upload.
     static func mock(
         uploadID: StravaUploadID = StravaUploadID(rawValue: "1"),
         uploadStatuses: [StravaUploadStatus] = [.ready(activityID: "1")],
@@ -20,6 +22,7 @@ extension StravaClient {
         athlete: StravaAthlete = StravaAthlete(name: "Ada Lovelace", photoURL: nil),
         bikes: [StravaGear] = [],
         deletedActivities: Set<String> = [],
+        activities: @escaping @Sendable () -> [StravaActivitySummary] = { [] },
         onUpload: @escaping @Sendable (StravaUpload) -> Void = { _ in },
         onSetGear: @escaping @Sendable (_ activityID: String, _ gearID: String) -> Void = { _, _ in }
     ) -> StravaClient {
@@ -53,7 +56,8 @@ extension StravaClient {
             athlete: { athlete },
             bikes: { bikes },
             setGear: { activityID, gearID in onSetGear(activityID, gearID) },
-            activityExists: { !deletedActivities.contains($0) }
+            activityExists: { !deletedActivities.contains($0) },
+            activities: { _, _ in activities() }
         )
     }
 }

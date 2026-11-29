@@ -82,6 +82,15 @@ enum StravaWire {
         )
     }
 
+    // MARK: - Activities
+
+    /// `GET /athlete/activities`.
+    static func activities(from data: Data) throws -> [StravaActivitySummary] {
+        try decode([Row<ActivitySummary>].self, from: data).compactMap(\.value).map { activity in
+            StravaActivitySummary(activityID: activity.idStr ?? String(activity.id), externalID: activity.externalId)
+        }
+    }
+
     // MARK: - Routes
 
     /// One page of `GET /athletes/:id/routes`.
@@ -200,6 +209,12 @@ private extension StravaWire {
         var climbCategory: Int?
         var startLatlng: [Double]?
         var endLatlng: [Double]?
+    }
+
+    struct ActivitySummary: Decodable {
+        var id: Int64
+        var idStr: String?
+        var externalId: String?
     }
 
     struct Route: Decodable {

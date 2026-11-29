@@ -38,6 +38,10 @@ enum StravaConfig {
     /// Routes per page in the S19 browser; Strava's default.
     static let routesPerPage = 30
 
+    /// Activities in one lookup for an upload whose answer was lost (#663). The window is a day
+    /// around one ride, so one page holds it; a rider with more than this in a day is unheard of.
+    static let activitiesPerPage = 50
+
     /// The namespace of a cached Strava route's local id (DataModel.md §3.8.1). Fixed forever:
     /// changing it would orphan every ride that followed a Strava route (`Ride.routeId`).
     static let routeIDNamespace = UUID(uuidString: "CE72C2F9-AC67-4AF7-8709-ADC91E4BB8C7")!

@@ -314,11 +314,12 @@ struct RideSyncRecord: Codable, Equatable, Sendable {
     var remoteActivityId: String?              // e.g. Strava activity ID; used for deep linking
     var errorMessage: String?                  // Last failure reason; nil when synced
     var remoteUploadId: String?                // The service's upload id while `processing`, so a relaunch resumes polling it (#630)
+    var uploadAttemptedAt: Date?               // When the last upload was sent, so an answer that never came is looked for, not sent again, while the service may still be processing it (#663)
 }
 
 enum SyncStatus: String, Codable, Sendable {
     case pending    // Not yet attempted
-    case uploading  // In progress
+    case uploading  // In progress, or sent without an answer: the upload may have landed, so it's looked for on the service before it's sent again (#663)
     case processing // Uploaded; awaiting the service's activity id, so a ride quit mid-poll resumes polling (#628)
     case synced     // Successfully uploaded
     case failed     // Upload failed; see RideSyncRecord.errorMessage

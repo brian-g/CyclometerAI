@@ -66,6 +66,17 @@ struct StravaAPI: Sendable {
                 } catch StravaError.http(status: 404) {
                     return false
                 }
+            },
+            activities: { after, before in
+                try StravaWire.activities(from: try await fetch(Request(
+                    name: "activities",
+                    path: "athlete/activities",
+                    query: [
+                        URLQueryItem(name: "after", value: String(Int(after.timeIntervalSince1970))),
+                        URLQueryItem(name: "before", value: String(Int(before.timeIntervalSince1970))),
+                        URLQueryItem(name: "per_page", value: String(StravaConfig.activitiesPerPage)),
+                    ]
+                )))
             }
         )
     }

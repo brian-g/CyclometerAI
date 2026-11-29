@@ -1103,7 +1103,10 @@ export. A deletion on Strava must show in the app within 48 hours (§6.3), and r
   stores it as `RideSyncRecord.remoteActivityId`, and marks the record synced
 - **Duplicates.** Many riders' Strava app imports workouts from Apple Health, so the ride may already be on Strava.
   An upload Strava rejects as a duplicate of an existing activity is recorded as synced, with that activity's id.
-  This is also why the Health workout is a Sync To choice rather than automatic (UX.md §S10)
+  This is also why the Health workout is a Sync To choice rather than automatic (UX.md §S10). Strava doesn't
+  recognise the same file sent twice, even with the same `external_id`, so an upload whose answer never arrived is
+  looked for among the rider's activities by its `external_id` before it is sent again: a ride never becomes two
+  activities (#663)
 - Uploads outlive S10: they run in an app-scoped queue, a ride still pending at quit resumes at the next launch, and
   a failed one is retried from S15's Synced To row, S14's Sync swipe or S12.1's Uploads section (#632). Nothing uploads without the rider's choice
 - Not synced back: renaming or deleting a ride in Cyclometer after upload leaves the Strava activity as it is

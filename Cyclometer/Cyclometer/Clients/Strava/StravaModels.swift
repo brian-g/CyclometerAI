@@ -9,7 +9,8 @@ struct StravaUpload: Equatable, Sendable {
     var gpx: Data
     var name: String
     var description: String?
-    /// The ride's UUID, so Strava can recognise the same file uploaded twice.
+    /// The ride's UUID. Strava doesn't use it to catch a second upload of the same file, but its
+    /// activity carries it, so an upload whose answer was lost can be found (#663).
     var externalID: String
 }
 
@@ -30,6 +31,14 @@ enum StravaUploadStatus: Equatable, Sendable {
     /// Strava couldn't process the file, or deleted the activity. `reason` is Strava's text, for
     /// the log.
     case failed(reason: String)
+}
+
+/// One of the rider's activities (`GET /athlete/activities`): enough to find a ride's own upload
+/// by the `external_id` it was sent with (#663).
+struct StravaActivitySummary: Equatable, Sendable {
+    var activityID: String
+    /// What the upload was sent with, as Strava keeps it; nil for an activity recorded in Strava.
+    var externalID: String?
 }
 
 /// One segment effort Strava matched on a ride's activity. Cached as JSON on `Ride`
