@@ -13,6 +13,10 @@ enum StravaAuthError: Error, Equatable {
     case denied
     /// The callback's `state` didn't match the request, or it carried no code.
     case invalidCallback
+    /// The rider unticked a scope the account can't do without (`StravaPermission.isRequired`).
+    /// Nothing was exchanged or saved, and an earlier record is as it was (#669). Carries what
+    /// was granted, so the sign-in alert can name everything unticked.
+    case requiredScopeMissing(granted: Set<String>)
     /// A sign-in is already showing.
     case inProgress
     /// No Strava account is connected.
@@ -87,7 +91,8 @@ actor StravaSession {
 
     /// Signs in, exchanges the code through the token service, writes the tokens to the Keychain
     /// and then saves the record, so a record never names an item that was never written.
-    /// Replaces an earlier record, which is how Reconnect clears `isDisconnected`.
+    /// Replaces an earlier record, which is how Reconnect clears `isDisconnected`. A sign-in
+    /// missing a required scope throws `requiredScopeMissing` before the exchange (#669).
     ///
     /// Once Strava has redirected back, the rest runs in an unstructured task, so a caller
     /// cancelled then (the rider left S12.1) doesn't lose a sign-in they already finished.
@@ -95,6 +100,11 @@ actor StravaSession {
         let state = UUID().uuidString
         let callback = try await authorize(state)
         let (code, scopes) = try Self.authorization(from: callback, expectedState: state)
+        // Checked before the exchange, so no tokens are issued for an account that won't be saved.
+        guard StravaPermission.grantsRequired(scopes) else {
+            logger.notice("Strava sign-in not saved: granted only \(scopes.sorted().joined(separator: ","), privacy: .public)")
+            throw StravaAuthError.requiredScopeMissing(granted: scopes)
+        }
         return try await Task { try await self.exchange(code: code, scopes: scopes) }.value
     }
 

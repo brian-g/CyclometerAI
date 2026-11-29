@@ -636,17 +636,22 @@ struct RideSummaryFeatureTests {
 
     // MARK: Sync To (#631)
 
-    nonisolated private static func strava(isDisconnected: Bool = false) -> ConnectedService {
+    nonisolated private static func strava(
+        isDisconnected: Bool = false, scopes: Set<String> = [StravaConfig.uploadScope]
+    ) -> ConnectedService {
         ConnectedService(serviceType: .strava, keychainIdentifier: "strava", athleteID: "1",
-                         grantedScopes: [StravaConfig.uploadScope], connectedAt: startedAt,
+                         grantedScopes: scopes, connectedAt: startedAt,
                          isDisconnected: isDisconnected)
     }
 
-    private static func connecting(_ outcome: Result<Void, StravaAuthError>) -> StravaAuthClient {
+    /// A sign-in that, when it succeeds, grants `scopes`: every one asked for unless a test says.
+    private static func connecting(
+        _ outcome: Result<Void, StravaAuthError>, granting scopes: Set<String> = Set(StravaConfig.requestedScopes)
+    ) -> StravaAuthClient {
         var client = StravaAuthClient.testValue
         client.connect = {
             try outcome.get()
-            return strava()
+            return strava(scopes: scopes)
         }
         return client
     }
@@ -723,6 +728,85 @@ struct RideSummaryFeatureTests {
             $0.isReconnecting = true
         }
         await store.receive(\.reconnectFinished) {
+            $0.isReconnecting = false
+            $0.syncToggles[.service(.strava)] = true
+        }
+        await store.receive(\.delegate.serviceConnected)
+    }
+
+    // MARK: Permissions at sign-in (#669)
+
+    @Test("a Reconnect without the upload scope isn't saved: says so, and the capsule still offers Reconnect")
+    func syncReconnectWithoutUploadScope() async {
+        let granted = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.uploadScope])
+        let store = makeStore(
+            persistenceClient: .mock(),
+            seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] },
+            stravaAuth: Self.connecting(.failure(.requiredScopeMissing(granted: granted)))
+        )
+        let missing = StravaPermission.missing(from: granted)
+
+        await store.send(.syncDestinationTapped(.service(.strava))) {
+            $0.isReconnecting = true
+        }
+        await store.receive(.reconnectFinished(.missingRequired(missing))) {
+            $0.isReconnecting = false
+            $0.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+        }
+        #expect(store.state.syncRows.last?.needsReconnect == true)
+        #expect(store.state.syncChoices[.service(.strava)] == nil)
+    }
+
+    @Test("a Reconnect without an optional scope chooses Strava and says what's off")
+    func syncReconnectWithoutOptionalScope() async {
+        let granted = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.privateActivitiesScope])
+        let store = makeStore(
+            persistenceClient: .mock(),
+            seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] },
+            stravaAuth: Self.connecting(.success(()), granting: granted)
+        )
+        let missing = StravaPermission.missing(from: granted)
+
+        await store.send(.syncDestinationTapped(.service(.strava))) {
+            $0.isReconnecting = true
+        }
+        await store.receive(.reconnectFinished(.connected(missing: missing))) {
+            $0.isReconnecting = false
+            $0.syncToggles[.service(.strava)] = true
+            $0.alert = .stravaPermissionsMissing(missing, isSaved: true, signInAgain: .signInAgain)
+        }
+        await store.receive(\.delegate.serviceConnected)
+    }
+
+    @Test("Sign In Again on the permissions alert reconnects, and a sign-in granting it all is chosen")
+    func syncSignInAgainFromAlert() async {
+        let granted = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.uploadScope])
+        // The first sign-in leaves uploads unticked; the second grants everything.
+        let attempts = LockIsolated(0)
+        var auth = StravaAuthClient.testValue
+        auth.connect = {
+            let attempt = attempts.withValue { $0 += 1; return $0 }
+            if attempt == 1 { throw StravaAuthError.requiredScopeMissing(granted: granted) }
+            return Self.strava(scopes: Set(StravaConfig.requestedScopes))
+        }
+        let store = makeStore(
+            persistenceClient: .mock(),
+            seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] },
+            stravaAuth: auth
+        )
+        let missing = StravaPermission.missing(from: granted)
+
+        await store.send(.syncDestinationTapped(.service(.strava))) { $0.isReconnecting = true }
+        await store.receive(\.reconnectFinished) {
+            $0.isReconnecting = false
+            $0.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+        }
+
+        await store.send(.alert(.presented(.signInAgain))) {
+            $0.alert = nil
+            $0.isReconnecting = true
+        }
+        await store.receive(.reconnectFinished(.connected(missing: []))) {
             $0.isReconnecting = false
             $0.syncToggles[.service(.strava)] = true
         }

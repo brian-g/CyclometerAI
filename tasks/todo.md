@@ -3696,3 +3696,23 @@ Review: PR #676. Targeted suites (SyncQueueFeature, StravaClient) 61/61. Full Cy
 `RideSummaryFeatureTests/finishStatsNeverStored`, starved under load (36 s; passes alone in 0.06 s; no shared code).
 `external_id` form settled by `StravaLiveTests.externalIDShapes` (2026-11-29): Strava keeps `<uuid>.gpx`; the prefix
 match finds both Cyclometer uploads. Fixtures and tests use that form.
+
+---
+
+## #669 Strava sign-in: check the granted permissions when connecting
+
+Decision (Brian, 2026-11-29): a sign-in without `activity:write` is **not saved**. Optional scopes missing → saved, rider told.
+
+- [x] `StravaPermission` moves to `Clients/Strava/` with `isRequired` (upload)
+- [x] `StravaSession.connect`: callback scopes missing a required one → throw `StravaAuthError.missingPermissions` before the code exchange (no tokens, record untouched)
+- [x] `StravaConnectOutcome`: `.connected(missing:)` + `.missingRequired(_:)`; `connectOutcome()` maps them
+- [x] Shared `AlertState.stravaPermissionsMissing(_:isSaved:signInAgain:)`: Sign In Again / Not Now (Cancel)
+- [x] S12.1 (`AccountsFeature`) and S10 (`RideSummaryFeature`) show it; Sign In Again starts sign-in again
+- [x] Tests: session (missing upload → no exchange), S12.1 + S10 TestStore (all granted, missing upload, missing optional, retry)
+- [x] PRD §8.12 + UX §S12.1 / §S10 updated
+- [x] TCA.md §4 note on the outcome
+
+Review: StravaSession, AccountsFeature, RideSummaryFeature suites 92/92 (10 new tests). Queue's `noUploadScope` guard
+kept for accounts saved before #669. Brian ran it on device: all works. Full CyclometerTests 3064/3066: the two
+failures, `RideDashboardSnapshotTests.testRideDashboardBanner` (6 s, first key-window snapshot) and
+`RideSummaryFeatureTests/finishStatsNeverStored` (78 s under load), both pass alone; neither touches this change.

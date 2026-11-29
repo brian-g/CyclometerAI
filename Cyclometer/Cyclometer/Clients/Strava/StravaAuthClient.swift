@@ -70,7 +70,12 @@ extension DependencyValues {
 
 /// How a connect or Reconnect ended, for the screen that started it: S12.1, or S10's Sync To (#631).
 enum StravaConnectOutcome: Equatable, Sendable {
-    case connected
+    /// Saved. `missing` is what the rider unticked that the account can do without, named at
+    /// once (#669); empty when every scope was granted.
+    case connected(missing: [StravaPermission])
+    /// Not saved: the rider unticked a required scope (#669). `missing` names everything
+    /// unticked. An earlier record is as it was.
+    case missingRequired([StravaPermission])
     /// The rider closed sign-in or declined on Strava: nothing to say.
     case cancelled
     case failed
@@ -80,8 +85,10 @@ extension StravaAuthClient {
     /// `connect`, with the rider backing out told apart from a failure, which is logged.
     func connectOutcome() async -> StravaConnectOutcome {
         do {
-            _ = try await connect()
-            return .connected
+            let record = try await connect()
+            return .connected(missing: StravaPermission.missing(from: record.grantedScopes))
+        } catch StravaAuthError.requiredScopeMissing(let granted) {
+            return .missingRequired(StravaPermission.missing(from: granted))
         } catch let error as StravaAuthError where error.isRiderCancellation {
             return .cancelled
         } catch is CancellationError {
@@ -105,6 +112,24 @@ extension AlertState {
             }
         } message: {
             TextState("Check your connection and try again.")
+        }
+    }
+
+    /// A sign-in that came back without some of what it asked for (#669), named with S12.1's
+    /// Permissions copy, one line each. `isSaved` is false when a required one was unticked, so
+    /// Strava isn't connected.
+    static func stravaPermissionsMissing(_ missing: [StravaPermission], isSaved: Bool, signInAgain: Action) -> Self {
+        AlertState {
+            TextState(isSaved ? "Some Strava Permissions Are Off" : "Strava Isn't Connected")
+        } actions: {
+            ButtonState(action: signInAgain) {
+                TextState("Sign In Again")
+            }
+            ButtonState(role: .cancel) {
+                TextState(isSaved ? "Not Now" : "Cancel")
+            }
+        } message: {
+            TextState(missing.map(\.explanation).joined(separator: "\n"))
         }
     }
 }

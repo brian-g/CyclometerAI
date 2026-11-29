@@ -8,9 +8,11 @@ import Foundation
 /// by the records the store writes (`liveStravaSyncRecords`).
 ///
 /// Connect and Reconnect are one flow: `StravaAuthClient.connect` replaces any earlier record,
-/// which is how Reconnect clears `isDisconnected` or adds a scope the rider unticked. The record
-/// arrives through `@Shared(.appPreferences)`, which the client writes. The athlete's name and
-/// photo are fetched each time the screen appears and never stored (PRD §8.12).
+/// which is how Reconnect clears `isDisconnected` or adds a scope the rider unticked. A sign-in
+/// that comes back without a scope says so at once, with Sign In Again; one without the upload
+/// scope isn't saved (#669). The record arrives through `@Shared(.appPreferences)`, which the
+/// client writes. The athlete's name and photo are fetched each time the screen appears and
+/// never stored (PRD §8.12).
 ///
 /// Disconnect is confirmed here and run by `SettingsFeature`, which pops this screen first: the
 /// client removes the record before it revokes, so a screen waiting on the revoke would show the
@@ -76,6 +78,8 @@ struct AccountsFeature {
         @CasePathable
         enum Alert: Equatable {
             case confirmDisconnect
+            /// From the alert naming what a sign-in came back without (#669).
+            case signInAgain
         }
 
         @CasePathable
@@ -110,7 +114,7 @@ struct AccountsFeature {
                 guard state.uploads.contains(where: { $0.rideId == rideId && $0.record.status == .failed }) else { return .none }
                 return .send(.delegate(.uploadToStrava(rideId: rideId)))
 
-            case .connectTapped:
+            case .connectTapped, .alert(.presented(.signInAgain)):
                 guard !state.isConnecting else { return .none }
                 state.isConnecting = true
                 return .run { [stravaAuth] send in
@@ -120,8 +124,14 @@ struct AccountsFeature {
             case .connectFinished(let outcome):
                 state.isConnecting = false
                 switch outcome {
-                case .connected:
+                case .connected(let missing):
+                    if !missing.isEmpty {
+                        state.alert = .stravaPermissionsMissing(missing, isSaved: true, signInAgain: .signInAgain)
+                    }
                     return .merge(.send(.delegate(.connected)), refresh())
+                case .missingRequired(let missing):
+                    state.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+                    return .none
                 case .cancelled:
                     return .none
                 case .failed:
@@ -183,27 +193,5 @@ extension AlertState where Action == AccountsFeature.Action.Alert {
         }
     } message: {
         TextState("Rides already uploaded stay on Strava. Segments and Strava routes shown in Cyclometer are removed.")
-    }
-}
-
-/// A Strava scope the rider can untick on Strava's consent screen, with what it turns off
-/// (PRD §8.12: a feature whose scope is missing is hidden and named on S12.1).
-///
-/// `read` can't be unticked, and `profile:read_all` serves only gear, which waits for Multi-bike,
-/// so neither is listed. The quoted names are Strava's consent-screen labels.
-struct StravaPermission: Equatable, Identifiable, Sendable {
-    let scope: String
-    let explanation: String
-    var id: String { scope }
-
-    /// In the order the Permissions section lists them.
-    static let all: [StravaPermission] = [
-        StravaPermission(scope: StravaConfig.uploadScope, explanation: "Uploads need “Upload your activities”."),
-        StravaPermission(scope: StravaConfig.privateActivitiesScope, explanation: "Segments on private rides need “View data about your private activities”."),
-        StravaPermission(scope: StravaConfig.privateDataScope, explanation: "Private routes and segments need “View data about your private routes, segments, and events”."),
-    ]
-
-    static func missing(from granted: Set<String>) -> [StravaPermission] {
-        all.filter { !granted.contains($0.scope) }
     }
 }

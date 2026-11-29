@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-11-29 — §S12.1 and §S10 (#669): a Strava sign-in missing a scope says so at once, with Sign In Again; one without “Upload your activities” isn't saved.  
 **Updated:** 2026-11-29 — §S05.2 (#636): None is a toolbar button on every tab, replacing the None row; the picker opens on the tab of the route already chosen; Strava rows carry the Local tab's checkmark in place of S19's chevron.  
 **Updated:** 2026-11-28 — §S19 Strava tab and §S20 for a Strava route built (#634): rows with gain and a chevron, no swipes or map; the Local tab's distance and gain filter, which reads the whole list while on; footers for a failed read and a missing `read_all`, then Powered by Strava; offline, the routes opened in the last seven days; S20 hides Weather and puts View on Strava under the distance; S20's Strava Segments placeholder removed (dropped from Phase 2, #637); Use Route no longer clipped under a long name; no Wind toggle in a Strava route's map sheet  
 **Updated:** 2026-11-28 — §S15 Strava Segments and §S15.1 built (#633): the row heads the Synced To card; S15.1's rows add distance and grade under the name and a KOM/QOM badge (`crown` + rank) beside the PR medal (`medal` + rank, gold/silver/bronze); hidden efforts aren't listed; no best time (one read per segment)  
@@ -1201,7 +1202,7 @@ A full-height sheet titled **Finish Ride**, presented when the rider confirms Fi
 > **Revised 2026-11-23.** Design.sketch — S10 - Ride Summary Sync Options draws Sync To as a section of the summary, not a sheet behind a Sync button, and the Sketch frame wins. The rider picks the ride's destinations there, and nothing waits on a Sync tap.
 
 - One toggle capsule for **Apple Health**, first, then one per service with an account: the destination's mark, and its name. With no service connected the section is Apple Health alone. On the page, not in a card, between Notes and Summary; one row, or one capsule per line when they don't fit
-- A service whose account is disconnected shows a "􁅥" (`point.3.filled.connected.trianglepath.dotted`) in place of its mark, drawn unselected. Tapping it reconnects in place, the same sign-in as S12.1's Reconnect, and selects it for this ride (#631). Until then it isn't sent, and its remembered choice is kept
+- A service whose account is disconnected shows a "􁅥" (`point.3.filled.connected.trianglepath.dotted`) in place of its mark, drawn unselected. Tapping it reconnects in place, the same sign-in as S12.1's Reconnect, and selects it for this ride (#631). Until then it isn't sent, and its remembered choice is kept. A sign-in missing a scope raises S12.1's permissions alert (#669); one without “Upload your activities” isn't saved, so the capsule still offers Reconnect
 - Each toggle defaults to the rider's last choice for that destination, remembered in AppPreferences when S10 closes. Never chosen, Apple Health is on and a service is off: nothing uploads without the rider's choice (PRD §8.12)
 - A selected capsule is `primaryDark` for every destination, with `textOnPrimary` for its symbol and name (Brian, #637). Not each service's brand color: Strava's brand guidelines keep Strava orange to Strava's own marks (PRD §8.12)
 - Each capsule should use a symbol before the name of the service. Apple Health: figure.run, Strava: cyclometer.brands.strava-icon, Ride with GPS: cyclometer.brands.ride-with-gps-icon, Trailforks: tbd, Tribos studio: tbd. Built (#631): Strava uses the `stravaMark` template asset until `cyclometer.brands.strava-icon` exists
@@ -1444,6 +1445,11 @@ after Cadence Zones, which Design.sketch predates, and before About.
   “View data about your private routes, segments, and events”." `read` can't be unticked, and `profile:read_all`
   serves only gear (Multi-bike), so neither is listed. A failed connect (not a cancel) shows "Couldn't Connect to
   Strava"
+- **Permissions at sign-in** (#669): a Connect or Reconnect that comes back without a scope says so at once, in an
+  alert naming each with the Permissions copy above, one per line, and **Sign In Again**. Without “Upload your
+  activities” nothing is saved: "Strava Isn't Connected", with Cancel, and a Reconnect leaves the earlier account as it
+  was. Without only an optional scope the account is connected: "Some Strava Permissions Are Off", with Not Now, and
+  the Permissions section keeps naming them
 
 ### Open UX Questions
 - [x] Silent Mode override toggle: not a setting at this time.
