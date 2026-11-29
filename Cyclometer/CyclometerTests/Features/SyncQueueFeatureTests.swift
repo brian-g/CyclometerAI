@@ -29,6 +29,8 @@ struct SyncQueueFeatureTests {
         let records = LockIsolated<[RideSyncRecord]>([])
         let uploads = LockIsolated<[StravaUpload]>([])
         let polls = LockIsolated(0)
+        /// `activities` calls: lookups for a lost upload (#663).
+        let lookups = LockIsolated(0)
     }
 
     private func makeStore(
@@ -39,6 +41,9 @@ struct SyncQueueFeatureTests {
         /// The records `startingRecord` reads. Defaults to `owed`'s, as the store would hold them.
         syncRecords: [UUID: [RideSyncRecord]]? = nil,
         clock: TestClock<Duration> = TestClock(),
+        /// Each saved record is read back, by `startingRecord` and as owed by `resume`, as the store
+        /// would: for a test that follows one ride through a failure and its retry.
+        remembersRecords: Bool = false,
         initialState: (inout SyncQueueFeature.State) -> Void = { _ in }
     ) -> TestStoreOf<SyncQueueFeature> {
         let storage = FileStorage.inMemory
@@ -55,27 +60,49 @@ struct SyncQueueFeatureTests {
                 $0.defaultFileStorage = storage
                 $0.continuousClock = clock
                 $0.date = .constant(Self.now)
-                $0.persistenceClient = .mock(
+                var persistence = PersistenceClient.mock(
                     rideExportMetadata: [Self.rideId: Self.metadata, Self.otherRideId: Self.metadata],
                     ridesOwedSync: owed,
                     syncRecords: syncRecords ?? Dictionary(owed.map { ($0.rideId, [$0.record]) }, uniquingKeysWith: +),
                     onSaveSyncRecord: { _, record in log.records.withValue { $0.append(record) } }
                 )
+                if remembersRecords {
+                    let saved = LockIsolated<[UUID: RideSyncRecord]>([:])
+                    let save = persistence.saveSyncRecord
+                    let fetch = persistence.fetchSyncRecord
+                    persistence.saveSyncRecord = { rideId, record in
+                        saved.withValue { $0[rideId] = record }
+                        try await save(rideId, record)
+                    }
+                    persistence.fetchSyncRecord = { rideId, service in
+                        if let record = saved.value[rideId] { return record }
+                        return try await fetch(rideId, service)
+                    }
+                    persistence.fetchRidesOwedSync = {
+                        saved.value.filter(\.value.status.isOwed).map { OwedSync(rideId: $0.key, record: $0.value) }
+                    }
+                }
+                $0.persistenceClient = persistence
                 $0.strava = strava
             }
         }
     }
 
-    /// `StravaClient.mock`, with each upload and poll logged.
+    /// `StravaClient.mock`, with each upload, poll and lookup logged.
     private func strava(
         uploadID: String = "42",
         statuses: [StravaUploadStatus],
         log: Log,
+        activities: @escaping @Sendable () -> [StravaActivitySummary] = { [] },
         upload: (@Sendable () throws -> Void)? = nil
     ) -> StravaClient {
         var client = StravaClient.mock(
             uploadID: StravaUploadID(rawValue: uploadID),
             uploadStatuses: statuses,
+            activities: {
+                log.lookups.withValue { $0 += 1 }
+                return activities()
+            },
             onUpload: { sent in log.uploads.withValue { $0.append(sent) } }
         )
         let poll = client.uploadStatus
@@ -93,7 +120,12 @@ struct SyncQueueFeatureTests {
         return client
     }
 
-    private static let uploading = RideSyncRecord(service: .strava, status: .uploading)
+    /// As an upload writes it: with the time it was sent (#663).
+    private static let uploading = RideSyncRecord(service: .strava, status: .uploading, uploadAttemptedAt: now)
+    /// `processing` as an upload this run writes it, with the time it was sent.
+    private static func sent(_ uploadID: String = "42", reason: String? = nil) -> RideSyncRecord {
+        RideSyncRecord(service: .strava, status: .processing, errorMessage: reason, remoteUploadId: uploadID, uploadAttemptedAt: now)
+    }
     private static func processing(_ uploadID: String = "42", reason: String? = nil) -> RideSyncRecord {
         RideSyncRecord(service: .strava, status: .processing, errorMessage: reason, remoteUploadId: uploadID)
     }
@@ -124,7 +156,8 @@ struct SyncQueueFeatureTests {
         await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
 
         #expect(log.polls.value == 3)
-        #expect(log.records.value == [Self.uploading, Self.processing(), Self.synced("999")])
+        #expect(log.records.value == [Self.uploading, Self.sent(), Self.synced("999")])
+        #expect(log.lookups.value == 0)
         let upload = try #require(log.uploads.value.first)
         #expect(log.uploads.value.count == 1)
         #expect(upload.name == "Morning Loop")
@@ -143,7 +176,7 @@ struct SyncQueueFeatureTests {
         await clock.advance(by: .seconds(1))
         await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
 
-        #expect(log.records.value == [Self.uploading, Self.processing(), Self.synced("123")])
+        #expect(log.records.value == [Self.uploading, Self.sent(), Self.synced("123")])
     }
 
     @Test("A file Strava couldn't process fails with Strava's reason, and waits for Retry")
@@ -176,7 +209,7 @@ struct SyncQueueFeatureTests {
 
         #expect(log.polls.value == SyncQueueFeature.pollDelays.count)
         #expect(log.records.value == [
-            Self.uploading, Self.processing(), Self.processing(reason: SyncReason.stillProcessing),
+            Self.uploading, Self.sent(), Self.sent(reason: SyncReason.stillProcessing),
         ])
     }
 
@@ -267,7 +300,7 @@ struct SyncQueueFeatureTests {
         #expect(log.records.value == [Self.uploading, waiting, waiting])
     }
 
-    @Test("A poll Strava answers 404 drops the upload id and goes back to pending, to send again")
+    @Test("A poll Strava answers 404 drops the upload id and goes back to uploading, to be looked for before it's sent again")
     func lostUploadIsSentAgain() async {
         let log = Log()
         let clock = TestClock()
@@ -290,7 +323,7 @@ struct SyncQueueFeatureTests {
         await store.skipInFlightEffects()
 
         #expect(log.records.value == [
-            RideSyncRecord(service: .strava, status: .pending, errorMessage: SyncReason.uploadLost),
+            RideSyncRecord(service: .strava, status: .uploading, errorMessage: SyncReason.uploadLost),
         ])
     }
 
@@ -376,7 +409,7 @@ struct SyncQueueFeatureTests {
         await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
 
         #expect(log.uploads.value.count == 1)
-        #expect(log.records.value == [Self.uploading, Self.processing("42"), Self.synced("555")])
+        #expect(log.records.value == [Self.uploading, Self.sent("42"), Self.synced("555")])
     }
 
     // MARK: - Resuming
@@ -475,7 +508,7 @@ struct SyncQueueFeatureTests {
         await store.skipInFlightEffects()
 
         #expect(log.uploads.value.count == 1)
-        #expect(log.records.value == [Self.uploading, Self.processing(), Self.processing(reason: SyncReason.unrecognised)])
+        #expect(log.records.value == [Self.uploading, Self.sent(), Self.sent(reason: SyncReason.unrecognised)])
     }
 
     @Test("A ride already in flight isn't run twice, by enqueue or resume")
@@ -615,6 +648,226 @@ struct SyncQueueFeatureTests {
         #expect(log.uploads.value.isEmpty)
     }
 
+    // MARK: - A lost answer (#663)
+
+    /// `uploading` with no upload id: sent, no answer. `attemptedAgo` nil is a record from before #663.
+    private static func unanswered(attemptedAgo: TimeInterval?, reason: String? = SyncReason.unreachable) -> RideSyncRecord {
+        RideSyncRecord(
+            service: .strava, status: .uploading, errorMessage: reason,
+            uploadAttemptedAt: attemptedAgo.map { now.addingTimeInterval(-$0) }
+        )
+    }
+
+    /// The ride's activity as `GET /athlete/activities` lists it: Strava adds `.gpx` to the id sent.
+    private static let landed = StravaActivitySummary(activityID: "777", externalID: "\(rideId.uuidString.lowercased()).gpx")
+
+    @Test("A POST Strava took whose answer was lost ends synced against the one activity Strava made")
+    func lostAnswerEndsSyncedAgainstItsActivity() async {
+        let log = Log()
+        let clock = TestClock()
+        let hasLanded = LockIsolated(false)
+        var client = strava(statuses: [], log: log, activities: { hasLanded.value ? [Self.landed] : [] })
+        client.upload = { sent in
+            // Strava has the file; its answer never arrives.
+            log.uploads.withValue { $0.append(sent) }
+            hasLanded.setValue(true)
+            throw URLError(.networkConnectionLost)
+        }
+        let store = makeStore(strava: client, log: log, clock: clock, remembersRecords: true)
+
+        await store.send(.enqueue(rideId: Self.rideId)) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .waiting)) {
+            $0.inFlight = []
+            $0.retryAttempt = 1
+            $0.isRetryPending = true
+        }
+        #expect(log.records.value == [Self.uploading, Self.unanswered(attemptedAgo: 0)])
+
+        await clock.advance(by: SyncQueueFeature.retryDelays[0])
+        await store.receive(.resume) { $0.isRetryPending = false }
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) {
+            $0.inFlight = []
+            $0.retryAttempt = 0
+        }
+
+        #expect(log.uploads.value.count == 1)
+        #expect(log.lookups.value == 1)
+        #expect(log.records.value.last == Self.synced("777"))
+    }
+
+    @Test("Not among the rider's activities inside Strava's processing time: waits, not sent again")
+    func lostAnswerNotFoundYetWaits() async {
+        let log = Log()
+        let store = makeStore(
+            strava: strava(statuses: [], log: log),
+            log: log,
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 590))]
+        )
+
+        await store.send(.resume)
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .waiting)) {
+            $0.inFlight = []
+            $0.retryAttempt = 1
+            $0.isRetryPending = true
+        }
+        await store.skipInFlightEffects()
+
+        #expect(log.uploads.value.isEmpty)
+        #expect(log.lookups.value == 1)
+        #expect(log.records.value == [Self.unanswered(attemptedAgo: 590, reason: SyncReason.stillProcessing)])
+    }
+
+    @Test("Not among the rider's activities after Strava's processing time: sent again")
+    func lostAnswerNotFoundIsSentAgain() async {
+        let log = Log()
+        let clock = TestClock()
+        let store = makeStore(
+            strava: strava(statuses: [.ready(activityID: "888")], log: log),
+            log: log,
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 601))],
+            clock: clock
+        )
+
+        await store.send(.resume)
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await clock.advance(by: .seconds(1))
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+
+        #expect(log.lookups.value == 1)
+        #expect(log.uploads.value.count == 1)
+        #expect(log.records.value == [Self.uploading, Self.sent(), Self.synced("888")])
+    }
+
+    @Test("A ride left uploading by a quit, from before the time was kept too, is looked for and found, not sent again")
+    func quitWhileUploadingIsLookedFor() async {
+        let log = Log()
+        let store = makeStore(
+            strava: strava(statuses: [], log: log, activities: { [
+                StravaActivitySummary(activityID: "1", externalID: nil),
+                StravaActivitySummary(activityID: "777", externalID: "\(Self.rideId.uuidString).gpx"),
+            ] }),
+            log: log,
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: nil, reason: nil))]
+        )
+
+        await store.send(.resume)
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+
+        #expect(log.uploads.value.isEmpty)
+        #expect(log.records.value == [Self.synced("777")])
+    }
+
+    @Test("Without activity:read_all a lost upload isn't looked for: Strava may hide a private activity, so it's sent again")
+    func lostAnswerWithoutReadAllIsSentAgain() async {
+        let log = Log()
+        let clock = TestClock()
+        let store = makeStore(
+            account: Self.account(scopes: Set(StravaConfig.requestedScopes).subtracting([StravaConfig.privateActivitiesScope])),
+            strava: strava(statuses: [.ready(activityID: "888")], log: log, activities: { [Self.landed] }),
+            log: log,
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 30))],
+            clock: clock
+        )
+
+        await store.send(.resume)
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await clock.advance(by: .seconds(1))
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+
+        #expect(log.lookups.value == 0)
+        #expect(log.uploads.value.count == 1)
+        #expect(log.records.value.last == Self.synced("888"))
+    }
+
+    @Test("A POST Strava took but answered unreadably fails, and the rider's Retry looks for it before sending it again")
+    func unreadableAnswerRetryLooksFirst() async {
+        let log = Log()
+        let hasLanded = LockIsolated(false)
+        var client = strava(statuses: [], log: log, activities: { hasLanded.value ? [Self.landed] : [] })
+        client.upload = { sent in
+            // Strava has the file; its 201 doesn't decode.
+            log.uploads.withValue { $0.append(sent) }
+            hasLanded.setValue(true)
+            throw StravaError.invalidResponse
+        }
+        let store = makeStore(strava: client, log: log, remembersRecords: true)
+
+        await store.send(.enqueue(rideId: Self.rideId)) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+        #expect(log.records.value.last == RideSyncRecord(
+            service: .strava, status: .failed, errorMessage: "Strava's answer couldn't be read", uploadAttemptedAt: Self.now
+        ))
+
+        // The rider's Retry.
+        await store.send(.enqueue(rideId: Self.rideId)) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+
+        #expect(log.uploads.value.count == 1)
+        #expect(log.lookups.value == 1)
+        #expect(log.records.value.last == Self.synced("777"))
+    }
+
+    @Test("A lookup Strava refuses for good doesn't fail the ride as a refused upload: it's sent again, as without activity:read_all")
+    func refusedLookupIsSentAgain() async {
+        let log = Log()
+        let clock = TestClock()
+        var client = strava(statuses: [.ready(activityID: "888")], log: log)
+        client.activities = { _, _ in throw StravaError.invalidResponse }
+        let store = makeStore(
+            strava: client,
+            log: log,
+            owed: [OwedSync(rideId: Self.rideId, record: Self.unanswered(attemptedAgo: 30))],
+            clock: clock
+        )
+
+        await store.send(.resume)
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await clock.advance(by: .seconds(1))
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+
+        #expect(log.uploads.value.count == 1)
+        #expect(log.records.value == [Self.uploading, Self.sent(), Self.synced("888")])
+    }
+
+    @Test("A ride never sent makes no lookup: one offline before it went, and its retry")
+    func neverSentMakesNoLookup() async {
+        let log = Log()
+        let clock = TestClock()
+        let isOffline = LockIsolated(true)
+        let store = makeStore(
+            strava: strava(statuses: [.ready(activityID: "555")], log: log, activities: { [Self.landed] }) {
+                if isOffline.value { throw URLError(.notConnectedToInternet) }
+            },
+            log: log,
+            clock: clock,
+            remembersRecords: true
+        )
+
+        await store.send(.enqueue(rideId: Self.rideId)) { $0.inFlight = [Self.rideId] }
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .waiting)) {
+            $0.inFlight = []
+            $0.retryAttempt = 1
+            $0.isRetryPending = true
+        }
+        #expect(log.records.value.last == RideSyncRecord(service: .strava, status: .pending, errorMessage: SyncReason.offline))
+
+        isOffline.setValue(false)
+        await clock.advance(by: SyncQueueFeature.retryDelays[0])
+        await store.receive(.resume) { $0.isRetryPending = false }
+        await store.receive(\.owedFetched) { $0.inFlight = [Self.rideId] }
+        await clock.advance(by: .seconds(1))
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) {
+            $0.inFlight = []
+            $0.retryAttempt = 0
+        }
+
+        #expect(log.lookups.value == 0)
+        #expect(log.records.value.last == Self.synced("555"))
+    }
+
     // MARK: - Errors
 
     @Test("Each upload error waits, sends again, or fails, as PRD §8.12 has it")
@@ -641,5 +894,18 @@ struct SyncQueueFeatureTests {
         #expect(SyncFailure(StravaAuthError.notConnected, isPolling: false).outcome == .waitingOnRider)
         let until = Self.now.addingTimeInterval(60)
         #expect(SyncFailure(StravaError.rateLimited(until: until), isPolling: false).outcome == .held(until: until))
+
+        // Whether a failed POST may have reached Strava (#663).
+        #expect(SyncFailure.mayHaveLanded(URLError(.networkConnectionLost)))
+        #expect(SyncFailure.mayHaveLanded(URLError(.timedOut)))
+        #expect(SyncFailure.mayHaveLanded(StravaError.http(status: 502)))
+        #expect(SyncFailure.mayHaveLanded(StravaError.invalidResponse))
+        #expect(!SyncFailure.mayHaveLanded(URLError(.notConnectedToInternet)))
+        #expect(!SyncFailure.mayHaveLanded(URLError(.cannotConnectToHost)))
+        #expect(!SyncFailure.mayHaveLanded(StravaError.rateLimited(until: until)))
+        #expect(!SyncFailure.mayHaveLanded(StravaError.unauthorized))
+        #expect(!SyncFailure.mayHaveLanded(StravaError.http(status: 413)))
+        #expect(!SyncFailure.mayHaveLanded(StravaAuthError.notConnected))
+        #expect(!SyncFailure.mayHaveLanded(PersistenceError.rideNotFound))
     }
 }

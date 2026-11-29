@@ -1,0 +1,29 @@
+[
+  {
+    "resource_state": 2,
+    "name": "Morning Loop",
+    "distance": 32187.4,
+    "moving_time": 4510,
+    "elapsed_time": 4870,
+    "sport_type": "Ride",
+    "id": 15000000001,
+    "start_date": "2027-01-15T08:00:12Z",
+    "external_id": "00000000-0000-0000-0000-000000000663.gpx",
+    "upload_id": 16000000001,
+    "upload_id_str": "16000000001",
+    "private": false
+  },
+  {
+    "resource_state": 2,
+    "name": "Evening Ride",
+    "distance": 12001.0,
+    "moving_time": 1803,
+    "elapsed_time": 1920,
+    "sport_type": "Ride",
+    "id": 15000000002,
+    "start_date": "2027-01-15T18:30:00Z",
+    "external_id": null,
+    "upload_id": null,
+    "private": true
+  }
+]

@@ -32,6 +32,10 @@ struct StravaClient: Sendable {
     /// rider deleted there (#632): false on a 404. A private activity answers 404 too without
     /// `activity:read_all`, so the caller checks only with that scope granted.
     var activityExists: @Sendable (_ activityID: String) async throws -> Bool
+    /// The rider's activities that started between `after` and `before` (`GET /athlete/activities`),
+    /// at most `StravaConfig.activitiesPerPage`. Private ones are listed only with
+    /// `activity:read_all`, so the caller looks only with that scope granted (#663).
+    var activities: @Sendable (_ after: Date, _ before: Date) async throws -> [StravaActivitySummary]
 }
 
 extension StravaClient: DependencyKey {
@@ -56,7 +60,8 @@ extension StravaClient: DependencyKey {
         athlete: { throw StravaAuthError.notConnected },
         bikes: { throw StravaAuthError.notConnected },
         setGear: { _, _ in throw StravaAuthError.notConnected },
-        activityExists: { _ in throw StravaAuthError.notConnected }
+        activityExists: { _ in throw StravaAuthError.notConnected },
+        activities: { _, _ in throw StravaAuthError.notConnected }
     )
 
     static let previewValue = StravaClient.mock()
