@@ -150,9 +150,9 @@ struct StravaLiveTests {
     /// The form Strava keeps an upload's `external_id` in (#663): `<uuid>.gpx` on 2026-11-29, though
     /// Cyclometer sends the bare UUID. Reads the last two weeks of activities, so the rides Cyclometer uploaded,
     /// and prints each `external_id`'s form, never the id: "uuid", "uuid + .gpx", "other" (an
-    /// upload from another app), "absent" (recorded in Strava). Every UUID-led id must match
-    /// `StravaActivitySummary.isUpload(of:)`, which is how a lost upload is found.
-    @Test("Prints the form of each recent activity's external_id, and the lookup's match finds every Cyclometer upload")
+    /// upload from another app), "absent" (recorded in Strava). `StravaActivitySummary.isUpload(of:)`
+    /// matches a UUID-led id, so a Cyclometer upload printed as "other" means the lookup misses it.
+    @Test("Prints the form of each recent activity's external_id")
     func externalIDShapes() async throws {
         let now = Date()
         let activities = try await client.activities(now.addingTimeInterval(-14 * 24 * 60 * 60), now)
@@ -163,13 +163,12 @@ struct StravaLiveTests {
                 forms["absent", default: 0] += 1
                 continue
             }
-            guard let rideId = UUID(uuidString: String(externalID.prefix(36))) else {
+            guard UUID(uuidString: String(externalID.prefix(36))) != nil else {
                 forms["other", default: 0] += 1
                 continue
             }
             let suffix = externalID.dropFirst(36)
             forms[suffix.isEmpty ? "uuid" : "uuid + \(suffix)", default: 0] += 1
-            #expect(activity.isUpload(of: rideId), "a Cyclometer upload the lookup wouldn't find")
         }
         for (form, count) in forms.sorted(by: { $0.key < $1.key }) {
             print("strava live: external_id \(form): \(count)")

@@ -190,9 +190,10 @@ struct SyncQueueFeature {
     }
 
     /// Where a ride's upload starts, read as it starts: the record it's owed from, so an upload id
-    /// carries on polling, or a fresh pending one. Nil for a ride already on Strava: Strava doesn't
-    /// catch the same GPX sent twice, so a second upload would be a second activity. Nil too for a
-    /// ride that's gone or can't be read.
+    /// carries on polling, or a fresh pending one. A failed record that kept its attempt time failed
+    /// after the file may have reached Strava, so it starts `uploading`, looked for before it's sent
+    /// again (#663). Nil for a ride already on Strava: Strava doesn't catch the same GPX sent twice,
+    /// so a second upload would be a second activity. Nil too for a ride that's gone or can't be read.
     private static func startingRecord(rideId: UUID, persistenceClient: PersistenceClient) async -> RideSyncRecord? {
         let existing: RideSyncRecord?
         do {
@@ -206,6 +207,11 @@ struct SyncQueueFeature {
             return nil
         }
         if let existing, existing.status.isOwed { return existing }
+        if let existing, existing.status == .failed, existing.uploadAttemptedAt != nil {
+            var record = existing
+            record.status = .uploading
+            return record
+        }
         return RideSyncRecord(service: .strava, status: .pending)
     }
 
@@ -258,7 +264,7 @@ enum SyncReason {
     static let notConnected = "Strava isn't connected"
     static let noUploadScope = "Uploads need “Upload your activities”"
     static let stillProcessing = "Still processing on Strava"
-    static let uploadLost = "Strava lost the upload; sending it again"
+    static let uploadLost = "Strava lost the upload; trying again"
     /// Anything else, a store read among them: worded so it blames nothing in particular (#632).
     /// The error itself is logged by `StravaUploadJob.recordWaiting`.
     static let unrecognised = "Couldn't upload; trying again"
@@ -321,16 +327,25 @@ private struct StravaUploadJob {
     /// Looks for the ride's activity, by the `external_id` it was sent with
     /// (`StravaActivitySummary.isUpload(of:)`), among the rider's activities around its start.
     /// Without `activity:read_all` nothing is looked for, and the ride is sent again, as before #663.
+    /// A lookup that can pass (offline, 5xx, 429) waits for the next `resume`; one Strava refuses
+    /// for good is the same as no lookup, not a refused upload: the ride is sent again.
     private func lookForUpload(_ record: RideSyncRecord) async throws -> Lookup {
         guard canLookUp else {
             logger.notice("strava upload: sending again without looking: no activity:read_all")
             return .notFound
         }
         let startedAt = try await persistenceClient.fetchRide(rideId).startedAt
-        let activities = try await strava.activities(
-            startedAt.addingTimeInterval(-SyncQueueFeature.lookupLead),
-            startedAt.addingTimeInterval(SyncQueueFeature.lookupTrail)
-        )
+        let activities: [StravaActivitySummary]
+        do {
+            activities = try await strava.activities(
+                startedAt.addingTimeInterval(-SyncQueueFeature.lookupLead),
+                startedAt.addingTimeInterval(SyncQueueFeature.lookupTrail)
+            )
+        } catch {
+            guard SyncFailure(error, isPolling: false).action == .fail else { throw error }
+            logger.notice("strava upload: sending again: the lookup failed (\(String(describing: error), privacy: .public))")
+            return .notFound
+        }
         if let activity = activities.first(where: { $0.isUpload(of: rideId) }) {
             return .found(activityID: activity.activityID)
         }
@@ -433,9 +448,11 @@ private struct StravaUploadJob {
             record.remoteUploadId = nil
             record.errorMessage = outcome.reason
         case .fail:
+            // `uploadAttemptedAt` stays: it's still set here only when the file may be on Strava
+            // (an unreadable answer to the POST, a poll that failed), so the rider's Retry looks
+            // for it before sending it again (`startingRecord`, #663).
             record.status = .failed
             record.remoteUploadId = nil
-            record.uploadAttemptedAt = nil
             record.errorMessage = outcome.reason
         }
         logger.notice(
@@ -453,7 +470,8 @@ private struct StravaUploadJob {
 /// What an error during an upload means for its record.
 struct SyncFailure: Equatable {
     enum Action: Equatable {
-        /// It can pass: the record keeps its place (`pending`, or `processing` with its upload id).
+        /// It can pass: the record keeps its place (`pending`, `uploading` when the file may be on
+        /// Strava, or `processing` with its upload id).
         case wait
         /// Strava doesn't know the upload id, but may have made the activity: back to `uploading`
         /// without it, so the ride is looked for among the rider's activities before it's sent
@@ -480,15 +498,19 @@ struct SyncFailure: Equatable {
     }
 
     /// A failed `POST /uploads` may have reached Strava anyway: the answer lost on the way back, or
-    /// a 5xx from in front of a Strava that took the file. A lookup costs one read and a wrong
-    /// "no" a second activity, so anything that may have left the device counts (#663). Not an
-    /// error from before the request went (the store, the token, the gzip), a connection that was
-    /// never made, or Strava's own refusal (401, 429, any other 4xx).
+    /// a 5xx from in front of a Strava that took the file, or a 2xx whose answer couldn't be read
+    /// (`invalidResponse`). A lookup costs one read and a wrong "no" a second activity, so anything
+    /// that may have left the device counts (#663): a token refresh that fails on the network does
+    /// too, though the POST never went. Not an error from before the request went (the store, the
+    /// Keychain, the gzip), a connection that was never made, or Strava's own refusal (401, 429,
+    /// any other 4xx).
     static func mayHaveLanded(_ error: any Error) -> Bool {
         switch error {
         case let error as URLError:
             ![.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
                 .contains(error.code)
+        case StravaError.invalidResponse:
+            true
         case StravaError.http(let status):
             status >= 500
         default:
