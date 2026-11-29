@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-11-29 — §S05.2 (#636): None is a toolbar button on every tab, replacing the None row; the picker opens on the tab of the route already chosen; Strava rows carry the Local tab's checkmark in place of S19's chevron.  
 **Updated:** 2026-11-28 — §S19 Strava tab and §S20 for a Strava route built (#634): rows with gain and a chevron, no swipes or map; the Local tab's distance and gain filter, which reads the whole list while on; footers for a failed read and a missing `read_all`, then Powered by Strava; offline, the routes opened in the last seven days; S20 hides Weather and puts View on Strava under the distance; S20's Strava Segments placeholder removed (dropped from Phase 2, #637); Use Route no longer clipped under a long name; no Wind toggle in a Strava route's map sheet  
 **Updated:** 2026-11-28 — §S15 Strava Segments and §S15.1 built (#633): the row heads the Synced To card; S15.1's rows add distance and grade under the name and a KOM/QOM badge (`crown` + rank) beside the PR medal (`medal` + rank, gold/silver/bronze); hidden efforts aren't listed; no best time (one read per segment)  
 **Updated:** 2026-11-27 — §S15 Synced To, §S14's Sync swipe and §S12.1's Uploads section built (#632): S15 shows no progress (a ride on its way is drawn sent) and a failure on a line under the capsules, with Retry; a grey capsule sends at once; Apple Health is filled for another source's workout too; a Strava activity deleted on Strava is found when its capsule is tapped and the ride offered again. Progress is on S12.1.  
@@ -463,12 +464,13 @@ pair *from*.
 ### Key Components
 
 - Pushed from S05.1's Route row, on the Start sheet's own navigation stack
-- None — always first: a ride without a route, and the way to clear a route S20's "Use This Route" chose
+- **None** — a toolbar button at the top right, on every tab (#636), whatever the read did: a ride without a route, and the way to clear a route S20's "Use This Route" chose. Choosing it pops back to S05.1 as choosing a route does
 - Saved routes, one row each as on S19 (name, terrain line, distance); a checkmark marks the chosen route
 - Choosing pops back to S05.1, whose Route row shows the route's name, or "None"
 - Empty library: "No Routes", pointing to the Routes tab — the picker does not import files; that is S19's
 - **Source tabs** (Phase 2, PRD §8.12), as Design.sketch — S05.2 draws them: a segmented control under the title, **Local** (the saved routes above) and then one tab per connected service (**Strava**; **Ride with GPS** once it ships). With no service connected there are no tabs, only the saved routes
-- **Strava tab:** the rider's Strava ride routes, rows as on S19's Strava tab. Choosing one pops back to S05.1 and selects it; one not yet cached is fetched first. The picker imports nothing: Strava routes are a cache that follows Strava (PRD §8.12), and a cached one can be chosen offline
+- Opens on the tab of the route already chosen: **Strava** for a Strava route while Strava is connected, otherwise **Local** (#636)
+- **Strava tab:** the rider's Strava ride routes, rows as on S19's Strava tab, with the Local tab's checkmark on the chosen one in place of S19's chevron, and a spinner in its place while a route is fetched. Choosing one pops back to S05.1 and selects it; one not yet cached is fetched first. The picker imports nothing: Strava routes are a cache that follows Strava (PRD §8.12), and a cached one can be chosen offline
 - A failed read says so ("Couldn't Load Routes") rather than showing an empty library
 
 ### Open UX Questions

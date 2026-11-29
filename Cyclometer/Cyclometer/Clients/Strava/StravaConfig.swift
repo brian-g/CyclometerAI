@@ -49,6 +49,13 @@ enum StravaConfig {
         UUID(namespace: routeIDNamespace, name: "strava-route:\(routeID)")
     }
 
+    /// Whether a route id is a cached Strava route's (#636): `routeUUID` is the app's only
+    /// version 5 UUID, and a library route's id is random (version 4). Read from the id alone, so
+    /// it holds wherever a `RouteReference` came from: S05.2, S20's Use This Route, or a ride.
+    static func isRouteUUID(_ id: UUID) -> Bool {
+        id.uuid.6 >> 4 == 5
+    }
+
     /// A token with less than this left is refreshed before use (PRD §8.12).
     static let refreshMargin: TimeInterval = 5 * 60
 

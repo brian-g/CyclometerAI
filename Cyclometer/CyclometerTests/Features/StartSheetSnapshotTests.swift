@@ -24,7 +24,7 @@ final class StartSheetSnapshotTests: XCTestCase {
     /// One Ride Setup row, under an empty navigation bar.
     private let routeRowCanvas: SwiftUISnapshotLayout = .fixed(width: 402, height: 200)
 
-    /// The None section and all four preview routes.
+    /// The bar with None, the tabs when connected, and all four preview routes.
     private let pickerCanvas: SwiftUISnapshotLayout = .fixed(width: 402, height: 600)
 
     private func rows(_ sensors: [SensorRow]) -> some View {
@@ -230,29 +230,61 @@ final class StartSheetSnapshotTests: XCTestCase {
     // MARK: Route picker (#196)
 
     /// S05.2's list, from a store seeded with the state `.task` would have produced. `RoutePickerList`
-    /// never starts the read, so none can land mid-capture, and it has no navigation chrome — an inline
-    /// title renders white offscreen. Imperial, as S19's references.
+    /// never starts the read, so none can land mid-capture. In a stack with no title, so its toolbar,
+    /// None since #636, is drawn: an inline title renders white offscreen. Imperial, as S19's
+    /// references.
+    ///
+    /// `stravaRows` connects Strava, which brings the tabs (#636). Those cases run on no reducer: the
+    /// Strava tab's `.task` would read Strava, and its rows would render map thumbnails.
     private func picker(
         _ library: RoutePickerFeature.Library = .loaded(RouteSummary.previewRoutes),
-        selection: RouteReference?
+        selection: RouteReference?,
+        stravaRows: [StravaRouteSummary]? = nil
     ) -> some View {
         let storage = FileStorage.inMemory
         let store = withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
-            $preferences.withLock { $0.preferredUnit = .imperial }
+            $preferences.withLock {
+                $0.preferredUnit = .imperial
+                $0.connectedServices = stravaRows == nil ? [] : [
+                    ConnectedService(serviceType: .strava, keychainIdentifier: "strava", athleteID: "1",
+                                     grantedScopes: Set(StravaConfig.requestedScopes), connectedAt: .distantPast)
+                ]
+            }
             var state = RoutePickerFeature.State(selection: selection)
             state.library = library
+            guard let stravaRows else {
+                return Store(initialState: state) {
+                    RoutePickerFeature()
+                } withDependencies: {
+                    $0.defaultFileStorage = storage
+                }
+            }
+            state.strava.rows = stravaRows
+            state.strava.reachedEnd = true
             return Store(initialState: state) {
-                RoutePickerFeature()
+                EmptyReducer<RoutePickerFeature.State, RoutePickerFeature.Action>()
             } withDependencies: {
                 $0.defaultFileStorage = storage
             }
         }
-        return RoutePickerList(store: store)
-            .tint(Color.cyPrimary)
+        return NavigationStack {
+            // Inline, as `RoutePickerView` sets it. The band under the bar is the canvas's: a
+            // fixed layout has no safe area to seat the bar in.
+            RoutePickerList(store: store)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .tint(Color.cyPrimary)
     }
+
+    private static let stravaRows = [
+        StravaRouteSummary(routeID: "1", name: "Berkeley Hills Loop", distanceMeters: 48_211, elevationGainMeters: 812,
+                           type: 1, isPrivate: false, isStarred: true),
+        StravaRouteSummary(routeID: "2", name: "Bay Trail Out and Back", distanceMeters: 31_400, elevationGainMeters: 42,
+                           type: 1, isPrivate: true, isStarred: false),
+    ]
 
     func testPickerNoneChosen() {
         assertBothSchemes(picker(selection: nil), named: "none", layout: pickerCanvas)
@@ -270,12 +302,30 @@ final class StartSheetSnapshotTests: XCTestCase {
         assertBothSchemes(picker(.loaded([]), selection: nil), named: "empty", layout: pickerCanvas)
     }
 
-    /// A route seeded from S20 stays clearable: None is still offered when the read fails, beside the
-    /// "Try Again" the failure's copy promises.
+    /// The failure's "Try Again", the copy's promise. A route seeded from S20 stays clearable: None is
+    /// in the toolbar whatever the read did (#636).
     func testPickerLoadFailed() {
         assertBothSchemes(
             picker(.failed, selection: RouteSummary.previewRoutes[1].reference),
             named: "failed", layout: pickerCanvas
+        )
+    }
+
+    /// Strava connected (#636): the Local and Strava tabs under the bar, on the Local tab.
+    func testPickerLocalTabWithStrava() {
+        assertBothSchemes(
+            picker(selection: RouteSummary.previewRoutes[1].reference, stravaRows: Self.stravaRows),
+            named: "local-tabs", layout: pickerCanvas
+        )
+    }
+
+    /// A Strava route chosen opens the Strava tab (#636): S19's rows with the Local tab's checkmark,
+    /// in the same column, in place of the chevron.
+    func testPickerStravaTab() {
+        assertBothSchemes(
+            picker(selection: RouteReference(id: StravaConfig.routeUUID("1"), name: "Berkeley Hills Loop"),
+                   stravaRows: Self.stravaRows),
+            named: "strava", layout: pickerCanvas
         )
     }
 }

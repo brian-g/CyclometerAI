@@ -3647,3 +3647,29 @@ list footer + "View on Strava" on S20; S20 refetches a stale Strava route and de
   CyclometerTests still to run (shared persistence path). Skipped: S20 shows an expired-but-unswept copy reached from
   S15; the cleanup can prune a live route when Strava's list shifts mid-read.
 - [x] Review leftover 1: S20 never shows an expired (>7 d, unswept) Strava copy: waits on the refetch, Use Route disabled; failed refetch alerts and closes (`isAwaitingStravaRefetch`). Leftover 2 (prune after a mid-read Strava deletion): won't fix
+
+---
+
+## #636 — S05.2 From Strava: start a ride on a Strava route
+
+Plan: source tabs on S05.2 (Local, Strava while connected) reusing S19's `StravaRoutesList`/`StravaRoutesFeature`
+with a checkmark accessory; None moves to a toolbar button on every tab; the picker opens on the chosen route's tab
+(`StravaConfig.isRouteUUID`, v5 check). Weather/turn-by-turn gating already shipped in #634.
+
+- [x] `StravaConfig.isRouteUUID` + test
+- [x] `StravaRoutesFeature.reset` shared by `RoutesFeature` and `RoutePickerFeature`
+- [x] `RoutePickerFeature`: source, Strava child, open delegate → routeSelected, disconnect
+- [x] `StravaRoutesList` row accessory (disclosure / selection), shared `SelectionCheckmark`
+- [x] `RoutePickerView`: segmented tabs, None toolbar button, previews
+- [x] UX.md §S05.2
+- [x] Tests: RoutePickerFeatureTests +6, StravaRouteHelpersTests +1; S05.2 snapshots re-recorded in a stack (None drawn) + local-tabs and Strava-tab references, reviewed
+- [x] Brian ran on device: verified
+- [x] Targeted suites (RoutePicker, StravaRoutes, StravaRouteScreens, StravaRouteHelpers, StartSheet, StartSheetSnapshot, RoutesSnapshot): 126 passed, 0 failed
+- [x] Full CyclometerTests: 3478 passed, 1 failed (`finishStatsNeverStored`, known #665; passes alone)
+
+### Review (#636)
+
+/code-review --fix: fixed tab switch during a fetch (control disabled), None's `.isSelected` for VoiceOver, double
+row hash, snapshot docs, UX.md log order. Won't fix (Brian): a Strava route deleted (refused refresh or 404) while
+S05.1 holds it rides without navigation; page 1 read on each picker open; "connect a service" copy with Strava
+connected.

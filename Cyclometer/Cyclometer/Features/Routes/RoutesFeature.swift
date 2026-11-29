@@ -542,12 +542,8 @@ struct RoutesFeature {
 
             case .stravaConnectionChanged(let isConnected):
                 guard !isConnected else { return .none }
-                // The list read from Strava is Strava data too: it goes with the account, as the
-                // cached routes do (PRD §8.12). A reconnect reads it afresh. Its reads stop too,
-                // so a route being opened neither lands in the cleared cache nor pushes S20.
                 state.source = .local
-                state.strava = StravaRoutesFeature.State()
-                return .merge(StravaRoutesFeature.CancelID.allCases.map { .cancel(id: $0) })
+                return StravaRoutesFeature.reset(&state.strava)
 
             case .strava(.delegate(.open(let route))):
                 state.path.append(.route(RouteDetailFeature.State(summary: route)))
