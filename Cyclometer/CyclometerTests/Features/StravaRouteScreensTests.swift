@@ -155,6 +155,36 @@ struct StravaRouteScreensTests {
         #expect(deleted.value == ["s-1"])
     }
 
+    @Test("S20 never shows a Strava copy past seven days: it waits on the refetch, Use Route disabled")
+    func s20ExpiredRefetches() async {
+        let detail = Self.strava(age: 8 * 24 * 3_600)
+        let store = makeDetailStore(
+            detail,
+            strava: .mock(gpx: ["s-1": StravaRoutesFeatureTests.gpx]),
+            persistence: .mock(routeDetails: [detail.summary.id: detail])
+        )
+        await store.send(.task) { $0.isAwaitingStravaRefetch = true }
+        await store.receive(\.stravaRouteRefreshed)
+        await store.finish()
+        #expect(!store.state.isAwaitingStravaRefetch)
+        #expect(store.state.summary.stravaFetchedAt == Self.now)
+        #expect(store.state.coordinates == detail.coordinates)
+    }
+
+    @Test("S20 closes an expired Strava copy it can't refetch, never drawing it")
+    func s20ExpiredOffline() async {
+        let detail = Self.strava(age: 8 * 24 * 3_600)
+        var strava = StravaClient.mock()
+        strava.routeGPX = { _ in throw URLError(.notConnectedToInternet) }
+        let store = makeDetailStore(detail, strava: strava)
+        await store.send(.task) { $0.isAwaitingStravaRefetch = true }
+        await store.receive(\.expiredStravaRouteUnavailable)
+        await store.finish()
+        #expect(store.state.alert != nil)
+        #expect(store.state.coordinates.isEmpty)
+        #expect(store.state.isAwaitingStravaRefetch)
+    }
+
     @Test("A Strava route under a day old isn't fetched again")
     func s20FreshNoFetch() async {
         let detail = Self.strava(age: 3_600)

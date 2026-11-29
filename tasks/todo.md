@@ -3646,3 +3646,4 @@ list footer + "View on Strava" on S20; S20 refetches a stale Strava route and de
   StravaRoutes/StravaRouteScreens/RouteFilter/StravaCachePersistence/RoutesFeatureFilter/RoutesSnapshot: 99 passed. Full
   CyclometerTests still to run (shared persistence path). Skipped: S20 shows an expired-but-unswept copy reached from
   S15; the cleanup can prune a live route when Strava's list shifts mid-read.
+- [x] Review leftover 1: S20 never shows an expired (>7 d, unswept) Strava copy: waits on the refetch, Use Route disabled; failed refetch alerts and closes (`isAwaitingStravaRefetch`). Leftover 2 (prune after a mid-read Strava deletion): won't fix

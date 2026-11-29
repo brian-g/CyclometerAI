@@ -153,6 +153,8 @@ struct RouteDetailList<MapHeader: View>: View {
                         .buttonStyle(.bordered)
                         .foregroundStyle(Color.cyPrimary)
                         .fixedSize()
+                        // An expired Strava copy can't be ridden until its refetch lands (#634).
+                        .disabled(store.isAwaitingStravaRefetch)
                 }
             }
         }
