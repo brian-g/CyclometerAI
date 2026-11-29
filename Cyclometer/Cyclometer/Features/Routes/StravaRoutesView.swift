@@ -2,13 +2,16 @@ import ComposableArchitecture
 import SwiftUI
 
 /// S19's Strava tab (#634, UX.md §S19): the rider's Strava ride routes, a row per route as on the
-/// Local tab, with no swipes, filter or map: nothing here is the rider's to delete, and only
-/// opening a route fetches its line. Tapping a row fetches it when it isn't cached, then S20.
+/// Local tab, with no swipes or map: nothing here is the rider's to delete, and only opening a
+/// route fetches its line. Tapping a row fetches it when it isn't cached, then S20. The distance
+/// and gain filter is the Local tab's sheet and chips on this tab's own filter; its button is in
+/// `RoutesView`'s toolbar.
 struct StravaRoutesList: View {
     @Bindable var store: StoreOf<StravaRoutesFeature>
 
     var body: some View {
         let items = store.items
+        let shown = store.filteredItems
         Group {
             if store.isEmpty {
                 ContentUnavailableView {
@@ -22,7 +25,7 @@ struct StravaRoutesList: View {
             } else {
                 List {
                     Section {
-                        ForEach(items) { item in
+                        ForEach(shown) { item in
                             Button {
                                 store.send(.rowTapped(item.id))
                             } label: {
@@ -50,6 +53,30 @@ struct StravaRoutesList: View {
                                 .frame(maxWidth: .infinity)
                                 .listRowSeparator(.hidden)
                         }
+                    } header: {
+                        if store.isFiltered {
+                            RouteFilterChips(shown: shown.count, total: items.count, filter: store.filter,
+                                             unitSystem: store.unitSystem,
+                                             onClearDistance: { store.send(.distanceFilterCleared) },
+                                             onClearGain: { store.send(.elevationGainFilterCleared) })
+                        }
+                    }
+                    if store.hasNoMatches {
+                        Section {
+                            ContentUnavailableView {
+                                Label("No Matching Routes", systemImage: "line.3.horizontal.decrease.circle")
+                            } description: {
+                                Text("No Strava route matches the current filters.")
+                            } actions: {
+                                // Borderless and tinted by hand: in a list row a plain button takes
+                                // the whole row's tap and draws in the label colour.
+                                Button("Clear Filters") { store.send(.allFiltersCleared) }
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle(Color.cyPrimary)
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
                     footer
                 }
@@ -58,6 +85,11 @@ struct StravaRoutesList: View {
             }
         }
         .alert($store.scope(state: \.alert, action: \.alert))
+        .sheet(isPresented: $store.isFilterSheetPresented.sending(\.filterSheetPresentationChanged)) {
+            StravaRouteFilterSheet(store: store)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
         // Not awaited, as `RoutesView`'s own `.task`: the reads it starts are finite, and pushing
         // S20 must not cancel a page in flight.
         .task { store.send(.task) }
@@ -95,6 +127,27 @@ struct StravaRoutesList: View {
     }
 }
 
+/// The Local tab's filter sheet on the Strava tab's filter (#634): the chrome and its close
+/// (#335), and the sliders read here, in the presented body, so they follow the store (#144).
+private struct StravaRouteFilterSheet: View {
+    let store: StoreOf<StravaRoutesFeature>
+
+    var body: some View {
+        NavigationStack {
+            RouteFilterSheetBody(
+                filter: store.filter, domain: store.filterDomain, unitSystem: store.unitSystem,
+                isFiltered: store.isFiltered,
+                onDistanceChanged: { store.send(.distanceFilterChanged($0)) },
+                onGainChanged: { store.send(.elevationGainFilterChanged($0)) },
+                onClearAll: { store.send(.allFiltersCleared) }
+            )
+            .navigationTitle("Filter Routes")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheetCloseButton { store.send(.filterSheetPresentationChanged(false)) }
+        }
+    }
+}
+
 extension RouteRow {
     /// A Strava route (#634): its name, distance and gain, as Strava's list gives them. The gain
     /// is worded as the Local tab's summary line words it.
@@ -117,7 +170,8 @@ private extension StravaRoutesFeature.State {
         load: StravaRoutesFeature.Load = .idle,
         reachedEnd: Bool = true,
         cached: [RouteSummary] = [],
-        scopes: Set<String> = ["read", "read_all"]
+        scopes: Set<String> = ["read", "read_all"],
+        filter: RouteFilter = RouteFilter()
     ) -> Self {
         var state = Self()
         state.$preferences.withLock {
@@ -127,6 +181,7 @@ private extension StravaRoutesFeature.State {
         state.rows = rows
         state.load = load
         state.reachedEnd = reachedEnd
+        state.filter = filter
         state.cached = Dictionary(uniqueKeysWithValues: cached.compactMap { r in r.stravaRouteID.map { ($0, r) } })
         return state
     }
@@ -152,6 +207,15 @@ private func previewList(_ state: StravaRoutesFeature.State) -> some View {
 
 #Preview("No read_all") {
     previewList(.preview(rows: StravaRoutesFeature.State.sampleRows, scopes: ["read"]))
+}
+
+#Preview("Filtered") {
+    previewList(.preview(rows: StravaRoutesFeature.State.sampleRows, filter: RouteFilter(maxElevationGainMeters: 200)))
+}
+
+#Preview("No matches") {
+    previewList(.preview(rows: StravaRoutesFeature.State.sampleRows,
+                         filter: RouteFilter(distanceMeters: 60_000...80_000)))
 }
 
 #Preview("Loading") {

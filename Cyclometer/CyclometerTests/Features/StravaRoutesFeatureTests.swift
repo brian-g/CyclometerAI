@@ -306,6 +306,109 @@ struct StravaRoutesFeatureTests {
         let store = makeStore({ initial in initial.rows = [Self.ride("a"), Self.ride("b")] }, strava: Self.strava())
         await store.send(.routeGone(stravaRouteID: "a")) { $0.rows = [Self.ride("b")] }
     }
+
+    // MARK: - Filter
+
+    /// A ride `km` long with `gain` metres of climbing.
+    static func ride(_ id: String, km: Double, gain: Double) -> StravaRouteSummary {
+        StravaRouteSummary(routeID: id, name: "Route \(id)", distanceMeters: km * 1_000, elevationGainMeters: gain,
+                           type: StravaRouteSummary.rideType, isPrivate: false, isStarred: false)
+    }
+
+    /// A full page, so the list doesn't end on it: rides from `km` up, a kilometre apart, so a
+    /// filter has a range to narrow.
+    static func fullPage(_ prefix: String, km: Double) -> [StravaRouteSummary] {
+        (0..<StravaConfig.routesPerPage).map { ride("\(prefix)-\($0)", km: km + Double($0), gain: 100) }
+    }
+
+    @Test("The filter lists only the routes matching its distance and gain")
+    func filterMatches() {
+        var state = StravaRoutesFeature.State()
+        state.rows = [Self.ride("short", km: 10, gain: 50), Self.ride("long", km: 80, gain: 900),
+                      Self.ride("mid", km: 30, gain: 200)]
+        state.filter.maxElevationGainMeters = 500
+        #expect(state.filteredItems.map(\.id) == ["short", "mid"])
+        state.filter.distanceMeters = 20_000...90_000
+        #expect(state.filteredItems.map(\.id) == ["mid"])
+        #expect(state.filterDomain?.distance.contains(80_000) == true)
+    }
+
+    @Test("With a filter on, the tab reads on to the last page; without one it waits for the last row")
+    func filterReadsToTheEnd() async {
+        let reads = LockIsolated<[Int]>([])
+        let store = makeStore(strava: Self.strava(
+            pages: [1: Self.fullPage("p1", km: 20), 2: Self.fullPage("p2", km: 40), 3: [Self.ride("p3", km: 60, gain: 100)]],
+            reads: reads
+        ))
+        await store.send(.task)
+        await settle(store)
+        #expect(reads.value == [1])
+
+        await store.send(.distanceFilterChanged(15_000...25_000))
+        await settle(store)
+        #expect(reads.value == [1, 2, 3])
+        #expect(store.state.reachedEnd)
+        // 20–25 km from page 1, nothing from the later, longer pages.
+        #expect(store.state.filteredItems.map(\.id) == (0...5).map { "p1-\($0)" })
+    }
+
+    @Test("A raised minimum with the maximum at the end keeps the longer routes later pages bring")
+    func filterMaximumFollowsTheDomain() async {
+        let store = makeStore({ initial in
+            // Page 1 read: 20–49 km.
+            initial.rows = Self.fullPage("p1", km: 20)
+            initial.nextPage = 2
+            initial.listFetchedAt = Self.now
+        }, strava: Self.strava(pages: [2: [Self.ride("far", km: 150, gain: 100)]]))
+        let upper = try! #require(store.state.filterDomain).distance.upperBound
+
+        // The minimum raised to 45 km, the maximum left at the end.
+        await store.send(.distanceFilterChanged(45_000...upper))
+        await settle(store)
+
+        #expect(store.state.reachedEnd)
+        #expect(store.state.filteredItems.map(\.id) == (25...29).map { "p1-\($0)" } + ["far"])
+    }
+
+    @Test("A failed read stops the reading on; Try Again goes on from there")
+    func filterReadStopsOnFailure() async {
+        let reads = LockIsolated<[Int]>([])
+        var client = Self.strava(reads: reads)
+        let failPage2 = LockIsolated(true)
+        let first = Self.fullPage("p1", km: 20), second = [Self.ride("p2", km: 30, gain: 100)]
+        client.routes = { page in
+            reads.withValue { $0.append(page) }
+            if page == 2 && failPage2.value { throw URLError(.notConnectedToInternet) }
+            return page == 1 ? first : second
+        }
+        let store = makeStore(strava: client)
+        await store.send(.task)
+        await settle(store)
+
+        await store.send(.elevationGainFilterChanged(50))
+        await settle(store)
+        #expect(reads.value == [1, 2])
+        #expect(store.state.load == .failed)
+
+        failPage2.setValue(false)
+        await store.send(.retryButtonTapped)
+        await settle(store)
+        #expect(reads.value == [1, 2, 2])
+        #expect(store.state.reachedEnd)
+    }
+
+    @Test("Filtered to nothing with the list read, the tab says so; clearing brings every route back")
+    func filterNoMatches() async {
+        let store = makeStore({ initial in
+            initial.rows = [Self.ride("a", km: 10, gain: 50), Self.ride("b", km: 30, gain: 400)]
+            initial.reachedEnd = true
+        }, strava: Self.strava())
+        await store.send(.distanceFilterChanged(12_000...20_000))
+        #expect(store.state.hasNoMatches)
+        await store.send(.allFiltersCleared)
+        #expect(!store.state.hasNoMatches)
+        #expect(store.state.filteredItems.count == 2)
+    }
 }
 
 extension ImportedRoute {

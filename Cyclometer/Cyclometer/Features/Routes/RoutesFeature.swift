@@ -265,8 +265,9 @@ struct RoutesFeature {
                     if routes[index].surface == nil { routes[index].surface = known[id]?.surface }
                     if routes[index].narrative == nil { routes[index].narrative = known[id]?.narrative }
                 }
+                let domainBefore = state.filterDomain
                 state.routes = routes
-                Self.refreshFilters(&state)
+                Self.refreshFilters(&state, from: domainBefore)
                 return .merge(
                     state.showsMap ? loadMissingPolylines(state) : .none,
                     resolveMissingSurfaces(&state),
@@ -487,8 +488,9 @@ struct RoutesFeature {
                 state.isImporting = false
                 // `fetchRoutes` sorts newest first and this route was just imported, so one
                 // insert preserves that order without a second round trip to the store.
+                let domainBefore = state.filterDomain
                 state.routes.insert(summary, at: 0)
-                Self.refreshFilters(&state)
+                Self.refreshFilters(&state, from: domainBefore)
                 // Nothing else loads this one's geometry: the two other loaders run on the
                 // map toggle and on a re-read, and importing from the map does neither.
                 return .merge(
@@ -506,10 +508,11 @@ struct RoutesFeature {
             case .deleteButtonTapped(let id):
                 // Optimistic: a swiped row that lingers while SwiftData saves reads as a
                 // gesture that didn't take. `.deleteFailed` puts the list back.
+                let domainBefore = state.filterDomain
                 state.routes.removeAll { $0.id == id }
                 state.polylines[id] = nil
                 state.thumbnails[id] = nil
-                Self.refreshFilters(&state)
+                Self.refreshFilters(&state, from: domainBefore)
                 return .run { send in
                     do {
                         try await persistenceClient.deleteRoute(id)
@@ -701,10 +704,10 @@ struct RoutesFeature {
 
     // MARK: - Filters
 
-    /// The route set changed: bring any active filter back into the domain it now implies, and
-    /// re-decide what the map viewport holds.
-    private static func refreshFilters(_ state: inout State) {
-        normalizeFilter(&state)
+    /// The route set changed from one whose domain was `previous`: bring any active filter into
+    /// the domain it now implies, and re-decide what the map viewport holds.
+    private static func refreshFilters(_ state: inout State, from previous: RouteFilterDomain?) {
+        normalizeFilter(&state, from: previous)
         refreshMapFilter(&state)
     }
 
@@ -713,15 +716,18 @@ struct RoutesFeature {
     /// Run on every change to `routes`, not only when a thumb moves. Import a 200 km route while
     /// the upper thumb sits at what *was* the longest route — which the rider read as "no upper
     /// limit" — and without this the new route is filtered out the instant it arrives, badge
-    /// reading 1, with nothing on screen to explain it.
-    private static func normalizeFilter(_ state: inout State) {
+    /// reading 1, with nothing on screen to explain it. With `previous`, the domain before the
+    /// change, a thumb at an end of it moves to the same end of the new one
+    /// (`RouteFilterDomain.carrying`): that covers a raised minimum too, where the clamp alone
+    /// would keep the old maximum and hide the new route.
+    private static func normalizeFilter(_ state: inout State, from previous: RouteFilterDomain? = nil) {
         guard let domain = RouteFilterDomain.from(state.routes) else {
             // Nothing saved. The filter button is hidden in this state, so a filter left set
             // would be unreachable.
             state.filter = RouteFilter()
             return
         }
-        state.filter = domain.normalizing(state.filter)
+        state.filter = previous.map { domain.carrying(state.filter, from: $0) } ?? domain.normalizing(state.filter)
     }
 
     /// Which routes the captured viewport holds.

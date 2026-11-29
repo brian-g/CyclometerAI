@@ -229,7 +229,10 @@ final class RoutesSnapshotTests: XCTestCase {
             }
         }
         assertBothSchemes(
-            RouteFilterSheetBody(store: store).tint(Color.cyPrimary),
+            RouteFilterSheetBody(filter: store.filter, domain: store.filterDomain, unitSystem: store.unitSystem,
+                                 isFiltered: store.isFiltered, onDistanceChanged: { _ in }, onGainChanged: { _ in },
+                                 onClearAll: {})
+                .tint(Color.cyPrimary),
             named: "sheet"
         )
     }
@@ -264,6 +267,32 @@ final class RoutesSnapshotTests: XCTestCase {
                 $0.thumbnails = ["1": .loaded(images), "2": .missing]
             },
             named: "strava"
+        )
+    }
+
+    /// Filtered to a gain of at most 1,000 m: the Local tab's chips over the list, the button
+    /// filled.
+    func testStravaTabFiltered() {
+        assertBothSchemes(
+            screen(routes: RouteSummary.previewRoutes, stravaScopes: Self.allScopes, source: .strava) {
+                $0.rows = Self.stravaRows
+                $0.reachedEnd = true
+                $0.thumbnails = ["1": .missing, "2": .missing, "3": .missing]
+                $0.filter = RouteFilter(maxElevationGainMeters: 1_000)
+            },
+            named: "strava-filtered"
+        )
+    }
+
+    /// Filtered to nothing, with the whole list read.
+    func testStravaTabNoMatches() {
+        assertBothSchemes(
+            screen(routes: RouteSummary.previewRoutes, stravaScopes: Self.allScopes, source: .strava) {
+                $0.rows = Self.stravaRows
+                $0.reachedEnd = true
+                $0.filter = RouteFilter(distanceMeters: 50_000...60_000)
+            },
+            named: "strava-no-matches"
         )
     }
 

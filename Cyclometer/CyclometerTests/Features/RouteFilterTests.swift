@@ -218,6 +218,28 @@ struct RouteFilterTests {
         let filter = RouteFilter(distanceMeters: nil, maxElevationGainMeters: gain.upperBound)
         #expect(domain.normalizing(filter).maxElevationGainMeters == nil)
     }
+
+    // MARK: - A growing domain (#634)
+
+    @Test("carried to a grown domain, a thumb at the old end moves to the new end")
+    func carryingFollowsAnEndThumb() {
+        let before = try! #require(RouteFilterDomain.from(distances: [20_000, 50_000], elevationGains: []))
+        let grown = try! #require(RouteFilterDomain.from(distances: [5_000, 20_000, 150_000], elevationGains: []))
+        // Minimum raised, maximum left at the end: "longer than 30 km".
+        let filter = RouteFilter(distanceMeters: 30_000...before.distance.upperBound)
+        let range = try! #require(grown.carrying(filter, from: before).distanceMeters)
+        #expect(range == 30_000...grown.distance.upperBound)
+    }
+
+    @Test("carried to a grown domain, a bound the rider moved stays where they put it")
+    func carryingKeepsAnInnerBound() {
+        let before = try! #require(RouteFilterDomain.from(distances: [20_000, 50_000], elevationGains: []))
+        let grown = try! #require(RouteFilterDomain.from(distances: [5_000, 20_000, 150_000], elevationGains: []))
+        // Maximum lowered, minimum left at the start: "shorter than 40 km", which now starts lower.
+        let filter = RouteFilter(distanceMeters: before.distance.lowerBound...40_000)
+        let range = try! #require(grown.carrying(filter, from: before).distanceMeters)
+        #expect(range == grown.distance.lowerBound...40_000)
+    }
 }
 
 /// #194 review follow-ups — rules that were reachable in production but pinned by nothing.

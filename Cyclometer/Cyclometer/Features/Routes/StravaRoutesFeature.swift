@@ -11,6 +11,11 @@ private let logger = Logger.cyclometer(.routes)
 /// Opening a route fetches its GPX into a cached `Route` row (`StravaRouteCache`), which S20, the
 /// map and navigation read like any other; the seven-day sweep in `AppFeature` deletes it.
 ///
+/// The tab filters by distance and gain as the Local tab does, on its own `RouteFilter` and a
+/// domain from the routes read so far. Strava can't filter the list itself, so while a filter is
+/// on, the tab reads on to the last page: a match on a page not yet read would otherwise be
+/// missing without a word.
+///
 /// A cached route is deleted as gone from Strava only when its own fetch answers 404, or when the
 /// list has been read to its last page without it: the list is paged, so a route missing from a
 /// partial read stays (TCA.md §4.15). When the list can't be read, the tab shows the cached rows,
@@ -41,6 +46,9 @@ struct StravaRoutesFeature {
         /// other taps.
         var opening: String?
         @Presents var alert: AlertState<Action.Alert>?
+        /// The tab's own distance and gain filter; the Local tab's is the library's.
+        var filter = RouteFilter()
+        var isFilterSheetPresented = false
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
@@ -50,8 +58,8 @@ struct StravaRoutesFeature {
             return !account.grantedScopes.contains(StravaConfig.privateDataScope)
         }
 
-        /// What the tab lists: Strava's rows, or, when the list couldn't be read and none are
-        /// held, the cached routes, which open offline.
+        /// Every route the tab holds: Strava's rows, or, when the list couldn't be read and none
+        /// are held, the cached routes, which open offline. `filteredItems` is what it lists.
         var items: [Item] {
             if !rows.isEmpty || load != .failed {
                 return rows.map(Item.init)
@@ -61,8 +69,29 @@ struct StravaRoutesFeature {
                 .compactMap(Item.init)
         }
 
+        /// What the tab lists: `items` through the filter.
+        var filteredItems: [Item] {
+            guard !filter.isEmpty else { return items }
+            return items.filter { filter.matches(distanceMeters: $0.distanceMeters, elevationGainMeters: $0.elevationGainMeters) }
+        }
+
+        /// The sliders' travel, from the routes held so far. Nil with none, which hides the
+        /// filter button.
+        var filterDomain: RouteFilterDomain? {
+            let items = items
+            return RouteFilterDomain.from(distances: items.map(\.distanceMeters),
+                                          elevationGains: items.compactMap(\.elevationGainMeters))
+        }
+
+        var isFiltered: Bool { !filter.isEmpty }
+
         /// The empty state: the whole list read, and no ride routes in it.
         var isEmpty: Bool { reachedEnd && rows.isEmpty && load == .idle }
+
+        /// Filtered down to nothing, with nothing left to read that could match.
+        var hasNoMatches: Bool {
+            isFiltered && !items.isEmpty && filteredItems.isEmpty && load != .loading
+        }
     }
 
     enum Load: Equatable {
@@ -112,6 +141,13 @@ struct StravaRoutesFeature {
         case routeFetched(String, Result<RouteSummary, StravaRouteFetchError>)
         /// S20 found a route gone from Strava (404) and deleted it: drop its row.
         case routeGone(stravaRouteID: String)
+        case filterButtonTapped
+        case filterSheetPresentationChanged(Bool)
+        case distanceFilterChanged(ClosedRange<Double>)
+        case elevationGainFilterChanged(Double)
+        case distanceFilterCleared
+        case elevationGainFilterCleared
+        case allFiltersCleared
         case alert(PresentationAction<Alert>)
         case delegate(Delegate)
 
@@ -146,6 +182,7 @@ struct StravaRoutesFeature {
 
             case let .pageResponse(page, .success(routes), fetchedAt):
                 state.load = .idle
+                let domainBefore = state.filterDomain
                 let rides = routes.filter { $0.type == StravaRouteSummary.rideType }
                 if page == 1 {
                     state.rows = rides
@@ -158,7 +195,8 @@ struct StravaRoutesFeature {
                 }
                 state.nextPage = page + 1
                 state.reachedEnd = routes.count < StravaConfig.routesPerPage
-                guard state.reachedEnd else { return .none }
+                Self.normalizeFilter(&state, from: domainBefore)
+                guard state.reachedEnd else { return readOnIfFiltered(&state) }
                 // Read from page 1 to the end: a cached route Strava didn't list is gone there.
                 let kept = state.seenIDs
                 return .run { [persistenceClient] send in
@@ -249,6 +287,36 @@ struct StravaRoutesFeature {
                 Self.drop(id, from: &state)
                 return .none
 
+            case .filterButtonTapped:
+                state.isFilterSheetPresented = true
+                return .none
+
+            case .filterSheetPresentationChanged(let isPresented):
+                state.isFilterSheetPresented = isPresented
+                return .none
+
+            case .distanceFilterChanged(let range):
+                state.filter.distanceMeters = range
+                Self.normalizeFilter(&state)
+                return readOnIfFiltered(&state)
+
+            case .elevationGainFilterChanged(let maximum):
+                state.filter.maxElevationGainMeters = maximum
+                Self.normalizeFilter(&state)
+                return readOnIfFiltered(&state)
+
+            case .distanceFilterCleared:
+                state.filter.distanceMeters = nil
+                return .none
+
+            case .elevationGainFilterCleared:
+                state.filter.maxElevationGainMeters = nil
+                return .none
+
+            case .allFiltersCleared:
+                state.filter = RouteFilter()
+                return .none
+
             case .alert, .delegate:
                 return .none
             }
@@ -274,6 +342,25 @@ struct StravaRoutesFeature {
             }
         }
         .cancellable(id: CancelID.list, cancelInFlight: true)
+    }
+
+    /// With a filter on, the next page, until the last: Strava can't filter its list, so only
+    /// the whole of it can say what matches. Not while a read runs, nor after one failed: the
+    /// footer's Try Again goes on from there.
+    private func readOnIfFiltered(_ state: inout State) -> Effect<Action> {
+        guard state.isFiltered, !state.reachedEnd, state.load == .idle, !state.rows.isEmpty else { return .none }
+        return loadPage(state.nextPage, &state)
+    }
+
+    /// Clamp the filter into the domain of the routes now held, and drop anything covering all
+    /// of it, as the Local tab does whenever its routes change. With `previous`, the domain
+    /// before a page landed, a thumb at an end of it stays at the end (`carrying`).
+    private static func normalizeFilter(_ state: inout State, from previous: RouteFilterDomain? = nil) {
+        guard let domain = state.filterDomain else {
+            state.filter = RouteFilter()
+            return
+        }
+        state.filter = previous.map { domain.carrying(state.filter, from: $0) } ?? domain.normalizing(state.filter)
     }
 
     private func loadCached() -> Effect<Action> {
