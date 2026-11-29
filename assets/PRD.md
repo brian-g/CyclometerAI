@@ -1171,7 +1171,9 @@ one (`Bike.stravaGearID`). Uploads can't name gear, so once the upload has an `a
   not imported, and disconnecting deletes them at once
 - OQ-S4: Is sending a Strava route's points to WeatherKit a transfer to a third party (Policy §5.10)? Until the app
   review (#288) answers, a Strava route sends none: the Start sheet (S05.1) sends the rider's location, as with no
-  route; S20 shows no weather for it; and rain alerts that look ahead along the route are off on it
+  route; S20 shows no weather for it, and its map has no wind layer; and rain alerts and wind that look ahead along
+  the route are off on it. The question for the review: may Cyclometer show the forecast (weather, wind) along a
+  Strava route the rider opened, by sending its points to Apple WeatherKit?
 - OQ-S5: Does Policy §5.4's ban on combining Strava data "with other customer data" cover the rider's own Cyclometer
   data? S15 shows efforts beside the ride's own data. The section is about
   aggregate analytics, so the reading here is no; confirm in the app review (#288)
