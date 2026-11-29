@@ -39,6 +39,12 @@ struct StravaActivitySummary: Equatable, Sendable {
     var activityID: String
     /// What the upload was sent with, as Strava keeps it; nil for an activity recorded in Strava.
     var externalID: String?
+
+    /// The activity Strava made from this ride's upload. Matched as a prefix, case aside: Strava
+    /// keeps the id as sent, or a file name made from it (`StravaLiveTests.externalIDShapes`).
+    func isUpload(of rideId: UUID) -> Bool {
+        externalID?.lowercased().hasPrefix(rideId.uuidString.lowercased()) ?? false
+    }
 }
 
 /// One segment effort Strava matched on a ride's activity. Cached as JSON on `Ride`

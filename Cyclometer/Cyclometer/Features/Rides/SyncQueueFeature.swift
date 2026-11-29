@@ -318,10 +318,9 @@ private struct StravaUploadJob {
         case notFound
     }
 
-    /// Looks for the ride's activity, by the `external_id` it was sent with, among the rider's
-    /// activities around its start. Matched as a prefix, case aside: Strava keeps the id as sent,
-    /// or a file name made from it. Without `activity:read_all` nothing is looked for, and the
-    /// ride is sent again, as before #663.
+    /// Looks for the ride's activity, by the `external_id` it was sent with
+    /// (`StravaActivitySummary.isUpload(of:)`), among the rider's activities around its start.
+    /// Without `activity:read_all` nothing is looked for, and the ride is sent again, as before #663.
     private func lookForUpload(_ record: RideSyncRecord) async throws -> Lookup {
         guard canLookUp else {
             logger.notice("strava upload: sending again without looking: no activity:read_all")
@@ -332,8 +331,7 @@ private struct StravaUploadJob {
             startedAt.addingTimeInterval(-SyncQueueFeature.lookupLead),
             startedAt.addingTimeInterval(SyncQueueFeature.lookupTrail)
         )
-        let externalID = rideId.uuidString.lowercased()
-        if let activity = activities.first(where: { $0.externalID?.lowercased().hasPrefix(externalID) ?? false }) {
+        if let activity = activities.first(where: { $0.isUpload(of: rideId) }) {
             return .found(activityID: activity.activityID)
         }
         // No attempt time (a record from before #663) is long past.
