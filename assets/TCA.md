@@ -1090,7 +1090,8 @@ Cyclometer/
 │   ├── Strava/                            // StravaAuthClient, StravaSession (actor), StravaAuthPresenter,
 │   │                                      // StravaConfig (#626); StravaClient(+Mock), StravaAPI, StravaWire,
 │   │                                      // StravaModels, StravaRateLimit, StravaGzip (#627);
-│   │                                      // StravaCachePolicy, StravaRouteCache, EncodedPolyline (#634)
+│   │                                      // StravaCachePolicy, StravaRouteCache, EncodedPolyline (#634);
+│   │                                      // StravaPermission (#669)
 │   ├── Persistence/                       // PersistenceClient, Ride/RoutePersistenceActor,
 │   │                                      // SwiftDataStack, CoreDataStack, RideDataBuffer,
 │   │                                      // TrackPointMO, CyclometerTimeSeries.xcdatamodeld

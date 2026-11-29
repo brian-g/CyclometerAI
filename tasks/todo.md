@@ -3704,7 +3704,7 @@ match finds both Cyclometer uploads. Fixtures and tests use that form.
 Decision (Brian, 2026-11-29): a sign-in without `activity:write` is **not saved**. Optional scopes missing → saved, rider told.
 
 - [x] `StravaPermission` moves to `Clients/Strava/` with `isRequired` (upload)
-- [x] `StravaSession.connect`: callback scopes missing a required one → throw `StravaAuthError.missingPermissions` before the code exchange (no tokens, record untouched)
+- [x] `StravaSession.connect`: callback scopes missing a required one → throw `StravaAuthError.requiredScopeMissing(granted:)` before the code exchange (no tokens, record untouched)
 - [x] `StravaConnectOutcome`: `.connected(missing:)` + `.missingRequired(_:)`; `connectOutcome()` maps them
 - [x] Shared `AlertState.stravaPermissionsMissing(_:isSaved:signInAgain:)`: Sign In Again / Not Now (Cancel)
 - [x] S12.1 (`AccountsFeature`) and S10 (`RideSummaryFeature`) show it; Sign In Again starts sign-in again
