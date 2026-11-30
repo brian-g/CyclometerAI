@@ -27,8 +27,9 @@ private let logger = Logger.cyclometer(.persistence)
 /// starting at the rider's last choice for it. Nothing goes anywhere while the sheet is open.
 ///
 /// The rename, the notes (#645) and the Sync To choices are saved by `AppFeature` on dismissal,
-/// not here: a child's effects are cancelled as it is dismissed, and a swipe-down is a dismissal
-/// like the Finish Ride button. That is also where the workout is written and the upload queued.
+/// not here: a child's effects are cancelled as it is dismissed. The sheet can't be swiped away
+/// (#670), so that dismissal is always Finish Ride. That is also where the workout is written and
+/// the upload queued.
 @Reducer
 struct RideSummaryFeature {
 

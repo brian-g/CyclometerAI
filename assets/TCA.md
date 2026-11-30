@@ -80,7 +80,7 @@ Key client outlines (not in BLE.md):
 struct HealthKitClient: Sendable {
     // Read — used at onboarding and ride start
     var readRiderProfile: @Sendable () async throws -> HealthKitRiderData = { HealthKitRiderData() }
-    // Write — HKWorkout recorded when S10 closes with Sync To's Apple Health on (revised 2026-11-22; not automatic)
+    // Write — HKWorkout recorded on S10's Finish Ride with Sync To's Apple Health on (revised 2026-11-22; not automatic)
     var recordWorkout: @Sendable (HKWorkoutPayload) async throws -> Void = { _ in }
     // Stream — HR updates when Apple Watch is active HR source
     var heartRateStream: @Sendable () -> AsyncStream<Int> = { AsyncStream { _ in } }
@@ -719,7 +719,7 @@ struct RideSummaryFeature {
 }
 ```
 
-**Closing S10** (Finish Ride or a swipe, both `AppFeature`'s `.rideSummary(.dismiss)`, which runs while the child's state is still there; the child's own effects are cancelled as it goes, so nothing here runs in them):
+**Closing S10** (Finish Ride, `AppFeature`'s `.rideSummary(.dismiss)`; S10 can't be swiped away, #670, and Delete nils it without this, which runs while the child's state is still there; the child's own effects are cancelled as it goes, so nothing here runs in them):
 ```
 merge syncChoices into AppPreferences.syncDestinationDefaults   // at once, before the finalize can read Health's
     │

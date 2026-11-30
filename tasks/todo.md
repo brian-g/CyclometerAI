@@ -3720,3 +3720,22 @@ failures, `RideDashboardSnapshotTests.testRideDashboardBanner` (6 s, first key-w
 Review fix (Brian: fix 1, not 2/3): a Reconnect without uploads over a live account said "Strava Isn't Connected"
 while that account still uploads. Now `StravaSignInResult` (`.connected`/`.notConnected`/`.unchanged`) words the
 alert: "Strava Wasn't Updated", "Your account is still connected as before." Suites 93/93.
+
+---
+
+## #670 S10: only Finish Ride sends; a swipe-down closes without sending
+
+Decision (Brian, 2026-11-30): S10 **can't be swiped away**. A swipe is a gesture, and a gesture shouldn't send the
+ride or throw it away without a prompt, while prompting after a gesture is odd. The rider chooses Finish Ride or Delete.
+Finish Ride still remembers the capsules, so "keep it, send it nowhere" turns them off for the next ride too: accepted.
+
+- [x] `AppView`: S10 sheet `.interactiveDismissDisabled()`, grabber removed (it can't be dragged)
+- [x] Reducer unchanged: `.rideSummary(.dismiss)` now comes only from Finish Ride; comments in `AppFeature`,
+      `RideSummaryFeature` and `RideSummaryPresentationTests` say so
+- [x] UX.md §S10 (sheet standards, Title/Notes, Delete, Sync To, HKWorkout), PRD §8.12 Uploading + 0.6.33, TCA.md §4.13
+- [x] Issue comment: Done-when's TestStore swipe test is replaced by "S10 can't be swiped away" (a view modifier)
+- [x] Brian runs it on device: swipe down on S10 does nothing; Finish Ride sends; Delete deletes
+
+Review: Brian ran it on device: works. S10 suites (RideSummaryPresentation/Feature/Snapshot, AppFeature, RideDeletion)
+106/106. Full CyclometerTests 3500/3502: `RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` (8 s) and
+`RideSummaryFeatureTests/finishStatsNeverStored` (67 s under load) both pass alone; neither touches this change.
