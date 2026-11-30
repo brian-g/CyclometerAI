@@ -354,13 +354,16 @@ struct RideSummaryFeature {
                     state.syncToggles[.service(.strava)] = true
                     // The same rule as a failure's alert, below.
                     if !missing.isEmpty, state.alert == nil {
-                        state.alert = .stravaPermissionsMissing(missing, isSaved: true, signInAgain: .signInAgain)
+                        state.alert = .stravaPermissionsMissing(missing, result: .connected, signInAgain: .signInAgain)
                     }
                     return .send(.delegate(.serviceConnected))
                 case .missingRequired(let missing):
-                    // Not saved (#669): the capsule still offers Reconnect, and isn't sent.
+                    // Not saved (#669): the record is as it was. A disconnected capsule still offers
+                    // Reconnect; a live account, from the alert's Sign In Again, still uploads.
                     if state.alert == nil {
-                        state.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+                        state.alert = .stravaPermissionsMissing(
+                            missing, result: .notSaved(keepingAccount: state.preferences.stravaAccount != nil), signInAgain: .signInAgain
+                        )
                     }
                     return .none
                 case .cancelled:

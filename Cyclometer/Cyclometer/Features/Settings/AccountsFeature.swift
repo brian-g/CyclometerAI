@@ -126,11 +126,14 @@ struct AccountsFeature {
                 switch outcome {
                 case .connected(let missing):
                     if !missing.isEmpty {
-                        state.alert = .stravaPermissionsMissing(missing, isSaved: true, signInAgain: .signInAgain)
+                        state.alert = .stravaPermissionsMissing(missing, result: .connected, signInAgain: .signInAgain)
                     }
                     return .merge(.send(.delegate(.connected)), refresh())
                 case .missingRequired(let missing):
-                    state.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+                    // A Reconnect over a live account keeps it, and says so rather than "isn't connected".
+                    state.alert = .stravaPermissionsMissing(
+                        missing, result: .notSaved(keepingAccount: state.account != nil), signInAgain: .signInAgain
+                    )
                     return .none
                 case .cancelled:
                     return .none

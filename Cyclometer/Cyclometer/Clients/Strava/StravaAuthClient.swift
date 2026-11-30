@@ -116,21 +116,44 @@ extension AlertState {
     }
 
     /// A sign-in that came back without some of what it asked for (#669), named with S12.1's
-    /// Permissions copy, one line each. `isSaved` is false when a required one was unticked, so
-    /// Strava isn't connected.
-    static func stravaPermissionsMissing(_ missing: [StravaPermission], isSaved: Bool, signInAgain: Action) -> Self {
-        AlertState {
-            TextState(isSaved ? "Some Strava Permissions Are Off" : "Strava Isn't Connected")
+    /// Permissions copy, one line each. `result` is what the sign-in left connected.
+    static func stravaPermissionsMissing(_ missing: [StravaPermission], result: StravaSignInResult, signInAgain: Action) -> Self {
+        let explanations = missing.map(\.explanation).joined(separator: "\n")
+        return AlertState {
+            switch result {
+            case .connected: TextState("Some Strava Permissions Are Off")
+            case .notConnected: TextState("Strava Isn't Connected")
+            case .unchanged: TextState("Strava Wasn't Updated")
+            }
         } actions: {
             ButtonState(action: signInAgain) {
                 TextState("Sign In Again")
             }
             ButtonState(role: .cancel) {
-                TextState(isSaved ? "Not Now" : "Cancel")
+                TextState(result == .connected ? "Not Now" : "Cancel")
             }
         } message: {
-            TextState(missing.map(\.explanation).joined(separator: "\n"))
+            switch result {
+            case .connected, .notConnected: TextState(explanations)
+            case .unchanged: TextState("Your account is still connected as before.\n\n\(explanations)")
+            }
         }
+    }
+}
+
+/// What a sign-in missing permissions left connected (#669), for its alert's wording.
+enum StravaSignInResult: Equatable, Sendable {
+    /// Saved, without some optional scopes.
+    case connected
+    /// Not saved, and no working account remains.
+    case notConnected
+    /// Not saved, and the earlier account, still connected, is as it was: a Reconnect over a live
+    /// account that left uploads unticked.
+    case unchanged
+
+    /// A sign-in that wasn't saved (`.missingRequired`), by whether a working account remains.
+    static func notSaved(keepingAccount: Bool) -> Self {
+        keepingAccount ? .unchanged : .notConnected
     }
 }
 

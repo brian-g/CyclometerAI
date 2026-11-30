@@ -3716,3 +3716,7 @@ Review: StravaSession, AccountsFeature, RideSummaryFeature suites 92/92 (10 new 
 kept for accounts saved before #669. Brian ran it on device: all works. Full CyclometerTests 3064/3066: the two
 failures, `RideDashboardSnapshotTests.testRideDashboardBanner` (6 s, first key-window snapshot) and
 `RideSummaryFeatureTests/finishStatsNeverStored` (78 s under load), both pass alone; neither touches this change.
+
+Review fix (Brian: fix 1, not 2/3): a Reconnect without uploads over a live account said "Strava Isn't Connected"
+while that account still uploads. Now `StravaSignInResult` (`.connected`/`.notConnected`/`.unchanged`) words the
+alert: "Strava Wasn't Updated", "Your account is still connected as before." Suites 93/93.

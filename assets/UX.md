@@ -1202,7 +1202,7 @@ A full-height sheet titled **Finish Ride**, presented when the rider confirms Fi
 > **Revised 2026-11-23.** Design.sketch — S10 - Ride Summary Sync Options draws Sync To as a section of the summary, not a sheet behind a Sync button, and the Sketch frame wins. The rider picks the ride's destinations there, and nothing waits on a Sync tap.
 
 - One toggle capsule for **Apple Health**, first, then one per service with an account: the destination's mark, and its name. With no service connected the section is Apple Health alone. On the page, not in a card, between Notes and Summary; one row, or one capsule per line when they don't fit
-- A service whose account is disconnected shows a "􁅥" (`point.3.filled.connected.trianglepath.dotted`) in place of its mark, drawn unselected. Tapping it reconnects in place, the same sign-in as S12.1's Reconnect, and selects it for this ride (#631). Until then it isn't sent, and its remembered choice is kept. A sign-in missing a scope raises S12.1's permissions alert (#669); one without “Upload your activities” isn't saved, so the capsule still offers Reconnect
+- A service whose account is disconnected shows a "􁅥" (`point.3.filled.connected.trianglepath.dotted`) in place of its mark, drawn unselected. Tapping it reconnects in place, the same sign-in as S12.1's Reconnect, and selects it for this ride (#631). Until then it isn't sent, and its remembered choice is kept. A sign-in missing a scope raises S12.1's permissions alert (#669); one without “Upload your activities” isn't saved, so a disconnected capsule still offers Reconnect, and a live account, reached from the alert's Sign In Again, still uploads
 - Each toggle defaults to the rider's last choice for that destination, remembered in AppPreferences when S10 closes. Never chosen, Apple Health is on and a service is off: nothing uploads without the rider's choice (PRD §8.12)
 - A selected capsule is `primaryDark` for every destination, with `textOnPrimary` for its symbol and name (Brian, #637). Not each service's brand color: Strava's brand guidelines keep Strava orange to Strava's own marks (PRD §8.12)
 - Each capsule should use a symbol before the name of the service. Apple Health: figure.run, Strava: cyclometer.brands.strava-icon, Ride with GPS: cyclometer.brands.ride-with-gps-icon, Trailforks: tbd, Tribos studio: tbd. Built (#631): Strava uses the `stravaMark` template asset until `cyclometer.brands.strava-icon` exists
@@ -1447,7 +1447,8 @@ after Cadence Zones, which Design.sketch predates, and before About.
   Strava"
 - **Permissions at sign-in** (#669): a Connect or Reconnect that comes back without a scope says so at once, in an
   alert naming each with the Permissions copy above, one per line, and **Sign In Again**. Without “Upload your
-  activities” nothing is saved: "Strava Isn't Connected", with Cancel, and a Reconnect leaves the earlier account as it
+  activities” nothing is saved, with Cancel: "Strava Isn't Connected" when no account remains, and "Strava Wasn't
+  Updated", "Your account is still connected as before." above the list, when a Reconnect leaves a live account as it
   was. Without only an optional scope the account is connected: "Some Strava Permissions Are Off", with Not Now, and
   the Permissions section keeps naming them
 

@@ -751,7 +751,7 @@ struct RideSummaryFeatureTests {
         }
         await store.receive(.reconnectFinished(.missingRequired(missing))) {
             $0.isReconnecting = false
-            $0.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+            $0.alert = .stravaPermissionsMissing(missing, result: .notConnected, signInAgain: .signInAgain)
         }
         #expect(store.state.syncRows.last?.needsReconnect == true)
         #expect(store.state.syncChoices[.service(.strava)] == nil)
@@ -773,7 +773,7 @@ struct RideSummaryFeatureTests {
         await store.receive(.reconnectFinished(.connected(missing: missing))) {
             $0.isReconnecting = false
             $0.syncToggles[.service(.strava)] = true
-            $0.alert = .stravaPermissionsMissing(missing, isSaved: true, signInAgain: .signInAgain)
+            $0.alert = .stravaPermissionsMissing(missing, result: .connected, signInAgain: .signInAgain)
         }
         await store.receive(\.delegate.serviceConnected)
     }
@@ -799,7 +799,7 @@ struct RideSummaryFeatureTests {
         await store.send(.syncDestinationTapped(.service(.strava))) { $0.isReconnecting = true }
         await store.receive(\.reconnectFinished) {
             $0.isReconnecting = false
-            $0.alert = .stravaPermissionsMissing(missing, isSaved: false, signInAgain: .signInAgain)
+            $0.alert = .stravaPermissionsMissing(missing, result: .notConnected, signInAgain: .signInAgain)
         }
 
         await store.send(.alert(.presented(.signInAgain))) {
@@ -811,6 +811,57 @@ struct RideSummaryFeatureTests {
             $0.syncToggles[.service(.strava)] = true
         }
         await store.receive(\.delegate.serviceConnected)
+    }
+
+    /// The review of #669: Sign In Again from "Some Strava Permissions Are Off" runs over the live
+    /// account the first sign-in saved. Leaving uploads unticked keeps that account, still sending.
+    @Test("Sign In Again over a live account without the upload scope says the account is as it was")
+    func syncSignInAgainKeepsLiveAccount() async {
+        let partial = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.privateActivitiesScope])
+        let withoutUpload = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.uploadScope])
+        let attempts = LockIsolated(0)
+        // The save waits for the gate, so it can't land while `send` is still running, where
+        // TestStore would expect it (`AccountsFeatureTests.ConnectScript`).
+        let (gate, openGate) = AsyncStream.makeStream(of: Void.self)
+        var auth = StravaAuthClient.testValue
+        auth.connect = {
+            let attempt = attempts.withValue { $0 += 1; return $0 }
+            if attempt == 2 { throw StravaAuthError.requiredScopeMissing(granted: withoutUpload) }
+            for await _ in gate { break }
+            // Saved, as `StravaSession.connect` saves it: the reducer reads the live account.
+            @Shared(.appPreferences) var preferences
+            let record = Self.strava(scopes: partial)
+            $preferences.withLock { $0.connectedServices = [record] }
+            return record
+        }
+        let store = makeStore(
+            persistenceClient: .mock(),
+            seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] },
+            stravaAuth: auth
+        )
+        let optional = StravaPermission.missing(from: partial)
+
+        await store.send(.syncDestinationTapped(.service(.strava))) { $0.isReconnecting = true }
+        openGate.yield()
+        await store.receive(\.reconnectFinished) {
+            $0.isReconnecting = false
+            $0.syncToggles[.service(.strava)] = true
+            $0.$preferences.withLock { $0.connectedServices = [Self.strava(scopes: partial)] }
+            $0.alert = .stravaPermissionsMissing(optional, result: .connected, signInAgain: .signInAgain)
+        }
+        await store.receive(\.delegate.serviceConnected)
+
+        await store.send(.alert(.presented(.signInAgain))) {
+            $0.alert = nil
+            $0.isReconnecting = true
+        }
+        await store.receive(\.reconnectFinished) {
+            $0.isReconnecting = false
+            $0.alert = .stravaPermissionsMissing(
+                StravaPermission.missing(from: withoutUpload), result: .unchanged, signInAgain: .signInAgain
+            )
+        }
+        #expect(store.state.syncChoices[.service(.strava)] == true)
     }
 
     @Test("backing out of Reconnect changes nothing and says nothing")
