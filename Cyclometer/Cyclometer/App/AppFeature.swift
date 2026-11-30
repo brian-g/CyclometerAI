@@ -336,8 +336,9 @@ struct AppFeature {
                 return .merge(endRide, .send(.rides(.rideFinished(finishedRideId))))
 
             case .rideSummary(.dismiss):
-                // The Finish Ride button and a swipe-down both land here, with the child's
-                // state still present — TCA runs this reducer before it nils it. The rename, the
+                // Finish Ride lands here, with the child's state still present — TCA runs this
+                // reducer before it nils it. Nothing else does: S10 can't be swiped away (#670), and
+                // Delete nils it directly (below). The rename, the
                 // notes (#645) and Sync To (#631) are done from here rather than from the child,
                 // whose effects are cancelled as it is dismissed. So is everything they start:
                 // closing S10 never cancels an upload.

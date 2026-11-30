@@ -297,8 +297,9 @@ struct RideSummaryPresentationTests {
         #expect(store.state.preferences.syncDestinationDefaults == [.appleHealth: false])
     }
 
-    /// A swipe-down is a bare `.dismiss`; Finish Ride sends `finishTapped` first. Both commit.
-    @Test("Finish Ride commits Sync To as a swipe does")
+    /// Finish Ride is the only way to `.dismiss` (S10 can't be swiped away, #670), so the other
+    /// tests here send `.dismiss` directly. This one checks the button gets there and commits.
+    @Test("Finish Ride commits Sync To")
     func finishButtonCommitsSyncTo() async {
         let owed = LockIsolated<[Bool]>([])
         let store = makeStore(

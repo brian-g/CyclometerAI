@@ -57,6 +57,7 @@
 | 0.6.30 | 2026-11-25 | Brian / Claude | Live segments during a ride: Strava's partner devices and apps have them (Strava Live Segments, licensed, for subscribers); Cyclometer doesn't and can't, since building them from Strava's segment data would replicate Strava functionality (API Agreement; Policy §5.2). Recorded in §8.12 and §15. "Segment detection" leaves Phase 3 (§6, §13): with no Strava segments to detect, nothing is left of it. |
 | 0.6.31 | 2026-11-28 | Brian / Claude | S15 segment efforts (#633). §8.12: efforts Strava marks hidden aren't shown, as Strava's own activity page doesn't show them; the cache also clears on a refused refresh and in the seven-day sweep, as built. The rider's best time isn't shown: `GET /segments/:id` carries it, but at one read per segment from the app's shared limit. |
 | 0.6.32 | 2026-11-29 | Brian / Claude | Strava scopes are checked at sign-in (#669). §8.12: the rider is told then what an unticked scope turns off, with Sign In Again; a sign-in without `activity:write` is not saved, so a connected account can always upload. |
+| 0.6.33 | 2026-11-30 | Brian / Claude | Only Finish Ride sends (#670). §8.12 Uploading: Strava and Apple Health go when the rider presses Finish Ride; S10 can't be swiped away, so a gesture never sends a ride or throws it away. UX.md §S10. |
 
 ---
 
@@ -1099,8 +1100,9 @@ export. A deletion on Strava must show in the app within 48 hours (§6.3), and r
 **Uploading.**
 
 - The rider chooses destinations per ride in S10's **Sync To** section (UX.md §S10): one row per connected service and
-  Apple Health, each defaulting to the rider's last choice for that destination. Strava uploads when S10 closes
-  (Finish Ride or a swipe), so the name and description edited there go with it
+  Apple Health, each defaulting to the rider's last choice for that destination. Strava uploads when the rider
+  presses Finish Ride, so the name and description edited there go with it. S10 can't be swiped away (#670): a
+  gesture never sends a ride
 - The file is the ride's GPX (§8.7), gzipped: `data_type=gpx.gz`, `sport_type=Ride`, `name` and `description` from
   S10, `external_id` the ride's UUID. Its `gpxtpx` heart rate and cadence are read by Strava; the `cyc:` extensions
   are ignored. `POST /api/v3/uploads` answers before Strava has processed the file, so the app polls
