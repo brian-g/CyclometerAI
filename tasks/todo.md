@@ -3739,3 +3739,27 @@ Finish Ride still remembers the capsules, so "keep it, send it nowhere" turns th
 Review: Brian ran it on device: works. S10 suites (RideSummaryPresentation/Feature/Snapshot, AppFeature, RideDeletion)
 106/106. Full CyclometerTests 3500/3502: `RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` (8 s) and
 `RideSummaryFeatureTests/finishStatsNeverStored` (67 s under load) both pass alone; neither touches this change.
+
+---
+
+## #678: Acme Ride as a share target for Strava routes
+
+Strava shares the bare URL `https://www.strava.com/routes/<id>` (checked on device). Handoff: App Group + prompt.
+Short links unsupported; a pending route expires after 10 minutes.
+
+- [x] `StravaRouteLink` parser + tests
+- [x] `SharedRouteInbox` (App Group defaults) + `SharedRouteInboxClient`
+- [x] `ShareRouteView` + previews + snapshots
+- [x] `CyclometerShareExtension` target: `ShareViewController`, Info.plist, entitlements, project.xcproj
+- [x] App entitlements gain the App Group
+- [x] `StravaRoutesFeature.openSharedRoute` (shares rowTapped's open; private message without `read_all`) + tests
+- [x] `AccountsFeature.reason` + S12.1 footer line + snapshot
+- [x] `AppFeature`: take on `.active`, connected → S20, not connected → S12.1 → S20 + TestStore tests
+- [x] UX.md, PRD.md, TCA.md
+- [x] Build all targets; Brian runs on device
+- [x] Tests, commit, PR (include Brian's `Info.plist` change: `ITSAppUsesNonExemptEncryption`, display-name move)
+
+Review: Brian ran it on device: works. Full CyclometerTests 3541/3542: `RideSummaryFeatureTests/finishStatsNeverStored`
+(#665) passes alone and doesn't touch this change. The share sheet's snapshots draw in the key window (the close
+button is glass) on a sheet-sized canvas: on a full-screen one, under a status bar, the glass differed run to run.
+Follow-up filed: #680 (open the app straight from the extension via the responder chain).

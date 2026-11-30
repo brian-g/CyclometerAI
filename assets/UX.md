@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-11-30 — §S19 From the share sheet, §S20 and §S12.1 (#678): Acme Ride is a share-sheet destination for a Strava route link. The extension says "Route Ready — Open Acme Ride to see it." (iOS won't let it open the app), and the app opens the route's S20 from the Strava tab when it next becomes active, within ten minutes. Not connected: S12.1 first, with "Connect Strava to open the route you shared." under the button. Any other link: "Can't Open This".  
 **Updated:** 2026-11-30 — §S10 can't be swiped away (#670): only Finish Ride sends the ride (and saves the title, notes and Sync To defaults); Delete throws it away. No grabber.  
 **Updated:** 2026-11-29 — §S12.1 and §S10 (#669): a Strava sign-in missing a scope says so at once, with Sign In Again; one without “Upload your activities” isn't saved.  
 **Updated:** 2026-11-29 — §S05.2 (#636): None is a toolbar button on every tab, replacing the None row; the picker opens on the tab of the route already chosen; Strava rows carry the Local tab's checkmark in place of S19's chevron.  
@@ -1431,6 +1432,7 @@ after Cadence Zones, which Design.sketch predates, and before About.
 - Not connected: Strava's "Connect with Strava" button (Strava's own asset, unaltered), alone. No explanation and no
   footer: the button already says what it is and whose it is
 - Disconnected by Strava (access revoked on strava.com): the same as Not connected
+- Opened for a route shared from Strava (#678, §S19 From the share sheet): the same, with "Connect Strava to open the route you shared." under the button (footnote, `textSecondary`, centred)
 - Connected: the athlete's name and profile photo (a circle for every athlete; Strava's subscriber shield isn't copied), fetched from Strava each time S12.1 appears and never stored (PRD
   §8.12). Until they arrive, or offline, the card shows the photo's placeholder and "Strava". Then the
   "Connected since" date (kept when Reconnect re-grants a scope on the same live account; a new athlete, or an account
@@ -1699,6 +1701,10 @@ Sections appear on screen in the order listed below.
   - **Strava unreachable**, with nothing read this session: the routes opened in the last seven days, which open offline, over "Couldn't reach Strava. Showing routes opened in the last seven days."
   - **Opening:** a route Strava answers 404 for (deleted there, or private without `read_all`) is removed, with the alert "Route Not on Strava" — "This route was deleted on Strava, or is private."; offline with no cached copy, "Couldn't Reach Strava" — "Check your connection and try again." The empty state reads "Routes you make on Strava appear here.", or the `read_all` line when that scope is missing
   - Disconnecting, or Strava refusing a refresh, removes the tabs, and S19 shows Local
+- **From the share sheet** (Phase 2, #678): Acme Ride appears in the share sheet for a web link or text, so a route shared from the Strava app (Share → More), which sends the route's `strava.com/routes/<id>` URL, opens here. Nothing is imported (PRD §8.12)
+  - The share extension's sheet, with the standard close (§Sheet standards): a Strava route reads "Route Ready" — "Open Acme Ride to see it." iOS gives a share extension no supported way to open its app, so the rider opens it; anything else (an activity, a segment, another site, a `strava.app.link` short link) reads "Can't Open This" — "Acme Ride opens routes shared from Strava."
+  - When the app next becomes active, within ten minutes of the share, it shows the Routes tab on the **Strava** tab, pops to the list, and opens the route as a row tap does, so Back lands on the Strava list. Its 404 alert, offline fallback and "Couldn't Reach Strava" apply; without `read_all`, a 404 reads "Can't Open Route" with the footer's `read_all` line. Later than ten minutes, or over onboarding, the share is dropped and the app opens where the rider left it
+  - Strava not connected: §S12.1 opens on the Settings tab with "Connect Strava to open the route you shared." under the button; connecting opens the route. Leaving S12.1 or changing tab first drops it
 - Route filter action — Opens a sheet that contains basic filter options: distance slider (min, max), elevation gain slider (max). 
 
 ### Open UX Questions
@@ -1717,6 +1723,7 @@ Sections appear on screen in the order listed below.
 > *Refer to RouteDetailView` — Protyped In source code.*
 
 ### Key Components
+- Opened from a row on S19 (either tab), or for a Strava route shared to Acme Ride from another app (§S19 From the share sheet, #678), which opens as the Strava tab's rows do
 - `Map` with route polyline (green, 5pt stroke); start marker (green flag) and finish marker (blue checkered flag). Route should show the direction of travel. Forecast wind direction and vectors over the route (#561, moved there from #204): W10's wind map arrows, along the route for a ride starting now. One sample per 10 km, 2 to 8 (a loop's finish is its start, so two on a loop are the start and halfway), each the forecast for the hour a rider would reach it in the route's estimate (the Weather section's, 3 h with none). The Weather section's forecast at the start is the first sample, so it costs no request. Sampled each time S20 appears, once its forecast and its rides have loaded; with no forecast at the start, no arrows
 - Direction-of-travel arrows (#341), the same on S19, S20 and W8 and its sheet: filled triangles in the line's own colour, lying flat on the map and drawn beneath the rider's location dot. They are sized in screen points, not on the ground, so a pinch never grows them: about 16 pt at street level, stepping up a point at a time to about 22 pt as the view widens. They are spaced so about a dozen are in view
   - Zoomed out past 50 m per point (about 20 km across a phone-width map), no arrows draw. The cutoff is one map scale for every route on screen, so routes side by side show or hide their arrows together, never route by route

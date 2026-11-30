@@ -47,7 +47,8 @@ final class StravaAccountSnapshotTests: XCTestCase {
 
     /// Each store gets its own in-memory file system, seeded in the same scope. The Strava mock
     /// answers the athlete already seeded, so a `.task` that lands mid-render changes nothing.
-    private func screen(record: ConnectedService?, athlete: StravaAthlete? = nil, uploads: [StravaWorkItem] = []) -> some View {
+    private func screen(record: ConnectedService?, athlete: StravaAthlete? = nil, uploads: [StravaWorkItem] = [],
+                        connectReason: String? = nil) -> some View {
         let storage = FileStorage.inMemory
         let store = withDependencies {
             $0.defaultFileStorage = storage
@@ -57,6 +58,7 @@ final class StravaAccountSnapshotTests: XCTestCase {
             var state = AccountsFeature.State()
             state.athlete = athlete
             state.fetchedUploads = uploads
+            state.connectReason = connectReason
             return Store(initialState: state) {
                 AccountsFeature()
             } withDependencies: {
@@ -101,6 +103,11 @@ final class StravaAccountSnapshotTests: XCTestCase {
     /// Strava's Connect button alone, centred.
     func testStravaAccountNotConnected() {
         assertBothSchemes(screen(record: nil), named: "notConnected")
+    }
+
+    /// Opened for a route shared from Strava (#678): the reason under the button.
+    func testStravaAccountNotConnectedSharedRoute() {
+        assertBothSchemes(screen(record: nil, connectReason: AccountsFeature.sharedRouteReason), named: "notConnectedSharedRoute")
     }
 
     /// Strava revoked access: the same as not connected (UX §S12.1).
