@@ -154,6 +154,153 @@ struct AccountsFeatureTests {
         }
     }
 
+    // MARK: - Permissions at sign-in (#669)
+
+    static let withoutUpload: Set<String> = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.uploadScope])
+    static let withoutPrivateRoutes: Set<String> = Set(StravaConfig.requestedScopes).subtracting([StravaConfig.privateDataScope])
+
+    @Test("A sign-in granting every scope says nothing more")
+    func connectGrantingEveryScope() async {
+        let (gate, openGate) = AsyncStream.makeStream(of: Void.self)
+        let store = makeStore(record: nil, connect: .succeeds(Self.record(), gate: gate))
+
+        await store.send(.connectTapped) { $0.isConnecting = true }
+        openGate.yield()
+        await store.receive(.connectFinished(.connected(missing: []))) {
+            $0.isConnecting = false
+            $0.$preferences.withLock { $0.connectedServices = [Self.record()] }
+        }
+        await store.receive(\.delegate.connected)
+        await store.receive(\.uploadsFetched)
+        await store.receive(\.athleteFetched) { $0.athlete = Self.ada }
+        #expect(store.state.alert == nil)
+    }
+
+    @Test("A sign-in without the upload scope isn't saved, says so, and offers to sign in again")
+    func connectWithoutUploadScope() async {
+        let store = makeStore(record: nil, connect: .fails(.requiredScopeMissing(granted: Self.withoutUpload)))
+        let missing = StravaPermission.all.filter { $0.scope == StravaConfig.uploadScope }
+
+        await store.send(.connectTapped) { $0.isConnecting = true }
+        await store.receive(.connectFinished(.missingRequired(missing))) {
+            $0.isConnecting = false
+            $0.alert = .stravaPermissionsMissing(missing, result: .notConnected, signInAgain: .signInAgain)
+        }
+        // No `connected` delegate: nothing can upload, and no record was written.
+        #expect(store.state.account == nil)
+    }
+
+    @Test("A sign-in without the upload scope names every other scope unticked too")
+    func connectWithoutUploadNamesEverything() async {
+        let granted = Self.withoutUpload.subtracting([StravaConfig.privateDataScope])
+        let store = makeStore(record: nil, connect: .fails(.requiredScopeMissing(granted: granted)))
+        let missing = StravaPermission.missing(from: granted)
+        #expect(missing.map(\.scope) == [StravaConfig.uploadScope, StravaConfig.privateDataScope])
+
+        await store.send(.connectTapped) { $0.isConnecting = true }
+        await store.receive(.connectFinished(.missingRequired(missing))) {
+            $0.isConnecting = false
+            $0.alert = .stravaPermissionsMissing(missing, result: .notConnected, signInAgain: .signInAgain)
+        }
+    }
+
+    @Test("A Reconnect without the upload scope over an account Strava revoked says Strava isn't connected")
+    func reconnectWithoutUploadOverRevokedAccount() async {
+        let store = makeStore(record: Self.record(isDisconnected: true), connect: .fails(.requiredScopeMissing(granted: Self.withoutUpload)))
+
+        await store.send(.connectTapped) { $0.isConnecting = true }
+        await store.receive(\.connectFinished) {
+            $0.isConnecting = false
+            $0.alert = .stravaPermissionsMissing(
+                StravaPermission.missing(from: Self.withoutUpload), result: .notConnected, signInAgain: .signInAgain
+            )
+        }
+    }
+
+    /// The review of #669: the earlier account still uploads, so "isn't connected" would be wrong.
+    @Test("A Reconnect without the upload scope leaves the earlier account as it was, and says so")
+    func reconnectWithoutUploadKeepsAccount() async {
+        let store = makeStore(record: Self.record(), connect: .fails(.requiredScopeMissing(granted: Self.withoutUpload)))
+
+        await store.send(.connectTapped) { $0.isConnecting = true }
+        await store.receive(\.connectFinished) {
+            $0.isConnecting = false
+            $0.alert = .stravaPermissionsMissing(
+                StravaPermission.missing(from: Self.withoutUpload), result: .unchanged, signInAgain: .signInAgain
+            )
+        }
+        #expect(store.state.account == Self.record())
+    }
+
+    @Test("A sign-in without an optional scope is saved, and says what it turns off")
+    func connectWithoutOptionalScope() async {
+        let (gate, openGate) = AsyncStream.makeStream(of: Void.self)
+        let partial = Self.record(scopes: Self.withoutPrivateRoutes)
+        let store = makeStore(record: nil, connect: .succeeds(partial, gate: gate))
+        let missing = StravaPermission.all.filter { $0.scope == StravaConfig.privateDataScope }
+
+        await store.send(.connectTapped) { $0.isConnecting = true }
+        openGate.yield()
+        await store.receive(.connectFinished(.connected(missing: missing))) {
+            $0.isConnecting = false
+            $0.$preferences.withLock { $0.connectedServices = [partial] }
+            $0.alert = .stravaPermissionsMissing(missing, result: .connected, signInAgain: .signInAgain)
+        }
+        await store.receive(\.delegate.connected)
+        await store.receive(\.uploadsFetched)
+        await store.receive(\.athleteFetched) { $0.athlete = Self.ada }
+    }
+
+    @Test("Sign In Again on the permissions alert starts sign-in")
+    func signInAgainFromAlert() async {
+        let missing = StravaPermission.missing(from: Self.withoutUpload)
+        let store = makeStore(record: nil) {
+            $0.alert = .stravaPermissionsMissing(missing, result: .notConnected, signInAgain: .signInAgain)
+        }
+
+        await store.send(.alert(.presented(.signInAgain))) {
+            $0.alert = nil
+            $0.isConnecting = true
+        }
+        await store.receive(.connectFinished(.cancelled)) { $0.isConnecting = false }
+    }
+
+    @Test("The permissions alert's copy")
+    func permissionsAlertCopy() {
+        let missing = StravaPermission.missing(from: ["read", "profile:read_all"])
+        let expected = AlertState<AccountsFeature.Action.Alert> {
+            TextState("Strava Isn't Connected")
+        } actions: {
+            ButtonState(action: .signInAgain) { TextState("Sign In Again") }
+            ButtonState(role: .cancel) { TextState("Cancel") }
+        } message: {
+            TextState("""
+            Uploads need “Upload your activities”.
+            Segments on private rides need “View data about your private activities”.
+            Private routes and segments need “View data about your private routes, segments, and events”.
+            """)
+        }
+        #expect(AlertState<AccountsFeature.Action.Alert>.stravaPermissionsMissing(missing, result: .notConnected, signInAgain: .signInAgain) == expected)
+    }
+
+    @Test("The permissions alert's copy when the earlier account is kept")
+    func permissionsAlertCopyUnchanged() {
+        let missing = StravaPermission.missing(from: Self.withoutUpload)
+        let expected = AlertState<AccountsFeature.Action.Alert> {
+            TextState("Strava Wasn't Updated")
+        } actions: {
+            ButtonState(action: .signInAgain) { TextState("Sign In Again") }
+            ButtonState(role: .cancel) { TextState("Cancel") }
+        } message: {
+            TextState("""
+            Your account is still connected as before.
+
+            Uploads need “Upload your activities”.
+            """)
+        }
+        #expect(AlertState<AccountsFeature.Action.Alert>.stravaPermissionsMissing(missing, result: .unchanged, signInAgain: .signInAgain) == expected)
+    }
+
     @Test("A tap while sign-in is showing doesn't start another")
     func connectWhileConnectingIsIgnored() async {
         let store = makeStore(record: nil) { $0.isConnecting = true }

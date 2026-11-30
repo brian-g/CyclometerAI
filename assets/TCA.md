@@ -730,7 +730,7 @@ Strava chosen  → SyncQueueFeature.enqueue(rideId)  // after the name and notes
 PersistenceClient.setHealthWorkoutOwed(rideId, appleHealthChosen)
 RideHealthWorkout.backfill()                       // writes it if owed, and retries older rides (#277)
 ```
-`finalizeRide` takes the remembered Apple Health choice (`AppPreferences.isSyncChosen(.appleHealth)`), read as it writes, so a ride whose S10 never closes follows it. A Finish writes no workout. Delete nils the sheet without `.dismiss`, so nothing is committed. A Reconnect from a capsule runs `StravaAuthClient.connectOutcome()`, as S12.1 does, and its `.serviceConnected` delegate resumes the queue. `RideSyncSheetFeature`, which an earlier version of this section specified, is retired: Sync To replaced it before it was built.
+`finalizeRide` takes the remembered Apple Health choice (`AppPreferences.isSyncChosen(.appleHealth)`), read as it writes, so a ride whose S10 never closes follows it. A Finish writes no workout. Delete nils the sheet without `.dismiss`, so nothing is committed. A Reconnect from a capsule runs `StravaAuthClient.connectOutcome()`, as S12.1 does, and its `.serviceConnected` delegate resumes the queue. The outcome carries what the sign-in came back without (#669): `.connected(missing:)` when it was saved, `.missingRequired` when `activity:write` was unticked and nothing was, and both screens raise `AlertState.stravaPermissionsMissing`, whose Sign In Again starts the same sign-in. `RideSyncSheetFeature`, which an earlier version of this section specified, is retired: Sync To replaced it before it was built.
 
 ---
 
@@ -1090,7 +1090,8 @@ Cyclometer/
 │   ├── Strava/                            // StravaAuthClient, StravaSession (actor), StravaAuthPresenter,
 │   │                                      // StravaConfig (#626); StravaClient(+Mock), StravaAPI, StravaWire,
 │   │                                      // StravaModels, StravaRateLimit, StravaGzip (#627);
-│   │                                      // StravaCachePolicy, StravaRouteCache, EncodedPolyline (#634)
+│   │                                      // StravaCachePolicy, StravaRouteCache, EncodedPolyline (#634);
+│   │                                      // StravaPermission (#669)
 │   ├── Persistence/                       // PersistenceClient, Ride/RoutePersistenceActor,
 │   │                                      // SwiftDataStack, CoreDataStack, RideDataBuffer,
 │   │                                      // TrackPointMO, CyclometerTimeSeries.xcdatamodeld

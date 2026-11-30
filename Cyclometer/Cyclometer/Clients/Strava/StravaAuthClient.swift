@@ -70,7 +70,12 @@ extension DependencyValues {
 
 /// How a connect or Reconnect ended, for the screen that started it: S12.1, or S10's Sync To (#631).
 enum StravaConnectOutcome: Equatable, Sendable {
-    case connected
+    /// Saved. `missing` is what the rider unticked that the account can do without, named at
+    /// once (#669); empty when every scope was granted.
+    case connected(missing: [StravaPermission])
+    /// Not saved: the rider unticked a required scope (#669). `missing` names everything
+    /// unticked. An earlier record is as it was.
+    case missingRequired([StravaPermission])
     /// The rider closed sign-in or declined on Strava: nothing to say.
     case cancelled
     case failed
@@ -80,8 +85,10 @@ extension StravaAuthClient {
     /// `connect`, with the rider backing out told apart from a failure, which is logged.
     func connectOutcome() async -> StravaConnectOutcome {
         do {
-            _ = try await connect()
-            return .connected
+            let record = try await connect()
+            return .connected(missing: StravaPermission.missing(from: record.grantedScopes))
+        } catch StravaAuthError.requiredScopeMissing(let granted) {
+            return .missingRequired(StravaPermission.missing(from: granted))
         } catch let error as StravaAuthError where error.isRiderCancellation {
             return .cancelled
         } catch is CancellationError {
@@ -106,6 +113,47 @@ extension AlertState {
         } message: {
             TextState("Check your connection and try again.")
         }
+    }
+
+    /// A sign-in that came back without some of what it asked for (#669), named with S12.1's
+    /// Permissions copy, one line each. `result` is what the sign-in left connected.
+    static func stravaPermissionsMissing(_ missing: [StravaPermission], result: StravaSignInResult, signInAgain: Action) -> Self {
+        let explanations = missing.map(\.explanation).joined(separator: "\n")
+        return AlertState {
+            switch result {
+            case .connected: TextState("Some Strava Permissions Are Off")
+            case .notConnected: TextState("Strava Isn't Connected")
+            case .unchanged: TextState("Strava Wasn't Updated")
+            }
+        } actions: {
+            ButtonState(action: signInAgain) {
+                TextState("Sign In Again")
+            }
+            ButtonState(role: .cancel) {
+                TextState(result == .connected ? "Not Now" : "Cancel")
+            }
+        } message: {
+            switch result {
+            case .connected, .notConnected: TextState(explanations)
+            case .unchanged: TextState("Your account is still connected as before.\n\n\(explanations)")
+            }
+        }
+    }
+}
+
+/// What a sign-in missing permissions left connected (#669), for its alert's wording.
+enum StravaSignInResult: Equatable, Sendable {
+    /// Saved, without some optional scopes.
+    case connected
+    /// Not saved, and no working account remains.
+    case notConnected
+    /// Not saved, and the earlier account, still connected, is as it was: a Reconnect over a live
+    /// account that left uploads unticked.
+    case unchanged
+
+    /// A sign-in that wasn't saved (`.missingRequired`), by whether a working account remains.
+    static func notSaved(keepingAccount: Bool) -> Self {
+        keepingAccount ? .unchanged : .notConnected
     }
 }
 

@@ -56,6 +56,7 @@
 | 0.6.29 | 2026-11-25 | Brian / Claude | §8.12 Routes states requirements only: Strava routes on S19 and S05.2, distinguishable from the rider's own, chosen at ride start like any route. How the screens present them is UX.md's, not this document's (Design.sketch draws them in tabs by source, #637). This replaces 0.6.28's S19 section and single S05.2 list. S15's segment fields and its branding line become requirements too, and the layout goes to UX.md (§S15, new §S15.1). S20's Strava segments are dropped from Phase 2 (#637, #635 closed): §6, §7's S20 row, §13, and §8.12's priorities, S20 section, route fetch (`export_gpx` only), OQ-S5 and acceptance follow. The athlete's name and photo are fetched when S12.1 appears, never stored. A refused refresh no longer names S12.1's presentation. |
 | 0.6.30 | 2026-11-25 | Brian / Claude | Live segments during a ride: Strava's partner devices and apps have them (Strava Live Segments, licensed, for subscribers); Cyclometer doesn't and can't, since building them from Strava's segment data would replicate Strava functionality (API Agreement; Policy §5.2). Recorded in §8.12 and §15. "Segment detection" leaves Phase 3 (§6, §13): with no Strava segments to detect, nothing is left of it. |
 | 0.6.31 | 2026-11-28 | Brian / Claude | S15 segment efforts (#633). §8.12: efforts Strava marks hidden aren't shown, as Strava's own activity page doesn't show them; the cache also clears on a refused refresh and in the seven-day sweep, as built. The rider's best time isn't shown: `GET /segments/:id` carries it, but at one read per segment from the app's shared limit. |
+| 0.6.32 | 2026-11-29 | Brian / Claude | Strava scopes are checked at sign-in (#669). §8.12: the rider is told then what an unticked scope turns off, with Sign In Again; a sign-in without `activity:write` is not saved, so a connected account can always upload. |
 
 ---
 
@@ -1055,7 +1056,11 @@ Not in scope: reading the rider's Strava activity history into Cyclometer, and l
 - Scopes requested: `read`, `read_all` (private routes and the rider's segment data), `profile:read_all` (the
   athlete's bikes, for gear), `activity:read_all` (segment efforts on Only Me activities) and `activity:write`
   (uploads). Strava's consent screen lets the rider untick any of them. The callback's `scope` parameter is what was
-  granted; it is stored, and a feature whose scope is missing is hidden and named on S12.1 rather than failing
+  granted, and it is checked at sign-in, not where a feature uses it (#669): the rider is told then what anything
+  unticked turns off, and can sign in again. `activity:write` is required: uploading is what connecting Strava is for,
+  so a sign-in without it is not saved (the code isn't exchanged), and a Reconnect without it leaves the earlier
+  account as it was. Without an optional scope the account is saved, the scopes are stored, and a feature whose scope
+  is missing is hidden and named on S12.1 rather than failing
 - **Token service.** Exchanging the code, refreshing and revoking all need the app's `client_secret`, which must not
   ship in the binary. A stateless token service at `acmeapps.xyz/ride/api/strava/` holds it: `token` (code →
   tokens), `refresh`, `revoke`, and `webhook`, which Strava's API terms require. The webhook only acknowledges a
@@ -1188,7 +1193,7 @@ one (`Bike.stravaGearID`). Uploads can't name gear, so once the upload has an `a
 
 - [ ] Connecting with and without the Strava app installed; the connection survives relaunch
 - [ ] A token refreshed from an expired access token; concurrent requests refresh once
-- [ ] Unticked scopes hide their features and are named on S12.1
+- [ ] Unticked scopes are named at sign-in; without `activity:write` the account isn't saved; an optional one hides its features and is named on S12.1
 - [ ] A ride uploads from S10 and links to its Strava activity; a duplicate records the existing activity
 - [ ] A ride pending at quit uploads after relaunch
 - [ ] S15 shows the ride's efforts with their PR medals and KOM/QOM ranks

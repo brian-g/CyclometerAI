@@ -320,13 +320,35 @@ struct StravaSessionTests {
         #expect(keychain.value.isEmpty)
     }
 
+    /// #669: an account that can't upload isn't saved, and a Reconnect that drops the scope
+    /// leaves the earlier account working.
+    @Test("A sign-in without the upload scope exchanges nothing and leaves the earlier account as it was")
+    func connectWithoutUploadScope() async throws {
+        let service = TokenService()
+        let keychain = Self.stored(OAuthTokens(accessToken: "a1", refreshToken: "r1", expiresAt: Self.now.addingTimeInterval(3_600)))
+        let preferences = Self.connected()
+        let session = Self.makeSession(
+            service: service,
+            keychain: keychain,
+            preferences: preferences,
+            authorize: { state in Self.redirect("state=\(state)&code=abc&scope=read,read_all,activity:read_all") }
+        )
+
+        await #expect(throws: StravaAuthError.requiredScopeMissing(granted: ["read", "read_all", "activity:read_all"])) {
+            try await session.connect()
+        }
+        #expect(service.calls.value.isEmpty)
+        #expect(preferences.wrappedValue.connectedServices == [Self.record])
+        #expect(try Self.tokens(in: keychain)?.accessToken == "a1")
+    }
+
     @Test("A redirect whose state doesn't match the request is rejected before any exchange")
     func connectRejectsForeignState() async throws {
         let service = TokenService()
         let session = Self.makeSession(
             service: service,
             preferences: Shared(value: AppPreferences()),
-            authorize: { _ in Self.redirect("state=someone-else&code=abc&scope=read") }
+            authorize: { _ in Self.redirect("state=someone-else&code=abc&scope=read,activity:write") }
         )
 
         await #expect(throws: StravaAuthError.invalidCallback) { try await session.connect() }
@@ -341,7 +363,7 @@ struct StravaSessionTests {
             service: TokenService(["token": (400, Data(#"{"message":"Bad Request"}"#.utf8))]),
             keychain: keychain,
             preferences: preferences,
-            authorize: { state in Self.redirect("state=\(state)&code=abc&scope=read") }
+            authorize: { state in Self.redirect("state=\(state)&code=abc&scope=read,activity:write") }
         )
 
         await #expect(throws: StravaAuthError.tokenService(status: 400)) { try await session.connect() }
@@ -373,7 +395,7 @@ struct StravaSessionTests {
         let session = Self.makeSession(
             service: TokenService(["token": Self.tokenAnswer(access: "a1", refresh: "r1", expiresAt: Self.now.addingTimeInterval(21_600), athlete: true)]),
             preferences: Self.connected(someoneElse),
-            authorize: { state in Self.redirect("state=\(state)&code=abc&scope=read") }
+            authorize: { state in Self.redirect("state=\(state)&code=abc&scope=read,activity:write") }
         )
 
         #expect(try await session.connect().connectedAt == Self.now)
@@ -426,7 +448,7 @@ struct StravaSessionTests {
             keychain: .inMemory(keychain),
             now: { now },
             preferences: preferences,
-            authorize: { state in redirect("state=\(state)&code=abc&scope=read") },
+            authorize: { state in redirect("state=\(state)&code=abc&scope=read,activity:write") },
             clearCaches: {}
         )
     }

@@ -202,6 +202,8 @@ struct RideSummaryFeature {
 
         enum Alert: Equatable {
             case confirmDelete
+            /// From the alert naming what a Strava sign-in came back without (#669).
+            case signInAgain
         }
 
         @CasePathable
@@ -338,19 +340,32 @@ struct RideSummaryFeature {
                     return .none
                 }
                 // Strava is the one service that can connect yet (PRD §8.12).
-                guard destination == .service(.strava), !state.isReconnecting else { return .none }
-                state.isReconnecting = true
-                return .run { [stravaAuth] send in
-                    await send(.reconnectFinished(await stravaAuth.connectOutcome()))
-                }
+                guard destination == .service(.strava) else { return .none }
+                return reconnectStrava(&state)
+
+            case .alert(.presented(.signInAgain)):
+                return reconnectStrava(&state)
 
             case .reconnectFinished(let outcome):
                 state.isReconnecting = false
                 switch outcome {
-                case .connected:
+                case .connected(let missing):
                     // Reconnecting is choosing it: the rider tapped this ride's capsule.
                     state.syncToggles[.service(.strava)] = true
+                    // The same rule as a failure's alert, below.
+                    if !missing.isEmpty, state.alert == nil {
+                        state.alert = .stravaPermissionsMissing(missing, result: .connected, signInAgain: .signInAgain)
+                    }
                     return .send(.delegate(.serviceConnected))
+                case .missingRequired(let missing):
+                    // Not saved (#669): the record is as it was. A disconnected capsule still offers
+                    // Reconnect; a live account, from the alert's Sign In Again, still uploads.
+                    if state.alert == nil {
+                        state.alert = .stravaPermissionsMissing(
+                            missing, result: .notSaved(keepingAccount: state.preferences.stravaAccount != nil), signInAgain: .signInAgain
+                        )
+                    }
+                    return .none
                 case .cancelled:
                     return .none
                 case .failed:
@@ -376,6 +391,15 @@ struct RideSummaryFeature {
             }
         }
         .ifLet(\.$alert, action: \.alert)
+    }
+
+    /// Strava's sign-in, from a disconnected capsule or the permissions alert's Sign In Again.
+    private func reconnectStrava(_ state: inout State) -> Effect<Action> {
+        guard !state.isReconnecting else { return .none }
+        state.isReconnecting = true
+        return .run { [stravaAuth] send in
+            await send(.reconnectFinished(await stravaAuth.connectOutcome()))
+        }
     }
 
     /// Times, not a duration: points are recorded only with a usable fix, so their count isn't
