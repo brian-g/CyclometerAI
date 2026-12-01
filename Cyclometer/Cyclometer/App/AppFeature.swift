@@ -244,7 +244,7 @@ struct AppFeature {
 
             case .tabSelected(let tab):
                 state.selectedTab = tab
-                state.pendingSharedStravaRouteID = nil
+                Self.dropPendingSharedRoute(&state)
                 return .none
 
             case .urlOpened(let url):
@@ -260,6 +260,7 @@ struct AppFeature {
                 }
                 // GPX is the only declared document type, so any file arriving here is a route.
                 state.selectedTab = .routes
+                Self.dropPendingSharedRoute(&state)
                 // Straight to the list: a route detail left on the stack would hide the row
                 // the import is about to insert, and the failure alert with it.
                 state.routes.path.removeAll()
@@ -269,7 +270,11 @@ struct AppFeature {
                 return .send(.routes(.fileSelected(url)))
 
             case .sharedRouteReceived(let route):
-                guard date.now.timeIntervalSince(route.sharedAt) < Self.sharedRouteLifetime else { return .none }
+                // Dropped over onboarding (UX.md §S19). The stored flag, not `onboarding`: the launch's
+                // first `.active` can arrive before `.task` presents onboarding.
+                guard state.preferences.hasCompletedOnboarding, state.onboarding == nil,
+                      date.now.timeIntervalSince(route.sharedAt) < Self.sharedRouteLifetime
+                else { return .none }
                 guard state.preferences.stravaAccount != nil else {
                     // S12.1 says why it opened; its connect opens the route (`stravaConnected`).
                     state.pendingSharedStravaRouteID = route.stravaRouteID
@@ -534,14 +539,14 @@ struct AppFeature {
                 // resumes at launch: this runs for the launch's first `.active`, and not from `.task`,
                 // whose `finish()` would cancel a long upload with it.
                 // Strava data past seven days is deleted, at launch and each return (PRD §8.12).
-                // A route shared to Acme Ride opens (#678), but not over onboarding: it waits, and
-                // expires if onboarding outlasts it.
+                // A route shared to Acme Ride opens (#678), or is dropped over onboarding
+                // (`sharedRouteReceived`).
                 let settings = Effect<Action>.merge(
                     .send(.settings(.appBecameActive)),
                     setPairingScansSuspended(false),
                     state.preferences.canUploadToStrava ? .send(.syncQueue(.resume)) : .none,
                     purgeExpiredStravaData(),
-                    state.onboarding == nil ? takeSharedRoute() : .none
+                    takeSharedRoute()
                 )
                 // ActivityKit refuses a request from the background, so a ride that started or
                 // resumed there gets its Live Activity now (#308). The ride decides whether it needs one.
@@ -695,7 +700,7 @@ struct AppFeature {
 
             case .settings(.path(.popFrom)):
                 // Left S12.1 without connecting: the shared route doesn't open later (#678).
-                state.pendingSharedStravaRouteID = nil
+                Self.dropPendingSharedRoute(&state)
                 return .none
 
             case .rides, .routes, .settings, .syncQueue, .activeRide, .onboarding:
@@ -735,6 +740,7 @@ struct AppFeature {
         state.activeRide = activeRide
         state.isDashboardPresented = true
         state.selectedTab = .rides
+        dropPendingSharedRoute(&state)
     }
 
     /// Presents S05.1. Shared by the toolbar's Start Ride and S20's "Use This Route" (#195), so
@@ -855,6 +861,16 @@ struct AppFeature {
         state.routes.path.removeAll()
         state.routes.source = .strava
         return .send(.routes(.strava(.openSharedRoute(stravaRouteID: stravaRouteID))))
+    }
+
+    /// The rider left S12.1 or its tab without connecting (#678): the shared route won't open, and
+    /// an S12.1 still on the Settings stack stops saying a connect opens it.
+    private static func dropPendingSharedRoute(_ state: inout State) {
+        guard state.pendingSharedStravaRouteID != nil else { return }
+        state.pendingSharedStravaRouteID = nil
+        for id in state.settings.path.ids {
+            state.settings.path[id: id, case: \.stravaAccount]?.connectReason = nil
+        }
     }
 
     /// Deletes Strava data seven days past its fetch (PRD §8.12, Strava API Policy §6.2). A failure

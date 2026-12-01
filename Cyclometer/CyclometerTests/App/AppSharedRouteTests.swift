@@ -32,9 +32,10 @@ struct AppSharedRouteTests {
     }
 
     /// The store, and a way to connect Strava mid-test. `configure` runs inside the storage scope,
-    /// so the state's `@SharedReader` preferences read the seeded account.
+    /// so the state's `@SharedReader` preferences read the seeded account and onboarding.
     private func makeStore(
         connected: Bool,
+        onboarded: Bool = true,
         inbox: SharedRoute?,
         takes: LockIsolated<Int> = LockIsolated(0),
         _ configure: (inout AppFeature.State) -> Void = { _ in }
@@ -45,7 +46,10 @@ struct AppSharedRouteTests {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
-            if connected { $preferences.withLock { $0.connectedServices = [Self.account] } }
+            $preferences.withLock {
+                $0.hasCompletedOnboarding = onboarded
+                if connected { $0.connectedServices = [Self.account] }
+            }
             var initial = AppFeature.State()
             configure(&initial)
             let store = TestStore(initialState: initial) {
@@ -106,16 +110,32 @@ struct AppSharedRouteTests {
         #expect(store.state.routes.path.isEmpty)
     }
 
-    @Test("Over onboarding, the inbox isn't read")
-    func onboardingLeavesTheInbox() async {
+    @Test("Over onboarding, a shared route is dropped")
+    func onboardingDropsTheRoute() async {
         let takes = LockIsolated(0)
-        let (store, _) = makeStore(connected: true, inbox: Self.shared(ago: 60), takes: takes) {
+        let (store, _) = makeStore(connected: true, onboarded: false, inbox: Self.shared(ago: 60), takes: takes) {
             $0.onboarding = OnboardingFeature.State(step: .welcome)
         }
 
         await store.send(.scenePhaseChanged(.active))
+        await store.receive(\.sharedRouteReceived)
         await store.finish()
-        #expect(takes.value == 0)
+        #expect(takes.value == 1, "Taken, so it doesn't open at a later `.active`")
+        #expect(store.state.selectedTab == .rides)
+        #expect(store.state.routes.path.isEmpty)
+        #expect(store.state.pendingSharedStravaRouteID == nil)
+    }
+
+    @Test("Not onboarded, before `.task` has presented onboarding, a shared route is dropped")
+    func notOnboardedAheadOfTaskDropsTheRoute() async {
+        let (store, _) = makeStore(connected: false, onboarded: false, inbox: Self.shared(ago: 60))
+
+        await store.send(.scenePhaseChanged(.active))
+        await store.receive(\.sharedRouteReceived)
+        await store.finish()
+        #expect(store.state.selectedTab == .rides)
+        #expect(store.state.settings.path.isEmpty)
+        #expect(store.state.pendingSharedStravaRouteID == nil)
     }
 
     @Test("Not connected: S12.1 opens with the reason, and its connect opens the route")
@@ -158,7 +178,7 @@ struct AppSharedRouteTests {
         #expect(store.state.selectedTab == .settings)
     }
 
-    @Test("Changing tab without connecting drops the shared route")
+    @Test("Changing tab without connecting drops the shared route, and S12.1 stops giving the reason")
     func changingTabDropsTheRoute() async {
         let (store, _) = makeStore(connected: false, inbox: nil)
 
@@ -167,5 +187,7 @@ struct AppSharedRouteTests {
             $0.selectedTab = .rides
             $0.pendingSharedStravaRouteID = nil
         }
+        #expect(store.state.settings.path.count == 1, "S12.1 stays on the Settings stack")
+        #expect(store.state.settings.path.last?.stravaAccount?.connectReason == nil)
     }
 }

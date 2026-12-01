@@ -21,10 +21,16 @@ enum SharedRouteInbox {
     static let appGroup = "group.xyz.acmeapps.ride"
     private static let key = "sharedRoute"
 
-    /// The App Group's defaults. Nil only when the entitlement is missing, a build fault.
+    /// The App Group's defaults. Nil only when the entitlement is missing, a build fault. Checked
+    /// through the group's container: without the entitlement `UserDefaults(suiteName:)` still
+    /// answers, with a suite private to the process, so the app would never see the route.
     static var defaults: UserDefaults? {
-        let defaults = UserDefaults(suiteName: appGroup)
-        if defaults == nil { logger.fault("App Group \(appGroup, privacy: .public) unavailable") }
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil,
+              let defaults = UserDefaults(suiteName: appGroup)
+        else {
+            logger.fault("App Group \(appGroup, privacy: .public) unavailable")
+            return nil
+        }
         return defaults
     }
 

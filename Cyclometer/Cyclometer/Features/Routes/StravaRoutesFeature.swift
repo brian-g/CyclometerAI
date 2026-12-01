@@ -149,8 +149,9 @@ struct StravaRoutesFeature {
         case rowTapped(String)
         /// A route shared from another app (#678), which the tab may never have listed.
         case openSharedRoute(stravaRouteID: String)
-        /// The cache, read for a shared route before it opens.
-        case sharedRouteCacheRead(stravaRouteID: String, [RouteSummary])
+        /// The cache, read for a shared route before it opens. Nil when the read failed: the
+        /// copies already held stay, as after a failed `loadCached`.
+        case sharedRouteCacheRead(stravaRouteID: String, [RouteSummary]?)
         case routeFetched(String, Result<RouteSummary, StravaRouteFetchError>)
         /// S20 found a route gone from Strava (404) and deleted it: drop its row.
         case routeGone(stravaRouteID: String)
@@ -294,19 +295,19 @@ struct StravaRoutesFeature {
                 // still opening: the rider has since chosen this route in another app.
                 state.opening = id
                 return .run { [persistenceClient] send in
-                    let cached: [RouteSummary]
+                    let cached: [RouteSummary]?
                     do {
                         cached = try await persistenceClient.fetchStravaRoutes()
                     } catch {
                         logger.error("fetchStravaRoutes failed: \(error.localizedDescription, privacy: .public)")
-                        cached = []
+                        cached = nil
                     }
                     await send(.sharedRouteCacheRead(stravaRouteID: id, cached))
                 }
                 .cancellable(id: CancelID.open, cancelInFlight: true)
 
             case let .sharedRouteCacheRead(id, routes):
-                state.cached = Self.unexpired(routes, now: date.now)
+                if let routes { state.cached = Self.unexpired(routes, now: date.now) }
                 state.opening = nil
                 return open(id, &state)
 

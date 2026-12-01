@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 /// the sheet asks the rider to (UX.md §S19).
 final class ShareViewController: UIViewController {
     private lazy var host = UIHostingController(rootView: rootView(.reading))
+    /// Reading what was shared. Closed while it runs, nothing is left for the app.
+    private var reading: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -19,8 +21,9 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
 
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        Task {
+        reading = Task {
             let link = await Self.link(in: items)
+            guard !Task.isCancelled else { return }
             if case .route(let id) = link, let defaults = SharedRouteInbox.defaults {
                 SharedRouteInbox.put(SharedRoute(stravaRouteID: id, sharedAt: .now), in: defaults)
             }
@@ -30,6 +33,7 @@ final class ShareViewController: UIViewController {
 
     private func rootView(_ outcome: ShareRouteView.Outcome) -> ShareRouteView {
         ShareRouteView(outcome: outcome) { [weak self] in
+            self?.reading?.cancel()
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
     }
@@ -38,11 +42,16 @@ final class ShareViewController: UIViewController {
     /// the route's URL alone; other apps may send it as text, or as the item's content text.
     private static func link(in items: [NSExtensionItem]) async -> StravaRouteLink {
         let providers = items.flatMap { $0.attachments ?? [] }
+        // A URL item usually loads as a URL, but a provider may hand it over as its bytes or a string.
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-            if let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
-                let link = StravaRouteLink(url: url)
-                if link != .unsupported { return link }
+            let link: StravaRouteLink
+            switch try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) {
+            case let url as URL: link = StravaRouteLink(url: url)
+            case let data as Data: link = URL(dataRepresentation: data, relativeTo: nil).map(StravaRouteLink.init(url:)) ?? .unsupported
+            case let string as String: link = StravaRouteLink(text: string)
+            default: link = .unsupported
             }
+            if link != .unsupported { return link }
         }
         var texts = items.compactMap { $0.attributedContentText?.string }
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {

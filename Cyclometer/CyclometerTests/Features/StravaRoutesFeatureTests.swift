@@ -547,6 +547,22 @@ struct StravaRoutesFeatureTests {
         await store.receive(.delegate(.open(cached)))
     }
 
+    @Test("A failed cache read for a shared route keeps the copies already held, which still open offline")
+    func sharedCacheReadFailureKeepsHeldCopies() async {
+        let cached = Self.cached("a", age: 3 * 24 * Self.hour)
+        var persistence = PersistenceClient.mock()
+        persistence.fetchStravaRoutes = { throw CocoaError(.fileReadUnknown) }
+        let store = makeStore({ $0.cached = ["a": cached] },
+                              strava: Self.strava(routeGPXError: URLError(.notConnectedToInternet)),
+                              persistence: persistence)
+
+        await store.send(.openSharedRoute(stravaRouteID: "a"))
+        await store.receive(.sharedRouteCacheRead(stravaRouteID: "a", nil))
+        #expect(store.state.cached == ["a": cached])
+        await store.receive(.routeFetched("a", .failure(.failed)))
+        await store.receive(.delegate(.open(cached)))
+    }
+
     @Test("Without read_all, a route Strava answers 404 for says private routes need permission")
     func sharedPrivateWithoutReadAll() async {
         let store = makeStore(scopes: ["read", "activity:write"], strava: Self.strava())
