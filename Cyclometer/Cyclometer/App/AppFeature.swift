@@ -29,6 +29,11 @@ struct AppFeature {
     @Dependency(\.date) var date
     @Dependency(\.healthKitClient) var healthKitClient
     @Dependency(\.stravaAuth) var stravaAuth
+    @Dependency(\.sharedRouteInbox) var sharedRouteInbox
+
+    /// How long a route shared to Acme Ride waits for the app (#678). Later than this, the rider
+    /// has moved on, and the app opens where they left it.
+    static let sharedRouteLifetime: TimeInterval = 10 * 60
 
     @ObservableState
     struct State: Equatable {
@@ -48,6 +53,12 @@ struct AppFeature {
         var settings: SettingsFeature.State = SettingsFeature.State()
         /// Strava uploads, which outlive S10 (#630).
         var syncQueue: SyncQueueFeature.State = SyncQueueFeature.State()
+        /// A route shared from Strava, waiting on S12.1's connect (#678). Dropped when the rider
+        /// leaves S12.1 or changes tab without connecting.
+        var pendingSharedStravaRouteID: String? = nil
+        /// A route shared from Strava during a ride or its S10, held until S10 closes (#678): the
+        /// tab doesn't change under the dashboard. A later share replaces it.
+        var heldSharedStravaRouteID: String? = nil
 
         // ── Store recovery (#206) ────────────────────────────────────────────────
         /// Which store failed to open at launch, as S14 and S19 show it.
@@ -59,6 +70,11 @@ struct AppFeature {
         /// to the stores a reset would replace.
         var isRideInProgress: Bool {
             activeRide != nil || startSheet?.pendingRideId != nil
+        }
+
+        /// A ride recording, or its S10 waiting on or showing (#678): a shared route is held.
+        var isRideOrSummaryUp: Bool {
+            activeRide != nil || pendingRideSummary != nil || rideSummary != nil
         }
 
         // ── Screen power management (#110) ───────────────────────────────────────
@@ -93,6 +109,8 @@ struct AppFeature {
         /// (`CFBundleDocumentTypes`), which the app imports through the same path as the in-app
         /// picker, or Strava's sign-in redirect from the Strava app (`CFBundleURLTypes`).
         case urlOpened(URL)
+        /// What the share extension left in `SharedRouteInbox`, taken as the app became active (#678).
+        case sharedRouteReceived(SharedRoute)
         case startRideButtonTapped
         case startSheet(PresentationAction<StartSheetFeature.Action>)
         case rideSummary(PresentationAction<RideSummaryFeature.Action>)
@@ -234,6 +252,7 @@ struct AppFeature {
 
             case .tabSelected(let tab):
                 state.selectedTab = tab
+                Self.dropPendingSharedRoute(&state)
                 return .none
 
             case .urlOpened(let url):
@@ -249,6 +268,7 @@ struct AppFeature {
                 }
                 // GPX is the only declared document type, so any file arriving here is a route.
                 state.selectedTab = .routes
+                Self.dropPendingSharedRoute(&state)
                 // Straight to the list: a route detail left on the stack would hide the row
                 // the import is about to insert, and the failure alert with it.
                 state.routes.path.removeAll()
@@ -256,6 +276,19 @@ struct AppFeature {
                 // security-scoped read, the re-entrancy guard and both alert paths, and an
                 // in-place open is scoped exactly like a picked file.
                 return .send(.routes(.fileSelected(url)))
+
+            case .sharedRouteReceived(let route):
+                // Dropped over onboarding (UX.md §S19). The stored flag, not `onboarding`: the launch's
+                // first `.active` can arrive before `.task` presents onboarding.
+                guard state.preferences.hasCompletedOnboarding, state.onboarding == nil,
+                      date.now.timeIntervalSince(route.sharedAt) < Self.sharedRouteLifetime
+                else { return .none }
+                // Mid-ride or on S10, the route waits for S10 to close, however long the ride.
+                guard !state.isRideOrSummaryUp else {
+                    state.heldSharedStravaRouteID = route.stravaRouteID
+                    return .none
+                }
+                return Self.receiveSharedRoute(route.stravaRouteID, in: &state)
 
             case .startRideButtonTapped:
                 return presentStartSheet(&state)
@@ -329,7 +362,7 @@ struct AppFeature {
                 // not `reloadRides`: ActiveRideFeature's own finish effect (flush → GPX
                 // export → finalizeRide) is a separate effect racing this one, so the
                 // write is very often still in flight at this exact moment.
-                guard let finishedRideId else { return endRide }
+                guard let finishedRideId else { return .merge(endRide, Self.releaseHeldSharedRoute(&state)) }
                 // S10 for the ride just ended (#249). It waits for that finalize itself, and
                 // for the dashboard to have slid away (#365).
                 state.pendingRideSummary = RideSummaryFeature.State(rideId: finishedRideId)
@@ -355,7 +388,9 @@ struct AppFeature {
                 let sendsToHealth = choices[.appleHealth] ?? false
                 let sendsToStrava = choices[.service(.strava)] ?? false
                 let isLoaded = summary.load == .loaded
-                return .run { [persistenceClient, clock] send in
+                // A route shared during the ride or on S10 opens now (#678).
+                let held = Self.releaseHeldSharedRoute(&state)
+                return .merge(held, .run { [persistenceClient, clock] send in
                     // Only a finalized ride is sent anywhere, and S10 can close before its finalize
                     // lands. One that never does is closed out at next launch, owed its workout as
                     // the choice just remembered says, and isn't uploaded.
@@ -382,7 +417,7 @@ struct AppFeature {
                     // Writes this ride's workout if it's owed one, and retries any older ride's
                     // that failed (#277).
                     await RideHealthWorkout.backfill()
-                }
+                })
 
             case .rideSummary(.presented(.delegate(.serviceConnected))):
                 // A Reconnect from Sync To (#631) sends what was waiting on Strava, as S12.1's does.
@@ -393,7 +428,7 @@ struct AppFeature {
                 // being deleted. Deleted through the Rides tab, which drops its row at once (#452).
                 guard let id = state.rideSummary?.rideId else { return .none }
                 state.rideSummary = nil
-                return .send(.rides(.deleteRecordedRide(id)))
+                return .merge(.send(.rides(.deleteRecordedRide(id))), Self.releaseHeldSharedRoute(&state))
 
             case .rideSummary:
                 return .none
@@ -510,11 +545,14 @@ struct AppFeature {
                 // resumes at launch: this runs for the launch's first `.active`, and not from `.task`,
                 // whose `finish()` would cancel a long upload with it.
                 // Strava data past seven days is deleted, at launch and each return (PRD §8.12).
+                // A route shared to Acme Ride opens (#678), or is dropped over onboarding
+                // (`sharedRouteReceived`).
                 let settings = Effect<Action>.merge(
                     .send(.settings(.appBecameActive)),
                     setPairingScansSuspended(false),
                     state.preferences.canUploadToStrava ? .send(.syncQueue(.resume)) : .none,
-                    purgeExpiredStravaData()
+                    purgeExpiredStravaData(),
+                    takeSharedRoute()
                 )
                 // ActivityKit refuses a request from the background, so a ride that started or
                 // resumed there gets its Live Activity now (#308). The ride decides whether it needs one.
@@ -664,6 +702,23 @@ struct AppFeature {
                 // until then (PRD §8.12). S10's Sync To Reconnect does the same (#631).
                 return .send(.syncQueue(.resume))
 
+            // A shared route waiting on S12.1 opens once its sign-in has finished connected and
+            // S12.1 has nothing more to say (#678). A sign-in missing a permission raises #669's
+            // alert first: the route waits for it, and opens when the rider closes it, or after
+            // its Sign In Again finishes. Opening at once would leave the alert on a hidden tab.
+            case .settings(.path(.element(id: let id, action: .stravaAccount(.connectFinished)))),
+                 .settings(.path(.element(id: let id, action: .stravaAccount(.alert(.dismiss))))):
+                guard let routeID = state.pendingSharedStravaRouteID,
+                      state.preferences.stravaAccount != nil,
+                      state.settings.path[id: id, case: \.stravaAccount]?.alert == nil
+                else { return .none }
+                return Self.openSharedRoute(routeID, in: &state)
+
+            case .settings(.path(.popFrom)):
+                // Left S12.1 without connecting: the shared route doesn't open later (#678).
+                Self.dropPendingSharedRoute(&state)
+                return .none
+
             case .rides, .routes, .settings, .syncQueue, .activeRide, .onboarding:
                 return .none
             }
@@ -701,6 +756,7 @@ struct AppFeature {
         state.activeRide = activeRide
         state.isDashboardPresented = true
         state.selectedTab = .rides
+        dropPendingSharedRoute(&state)
     }
 
     /// Presents S05.1. Shared by the toolbar's Start Ride and S20's "Use This Route" (#195), so
@@ -802,6 +858,55 @@ struct AppFeature {
             await bleCSCClient.setPairingScansSuspended(suspended)
             await variaRadarClient.setPairingScansSuspended(suspended)
             await bleHRClient.setPairingScansSuspended(suspended)
+        }
+    }
+
+    /// The route the share extension left, if any (#678).
+    private func takeSharedRoute() -> Effect<Action> {
+        .run { [sharedRouteInbox] send in
+            guard let route = sharedRouteInbox.take() else { return }
+            await send(.sharedRouteReceived(route))
+        }
+    }
+
+    /// A shared route the app can show now (#678): its S20, or S12.1 first when Strava isn't
+    /// connected, with a reason; S12.1's connect then opens the route.
+    private static func receiveSharedRoute(_ stravaRouteID: String, in state: inout State) -> Effect<Action> {
+        guard state.preferences.stravaAccount != nil else {
+            state.pendingSharedStravaRouteID = stravaRouteID
+            state.selectedTab = .settings
+            var account = AccountsFeature.State()
+            account.connectReason = AccountsFeature.sharedRouteReason
+            state.settings.path = StackState([.stravaAccount(account)])
+            return .none
+        }
+        return openSharedRoute(stravaRouteID, in: &state)
+    }
+
+    /// The route held through a ride and its S10, now that S10 has closed (#678).
+    private static func releaseHeldSharedRoute(_ state: inout State) -> Effect<Action> {
+        guard let stravaRouteID = state.heldSharedStravaRouteID else { return .none }
+        state.heldSharedStravaRouteID = nil
+        return receiveSharedRoute(stravaRouteID, in: &state)
+    }
+
+    /// S20 for a shared Strava route (#678), from the Routes tab's Strava list, so Back lands
+    /// there. The Strava tab opens it as it would a row: a cached copy, or a fetch.
+    private static func openSharedRoute(_ stravaRouteID: String, in state: inout State) -> Effect<Action> {
+        state.pendingSharedStravaRouteID = nil
+        state.selectedTab = .routes
+        state.routes.path.removeAll()
+        state.routes.source = .strava
+        return .send(.routes(.strava(.openSharedRoute(stravaRouteID: stravaRouteID))))
+    }
+
+    /// The rider left S12.1 or its tab without connecting (#678): the shared route won't open, and
+    /// an S12.1 still on the Settings stack stops saying a connect opens it.
+    private static func dropPendingSharedRoute(_ state: inout State) {
+        guard state.pendingSharedStravaRouteID != nil else { return }
+        state.pendingSharedStravaRouteID = nil
+        for id in state.settings.path.ids {
+            state.settings.path[id: id, case: \.stravaAccount]?.connectReason = nil
         }
     }
 

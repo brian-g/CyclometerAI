@@ -506,6 +506,98 @@ struct StravaRoutesFeatureTests {
         await aged.receive(.routeFetched("old", .failure(.failed)))
         #expect(aged.state.alert != nil, "Not opened: the rider is told Strava can't be reached")
     }
+
+    // MARK: - A route shared from another app (#678)
+
+    @Test("A shared route with a fresh cached copy opens it without a fetch, though the tab never appeared")
+    func sharedFreshCached() async {
+        let cached = Self.cached("a", age: Self.hour)
+        var strava = Self.strava()
+        strava.routeGPX = { _ in Issue.record("A fresh copy needs no fetch"); return Data() }
+        let store = makeStore(strava: strava, persistence: .mock(stravaRoutes: [cached]))
+
+        await store.send(.openSharedRoute(stravaRouteID: "a")) { $0.opening = "a" }
+        await store.receive(\.sharedRouteCacheRead) {
+            $0.opening = nil
+            $0.cached = ["a": cached]
+        }
+        await store.receive(.delegate(.open(cached)))
+    }
+
+    @Test("A shared route not in the cache is fetched, named by its GPX, and opens")
+    func sharedUncached() async {
+        let store = makeStore(strava: Self.strava(gpx: ["a": Self.gpx]))
+
+        await store.send(.openSharedRoute(stravaRouteID: "a")) { $0.opening = "a" }
+        await store.receive(\.sharedRouteCacheRead)
+        await store.receive(\.routeFetched) { $0.opening = nil }
+        await store.receive(\.delegate.open)
+        #expect(store.state.cached["a"]?.name == "GPX Name")
+    }
+
+    @Test("Offline, a shared route's unexpired cached copy still opens")
+    func sharedOfflineCached() async {
+        let cached = Self.cached("a", age: 3 * 24 * Self.hour)
+        let store = makeStore(strava: Self.strava(routeGPXError: URLError(.notConnectedToInternet)),
+                              persistence: .mock(stravaRoutes: [cached]))
+
+        await store.send(.openSharedRoute(stravaRouteID: "a"))
+        await store.receive(\.sharedRouteCacheRead)
+        await store.receive(.routeFetched("a", .failure(.failed)))
+        await store.receive(.delegate(.open(cached)))
+    }
+
+    @Test("A failed cache read for a shared route keeps the copies already held, which still open offline")
+    func sharedCacheReadFailureKeepsHeldCopies() async {
+        let cached = Self.cached("a", age: 3 * 24 * Self.hour)
+        var persistence = PersistenceClient.mock()
+        persistence.fetchStravaRoutes = { throw CocoaError(.fileReadUnknown) }
+        let store = makeStore({ $0.cached = ["a": cached] },
+                              strava: Self.strava(routeGPXError: URLError(.notConnectedToInternet)),
+                              persistence: persistence)
+
+        await store.send(.openSharedRoute(stravaRouteID: "a"))
+        await store.receive(.sharedRouteCacheRead(stravaRouteID: "a", nil))
+        #expect(store.state.cached == ["a": cached])
+        await store.receive(.routeFetched("a", .failure(.failed)))
+        await store.receive(.delegate(.open(cached)))
+    }
+
+    @Test("Without read_all, a row's 404 still says the route was deleted: the list holds public routes only")
+    func rowGoneWithoutReadAll() async {
+        let store = makeStore({ $0.rows = [Self.ride("a")] }, scopes: ["read", "activity:write"], strava: Self.strava())
+
+        await store.send(.rowTapped("a"))
+        await store.receive(.routeFetched("a", .failure(.gone))) {
+            $0.opening = nil
+            $0.rows = []
+            $0.alert = AlertState {
+                TextState("Route Not on Strava")
+            } actions: {
+                ButtonState(role: .cancel) { TextState("OK") }
+            } message: {
+                TextState("This route was deleted on Strava, or is private.")
+            }
+        }
+    }
+
+    @Test("Without read_all, a route Strava answers 404 for says private routes need permission")
+    func sharedPrivateWithoutReadAll() async {
+        let store = makeStore(scopes: ["read", "activity:write"], strava: Self.strava())
+
+        await store.send(.openSharedRoute(stravaRouteID: "a"))
+        await store.receive(\.sharedRouteCacheRead)
+        await store.receive(.routeFetched("a", .failure(.gone))) {
+            $0.opening = nil
+            $0.alert = AlertState {
+                TextState("Can't Open Route")
+            } actions: {
+                ButtonState(role: .cancel) { TextState("OK") }
+            } message: {
+                TextState(StravaRoutesFeature.privateRoutesMessage)
+            }
+        }
+    }
 }
 
 extension ImportedRoute {

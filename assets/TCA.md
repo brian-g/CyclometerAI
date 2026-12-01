@@ -2,6 +2,7 @@
 **Version:** 1.2  
 **Date:** 2026-05-21  
 **Updated:** 2026-05-22 - HKWorkout write at ride end; SyncClient + RideSummaryFeature spec; service sync from S10  
+**Updated:** 2026-11-30 - §8 the share extension (#678): `CyclometerShare/` (target `CyclometerShareExtension`), `SharedRouteInbox` (App Group hand-off) and its client, `StravaRouteLink`, `ShareRouteView`; `RouteLibrary`'s read moved to `RouteLibrary+Load`; `StravaRoutesFeature.openSharedRoute`, opened by `AppFeature` on `.active`  
 **Updated:** 2026-11-28 - §4.15 as built (#634): `StravaRoutesFeature` (S19's Strava tab), `StravaRouteCache` shared with S20's refetch, the purge and disconnect deleting cached Strava routes, OQ-S4 on S05.1 and the ride; §8 `RouteRow`, `MapThumbnail`; the Strava tab's filter, sharing the Local tab's sheet and chips  
 **Updated:** 2026-11-28 - §4.15 as built (#633): `StravaSegmentsFeature`, S15's `segments` child; `AppFeature`'s seven-day sweep of ride efforts; a refused refresh clears the caches  
 **Updated:** 2026-11-27 - §4.13 rewritten as built (#631): S10's Sync To, the close that commits it, no HKWorkout write at Finish  
@@ -1080,7 +1081,8 @@ Cyclometer/
 │   ├── Routes/                            // RoutesFeature/View, RouteDetail*, RouteFilter,
 │   │                                      // RouteLibrary, RoutesMapCamera, RouteWindFeature
 │   │                                      // (#561, also scoped by RideWeatherFeature),
-│   │                                      // StravaRoutesFeature/View (S19's Strava tab, #634)
+│   │                                      // StravaRoutesFeature/View (S19's Strava tab, #634),
+│   │                                      // RouteLibrary+Load, ShareExtension/ShareRouteView (#678)
 │   ├── Settings/                          // SettingsFeature/View, DeviceManagement*, Accounts* (S12.1)
 │   └── Onboarding/                        // Onboarding*, Welcome*, SensorPairing*
 │
@@ -1091,7 +1093,8 @@ Cyclometer/
 │   │                                      // StravaConfig (#626); StravaClient(+Mock), StravaAPI, StravaWire,
 │   │                                      // StravaModels, StravaRateLimit, StravaGzip (#627);
 │   │                                      // StravaCachePolicy, StravaRouteCache, EncodedPolyline (#634);
-│   │                                      // StravaPermission (#669)
+│   │                                      // StravaPermission (#669); StravaRouteLink (#678)
+│   ├── SharedRouteInbox/                  // SharedRouteInbox (App Group defaults), SharedRouteInboxClient (#678)
 │   ├── Persistence/                       // PersistenceClient, Ride/RoutePersistenceActor,
 │   │                                      // SwiftDataStack, CoreDataStack, RideDataBuffer,
 │   │                                      // TrackPointMO, CyclometerTimeSeries.xcdatamodeld
@@ -1121,6 +1124,19 @@ exception set on the `Cyclometer` folder in `project.pbxproj`: `LiveActivity/Rid
 `Assets.xcassets` and the D-DIN font. Keep that set free of app-only types (TCA, features, clients):
 the extension build fails on the first one, which is how `UnitSystem`'s pace helpers came to live in
 `Speed/UnitSystem+Pace.swift`.
+
+The `CyclometerShare/` folder is the share extension (target `CyclometerShareExtension`, #678):
+`ShareViewController`, its `Info.plist` (activation on one web URL or text) and entitlements. Like the
+widgets it compiles app files through the same exception set: `StravaRouteLink`, `SharedRouteInbox`,
+`ShareRouteView`, `RouteLibrary` (its symbol; the read is in `RouteLibrary+Load` for this reason),
+`SheetCloseButton`, `Logger+Cyclometer` and `Assets.xcassets`. The extension and the app share the App
+Group `group.xyz.acmeapps.ride`: the extension leaves a Strava route's id in its defaults
+(`SharedRouteInbox.put`), and `AppFeature` takes it on each `.active` through `SharedRouteInboxClient`.
+A route shared in the last ten minutes (`AppFeature.sharedRouteLifetime`) goes to
+`StravaRoutesFeature.openSharedRoute` on the Strava tab; with no account, S12.1 opens with a
+`connectReason`, and `pendingSharedStravaRouteID` waits for its `connectFinished` (or, when that raised
+#669's permissions alert, the alert's dismissal). During a ride or its S10 (`isRideOrSummaryUp`) the route
+is held in `heldSharedStravaRouteID` and released when S10 closes.
 
 Tests live in `Cyclometer/CyclometerTests/`, mirroring the top level only (`App/`, `Clients/`,
 `DesignSystem/`, `Export/`, `Features/`, `Models/`); within each folder they are flat, and

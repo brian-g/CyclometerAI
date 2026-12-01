@@ -1123,3 +1123,17 @@ in one run (`<uuid>.gpx`, which a bare-UUID match would have missed).
 harness (`scripts/strava-live-check.sh`) can read that fact directly. Ask Brian to recreate a fault on device only
 when the fault itself is under test, and only with steps a person can actually do: no timing windows under a second
 or two.
+
+---
+
+## A new snapshot suite needs a CI decision (2026-11-30, #678)
+
+**What happened.** I added `ShareRouteSnapshotTests` (a glass close button, drawn in the key window), recorded its
+references on the local test simulator, and pushed. CI ran it and both images failed on the runner.
+
+**Why I missed it.** The testing rule says snapshot suites are skipped in CI, and I took that as automatic. It isn't:
+`.github/workflows/tests.yml` lists each skipped suite by name, and some snapshot suites (AddWidgetSheet's) run
+there on purpose.
+
+**Rule.** When adding a snapshot suite, decide whether CI runs it, and if not, add it to the workflow's
+`-skip-testing` list in the same commit. Glass or key-window suites go on the list.
