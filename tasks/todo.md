@@ -3739,3 +3739,41 @@ Finish Ride still remembers the capsules, so "keep it, send it nowhere" turns th
 Review: Brian ran it on device: works. S10 suites (RideSummaryPresentation/Feature/Snapshot, AppFeature, RideDeletion)
 106/106. Full CyclometerTests 3500/3502: `RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` (8 s) and
 `RideSummaryFeatureTests/finishStatsNeverStored` (67 s under load) both pass alone; neither touches this change.
+
+---
+
+## #523 — App Intents foundation: entities, intent command bridge (M10.8)
+
+Branch: `523-intents-foundation` from `feature/app-intents`; the PR targets `feature/app-intents`, not `main`.
+M10.8 merges to `main` once, as a whole.
+
+Reconciliation: the issue and PRD §8.11 agree. Nothing exists yet: no `import AppIntents` anywhere.
+- `fetchRides` already returns finished rides only, newest first; `fetchRoutes` already excludes Strava routes (§8.12). No persistence changes.
+- `PersistenceClient.liveValue` is a `static let` opened on first use, not in the scene's `.task`, so entity queries should work on a background launch as-is. The only launch work in `.task` is `storeStatus`, BLE pairings, HealthKit auth, crash recovery and backfills, and none of it is needed by a query.
+- The store is built inside the `WindowGroup` closure today. It moves to `CyclometerApp`.
+- Files the widget extension shares are listed in `project.xcproj` (`RideActivityAttributes.swift`). #528 adds the intent files there; #523 only adds the shared protocol file.
+
+Plan:
+- [x] `Intents/IntentCommandCenterProtocol.swift` (shared with the extension through `project.xcproj`; Foundation-only): `IntentCommand`, `IntentRideSnapshot` (status, distance, elapsed, average speed), and `protocol IntentCommandCenterProtocol: Sendable` with `@MainActor send(_:)` and `@MainActor rideSnapshot`
+- [x] `Intents/IntentCommandCenter.swift`: a `@MainActor final class` holding `StoreOf<AppFeature>`, conforming to the protocol
+- [x] `AppFeature.Action.intent(IntentCommand)` and its reducer case
+- [x] `CyclometerApp`: `let store` built in `init`, the center registered with `AppDependencyManager.shared` in `init`, and `AppView(store: store)`
+- [x] `Intents/RideEntity.swift`: display = title, date, distance, duration (rider's units); `RideEntityQuery` with by id (filtered from `fetchRides`), suggested = 10 most recent, string search on title, and `EntityPropertyQuery` on `startedAt`
+- [x] `Intents/RouteEntity.swift`: display = name, distance, elevation gain; `RouteEntityQuery` with by id (`fetchRouteSummary`), suggested = all routes newest first, string search on name
+- [x] Every `@Dependency` in Intents/ qualified (`Dependencies.Dependency` / `AppIntents.Dependency`)
+- [x] Tests: entity queries against `PersistenceClient` mocks (by id, missing id, suggested order and limit, string search, date comparators); `IntentCommandCenter` sends `.intent` to a `TestStore`; snapshot from a seeded active and paused ride, and nil with no ride
+- [ ] Device: force-quit the app, run Shortcuts' "Find Rides" (generated from the `EntityPropertyQuery`) with a date filter, then "Find Routes", and get results with no scene ever created
+
+Decided (Brian, option 1): `IntentCommand` starts with one case, `pauseRide`, mapped to the dashboard's existing pause, with no intent or dialog yet (#524 adds those). Each later issue adds its own case, and the exhaustive switch makes the reducer handle it.
+
+Progress: built (app and extension; the extension compiles the shared protocol file). The built app's `Metadata.appintents`
+lists `RideEntity`/`RideEntityQuery`/`RouteEntity`/`RouteEntityQuery` and `startDate`. 18/18 new tests pass
+(RideEntityQuery, RouteEntityQuery, IntentCommandCenter). `EntityQuerySort` has no public init, so the date-query tests drive
+an `oldestFirst:` overload, and the one-line `sortedBy` mapping onto it is covered by the device check only.
+By id for routes filters `fetchRoutes` (one fetch, can't return a Strava route) rather than calling `fetchRouteSummary` per id.
+`RouteEntityQuery` is also `EnumerableEntityQuery`: without a property or enumerable query Shortcuts generates no
+"Find Routes". 19/19 tests pass with its `allEntities()` test.
+- [x] Device: Brian verified Find Rides (date filters, sort order) and Find Routes after a force-quit, and launch is unchanged
+
+Review: Brian verified on device. Full CyclometerTests 3520/3521: `RideSummaryFeatureTests/finishStatsNeverStored` failed at
+75 s under load and passes alone (0.08 s), as in the #670 run; it doesn't touch this change. PR into `feature/app-intents`.

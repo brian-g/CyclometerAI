@@ -44,6 +44,7 @@
             "Assets.xcassets",
             "Features/ActiveRide/LiveActivity/RideActivityAttributes.swift",
             "Features/ActiveRide/LiveActivity/RideLockScreenView.swift",
+            "Intents/IntentCommandCenterProtocol.swift",
             "Models/UnitSystem.swift",
             "Resources/Fonts/D-DINCondensed.otf",
             "UI/Components/HeroNumber/HeroNumber.swift",

@@ -1,0 +1,145 @@
+import Testing
+import Foundation
+import AppIntents
+import ComposableArchitecture
+@testable import Cyclometer
+
+/// `RideEntityQuery` against a mock `PersistenceClient` (#523). The mock returns rides in the
+/// order given, as `fetchRides` returns them: finished only, newest first.
+@MainActor
+@Suite("RideEntityQuery")
+struct RideEntityQueryTests {
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+
+    /// 2026-11-28 09:00 UTC, a Saturday.
+    static let saturday = Date(timeIntervalSince1970: 1_795_338_000)
+    static let day: TimeInterval = 86_400
+
+    /// Twelve rides a day apart, newest first, so `suggestedCount` has something to cut.
+    static let rides: [RideListSummary] = (0..<12).map { index in
+        RideListSummary(
+            id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", index))!,
+            title: index == 3 ? "Hill Repeats" : "Morning Ride \(index)",
+            startedAt: saturday.addingTimeInterval(-Double(index) * day),
+            distanceMeters: 20_000 + Double(index) * 1_000,
+            durationSeconds: 3_600
+        )
+    }
+
+    func query<T>(
+        rides: [RideListSummary] = Self.rides,
+        _ operation: (RideEntityQuery) async throws -> T
+    ) async throws -> T {
+        try await withDependencies {
+            $0.persistenceClient = .mock(rides: rides)
+            $0.calendar = Self.calendar
+            $0.defaultFileStorage = .inMemory
+        } operation: {
+            try await operation(RideEntityQuery())
+        }
+    }
+
+    @Test("By id: returns the rides asked for and leaves out an id with no ride")
+    func entitiesForIdentifiers() async throws {
+        let missing = UUID()
+        let found = try await query { try await $0.entities(for: [Self.rides[4].id, missing, Self.rides[1].id]) }
+        #expect(Set(found.map(\.id)) == [Self.rides[4].id, Self.rides[1].id])
+    }
+
+    @Test("Suggested: the ten most recent, newest first")
+    func suggestedEntities() async throws {
+        let suggested = try await query { try await $0.suggestedEntities() }
+        #expect(suggested.map(\.id) == Self.rides.prefix(RideEntityQuery.suggestedCount).map(\.id))
+    }
+
+    @Test("String search matches the title, ignoring case")
+    func stringSearch() async throws {
+        let found = try await query { try await $0.entities(matching: "hill") }
+        #expect(found.map(\.id) == [Self.rides[3].id])
+    }
+
+    @Test("The entity carries the ride's values")
+    func entityValues() async throws {
+        let ride = try #require(try await query { try await $0.entities(for: [Self.rides[2].id]) }.first)
+        #expect(ride.title == "Morning Ride 2")
+        #expect(ride.startDate == Self.rides[2].startedAt)
+        #expect(ride.distance == Measurement(value: 22_000, unit: .meters))
+        #expect(ride.duration == Measurement(value: 3_600, unit: .seconds))
+    }
+
+    // MARK: - Find Rides (start date)
+
+    @Test("\"Is\" a day finds the ride that started that calendar day")
+    func onDay() async throws {
+        // Late the same day: the comparator is the day, not the instant.
+        let found = try await query {
+            try await $0.entities(
+                matching: [.onDay(Self.saturday.addingTimeInterval(10 * 3_600))],
+                mode: .and, oldestFirst: false, limit: nil
+            )
+        }
+        #expect(found.map(\.id) == [Self.rides[0].id])
+    }
+
+    @Test("Before, after and between bound the start date")
+    func dateBounds() async throws {
+        let before = try await query {
+            try await $0.entities(matching: [.before(Self.rides[9].startedAt)], mode: .and, oldestFirst: false, limit: nil)
+        }
+        #expect(before.map(\.id) == [Self.rides[10].id, Self.rides[11].id])
+
+        let after = try await query {
+            try await $0.entities(matching: [.after(Self.rides[2].startedAt)], mode: .and, oldestFirst: false, limit: nil)
+        }
+        #expect(after.map(\.id) == [Self.rides[0].id, Self.rides[1].id])
+
+        let between = try await query {
+            try await $0.entities(
+                matching: [.between(Self.rides[5].startedAt, Self.rides[3].startedAt)],
+                mode: .and, oldestFirst: false, limit: nil
+            )
+        }
+        #expect(between.map(\.id) == [Self.rides[3].id, Self.rides[4].id, Self.rides[5].id])
+    }
+
+    @Test("All conditions must hold in .and; any one in .or")
+    func modes() async throws {
+        let conditions: [RideDateComparator] = [.after(Self.rides[6].startedAt), .before(Self.rides[4].startedAt)]
+        let all = try await query { try await $0.entities(matching: conditions, mode: .and, oldestFirst: false, limit: nil) }
+        #expect(all.map(\.id) == [Self.rides[5].id])
+
+        let any = try await query { try await $0.entities(matching: conditions, mode: .or, oldestFirst: false, limit: nil) }
+        #expect(any.count == Self.rides.count)
+    }
+
+    @Test("No condition finds every ride, in either mode")
+    func noConditions() async throws {
+        for mode in [RideEntityQuery.ComparatorMode.and, .or] {
+            let found = try await query { try await $0.entities(matching: [], mode: mode, oldestFirst: false, limit: nil) }
+            #expect(found.count == Self.rides.count)
+        }
+    }
+
+    @Test("Oldest first when asked, newest first otherwise, and honours the limit")
+    func sortAndLimit() async throws {
+        let oldest = try await query {
+            try await $0.entities(
+                matching: [], mode: .and,
+                oldestFirst: true, limit: 2
+            )
+        }
+        #expect(oldest.map(\.id) == [Self.rides[11].id, Self.rides[10].id])
+
+        let newest = try await query {
+            try await $0.entities(
+                matching: [], mode: .and,
+                oldestFirst: false, limit: 2
+            )
+        }
+        #expect(newest.map(\.id) == [Self.rides[0].id, Self.rides[1].id])
+    }
+}

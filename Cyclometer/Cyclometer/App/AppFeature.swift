@@ -102,6 +102,8 @@ struct AppFeature {
         /// waiting on it (#365).
         case dashboardDismissalCompleted
         case dashboardOpened
+        /// A command from an App Intent (PRD §8.11), sent through `IntentCommandCenter`.
+        case intent(IntentCommand)
         case rides(RidesFeature.Action)
         case routes(RoutesFeature.Action)
         case settings(SettingsFeature.Action)
@@ -313,6 +315,16 @@ struct AppFeature {
             case .dashboardOpened:
                 if state.activeRide != nil { state.isDashboardPresented = true }
                 return .none
+
+            case .intent(let command):
+                // Each command sends what the same tap sends, so an intent can't behave
+                // differently from the screen (PRD §8.11).
+                switch command {
+                case .pauseRide:
+                    // `ifLet` flags an action sent to a ride that isn't there.
+                    guard state.activeRide != nil else { return .none }
+                    return .send(.activeRide(.pauseTapped))
+                }
 
             case .activeRide(.finishAlert(.presented(.confirmFinish))):
                 let finishedRideId = state.activeRide?.rideId

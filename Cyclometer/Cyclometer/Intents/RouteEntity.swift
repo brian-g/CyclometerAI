@@ -1,0 +1,76 @@
+import AppIntents
+import ComposableArchitecture
+import Foundation
+
+/// A library route, as Shortcuts, Siri and Spotlight see it (PRD §8.11). A view of the row,
+/// never a copy. Strava routes are not entities: Strava forbids its data in a search index
+/// (§8.12), and `fetchRoutes` already leaves them out.
+struct RouteEntity: AppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: "Route",
+        numericFormat: "\(placeholder: .int) routes"
+    )
+    static let defaultQuery = RouteEntityQuery()
+
+    let id: UUID
+    @Property(title: "Name") var name: String
+    @Property(title: "Distance") var distance: Measurement<UnitLength>
+    /// Nil for a route with no `<ele>` (#252).
+    @Property(title: "Elevation Gain") var elevationGain: Measurement<UnitLength>?
+    /// The rider's units when the route was resolved, for `displayRepresentation` only.
+    let unitSystem: UnitSystem
+
+    init(_ route: RouteSummary, unitSystem: UnitSystem) {
+        self.id = route.id
+        self.unitSystem = unitSystem
+        self.name = route.name
+        self.distance = Measurement(value: route.distanceMeters, unit: .meters)
+        self.elevationGain = route.elevationGainMeters.map { Measurement(value: $0, unit: .meters) }
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        let distance = unitSystem.distance(fromMeters: self.distance.converted(to: .meters).value)
+            .formatted(.number.precision(.fractionLength(1)))
+        guard let elevationGain else {
+            return DisplayRepresentation(title: "\(name)", subtitle: "\(distance) \(unitSystem.distanceLabel)")
+        }
+        let gain = unitSystem.elevation(fromMeters: elevationGain.converted(to: .meters).value)
+            .formatted(.number.precision(.fractionLength(0)))
+        return DisplayRepresentation(
+            title: "\(name)",
+            subtitle: "\(distance) \(unitSystem.distanceLabel) · \(gain) \(unitSystem.elevationLabel) gain"
+        )
+    }
+}
+
+/// Library routes, most recently imported first, from `PersistenceClient.fetchRoutes`.
+/// `EnumerableEntityQuery` is Shortcuts' "Find Routes": the framework filters `allEntities()`
+/// in memory, which suits a library that the picker already lists in full.
+struct RouteEntityQuery: EntityStringQuery, EnumerableEntityQuery {
+    // AppIntents declares a `@Dependency` too; this is swift-dependencies'.
+    @Dependencies.Dependency(\.persistenceClient) private var persistenceClient
+
+    func entities(for identifiers: [UUID]) async throws -> [RouteEntity] {
+        // One fetch for any number of ids, and one that can't return a Strava route.
+        let wanted = Set(identifiers)
+        return try await routes().filter { wanted.contains($0.id) }
+    }
+
+    func allEntities() async throws -> [RouteEntity] {
+        try await routes()
+    }
+
+    func suggestedEntities() async throws -> [RouteEntity] {
+        try await routes()
+    }
+
+    func entities(matching string: String) async throws -> [RouteEntity] {
+        try await routes().filter { $0.name.localizedStandardContains(string) }
+    }
+
+    private func routes() async throws -> [RouteEntity] {
+        @SharedReader(.appPreferences) var preferences
+        let unitSystem = preferences.preferredUnit
+        return try await persistenceClient.fetchRoutes().map { RouteEntity($0, unitSystem: unitSystem) }
+    }
+}
