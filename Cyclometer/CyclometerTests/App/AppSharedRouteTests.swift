@@ -139,7 +139,7 @@ struct AppSharedRouteTests {
     }
 
     @Test("Not connected: S12.1 opens with the reason, and its connect opens the route")
-    func notConnectedConnectsFirst() async {
+    func notConnectedConnectsFirst() async throws {
         let (store, connect) = makeStore(connected: false, inbox: Self.shared(ago: 60))
 
         await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {
@@ -149,9 +149,10 @@ struct AppSharedRouteTests {
         let account = store.state.settings.path.last?.stravaAccount
         #expect(store.state.settings.path.count == 1)
         #expect(account?.connectReason == AccountsFeature.sharedRouteReason)
+        let id = try #require(store.state.settings.path.ids.last)
 
         connect()
-        await store.send(.settings(.delegate(.stravaConnected))) {
+        await store.send(.settings(.path(.element(id: id, action: .stravaAccount(.connectFinished(.connected(missing: []))))))) {
             $0.pendingSharedStravaRouteID = nil
             $0.selectedTab = .routes
             $0.routes.source = .strava
@@ -159,6 +160,67 @@ struct AppSharedRouteTests {
         await store.receive(\.routes.strava.openSharedRoute)
         await store.receive(\.routes.strava.delegate.open)
         #expect(store.state.routes.path.last?.route?.summary.stravaRouteID == Self.routeID)
+        await store.finish()
+    }
+
+    /// #669's alert names what the sign-in came back without. Opening the route at once would
+    /// switch tabs and leave the alert on Settings, unseen.
+    @Test("A connect missing a permission keeps the rider on S12.1's alert; closing it opens the route")
+    func connectMissingPermissionWaitsForTheAlert() async throws {
+        let (store, connect) = makeStore(connected: false, inbox: nil)
+
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60)))
+        let id = try #require(store.state.settings.path.ids.last)
+
+        connect()
+        let missing = StravaPermission.missing(from: Set(StravaConfig.requestedScopes).subtracting([StravaConfig.privateDataScope]))
+        try #require(!missing.isEmpty)
+        await store.send(.settings(.path(.element(id: id, action: .stravaAccount(.connectFinished(.connected(missing: missing)))))))
+        #expect(store.state.selectedTab == .settings)
+        #expect(store.state.pendingSharedStravaRouteID == Self.routeID)
+        #expect(store.state.settings.path[id: id]?.stravaAccount?.alert != nil)
+
+        await store.send(.settings(.path(.element(id: id, action: .stravaAccount(.alert(.dismiss)))))) {
+            $0.pendingSharedStravaRouteID = nil
+            $0.selectedTab = .routes
+            $0.routes.source = .strava
+        }
+        await store.receive(\.routes.strava.openSharedRoute)
+        await store.finish()
+    }
+
+    @Test("Shared during a ride, the route waits rather than switching tabs under the dashboard")
+    func rideHoldsTheRoute() async {
+        let (store, _) = makeStore(connected: true, inbox: nil) {
+            $0.activeRide = ActiveRideFeature.State(rideId: UUID(), recordingState: .active)
+        }
+
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {
+            $0.heldSharedStravaRouteID = Self.routeID
+        }
+        #expect(store.state.selectedTab == .rides)
+    }
+
+    @Test("Shared while S10 is up, the route waits for S10 to close, then opens")
+    func summaryHoldsTheRoute() async {
+        let (store, _) = makeStore(connected: true, inbox: nil) {
+            $0.rideSummary = RideSummaryFeature.State(rideId: UUID())
+        }
+
+        // Older than the inbox's ten minutes by the time S10 closes: a ride can take hours.
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {
+            $0.heldSharedStravaRouteID = Self.routeID
+        }
+        #expect(store.state.selectedTab == .rides)
+
+        await store.send(.rideSummary(.presented(.delegate(.deleteRide)))) {
+            $0.rideSummary = nil
+            $0.heldSharedStravaRouteID = nil
+            $0.selectedTab = .routes
+            $0.routes.source = .strava
+        }
+        await store.receive(\.routes.strava.openSharedRoute)
+        await store.receive(\.routes.strava.delegate.open)
         await store.finish()
     }
 

@@ -563,6 +563,24 @@ struct StravaRoutesFeatureTests {
         await store.receive(.delegate(.open(cached)))
     }
 
+    @Test("Without read_all, a row's 404 still says the route was deleted: the list holds public routes only")
+    func rowGoneWithoutReadAll() async {
+        let store = makeStore({ $0.rows = [Self.ride("a")] }, scopes: ["read", "activity:write"], strava: Self.strava())
+
+        await store.send(.rowTapped("a"))
+        await store.receive(.routeFetched("a", .failure(.gone))) {
+            $0.opening = nil
+            $0.rows = []
+            $0.alert = AlertState {
+                TextState("Route Not on Strava")
+            } actions: {
+                ButtonState(role: .cancel) { TextState("OK") }
+            } message: {
+                TextState("This route was deleted on Strava, or is private.")
+            }
+        }
+    }
+
     @Test("Without read_all, a route Strava answers 404 for says private routes need permission")
     func sharedPrivateWithoutReadAll() async {
         let store = makeStore(scopes: ["read", "activity:write"], strava: Self.strava())

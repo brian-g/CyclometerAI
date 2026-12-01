@@ -54,6 +54,8 @@ struct StravaRoutesFeature {
         /// The route whose GPX is being fetched, which shows a spinner on its row and holds
         /// other taps.
         var opening: String?
+        /// `opening`, when it came from another app's share sheet (#678): its 404 names `read_all`.
+        var openingSharedRoute: String?
         @Presents var alert: AlertState<Action.Alert>?
         /// The tab's own distance and gain filter; the Local tab's is the library's.
         var filter = RouteFilter()
@@ -294,6 +296,7 @@ struct StravaRoutesFeature {
                 // without a fetch, and an unexpired one offline, as a row's does. It replaces a row
                 // still opening: the rider has since chosen this route in another app.
                 state.opening = id
+                state.openingSharedRoute = id
                 return .run { [persistenceClient] send in
                     let cached: [RouteSummary]?
                     do {
@@ -309,26 +312,33 @@ struct StravaRoutesFeature {
             case let .sharedRouteCacheRead(id, routes):
                 if let routes { state.cached = Self.unexpired(routes, now: date.now) }
                 state.opening = nil
-                return open(id, &state)
+                let opened = open(id, &state)
+                // A fresh cached copy opened without a fetch, so no `routeFetched` will clear it.
+                if state.opening == nil { state.openingSharedRoute = nil }
+                return opened
 
             case let .routeFetched(id, .success(route)):
                 state.opening = nil
+                state.openingSharedRoute = nil
                 state.cached[id] = route
                 return .send(.delegate(.open(route)))
 
             case .routeFetched(let id, .failure(.gone)):
+                let isShared = state.openingSharedRoute == id
                 state.opening = nil
+                state.openingSharedRoute = nil
                 Self.drop(id, from: &state)
-                // Strava answers 404 for a private route without `read_all` as for a deleted one,
-                // so the scopes say which to name. A shared route is the likely case: the list
-                // shows public routes only without it (#678).
-                state.alert = state.isMissingPrivateRoutes
+                // Strava answers 404 for a private route without `read_all` as for a deleted one.
+                // Only a shared route can be private here (#678): without `read_all` the list
+                // holds public routes only, so a row's 404 means it was deleted.
+                state.alert = isShared && state.isMissingPrivateRoutes
                     ? Self.alert("Can't Open Route", Self.privateRoutesMessage)
                     : Self.alert("Route Not on Strava", "This route was deleted on Strava, or is private.")
                 return .none
 
             case .routeFetched(let id, .failure(.failed)):
                 state.opening = nil
+                state.openingSharedRoute = nil
                 // Offline, a cached copy still opens until it expires (PRD §8.12). Checked here
                 // too: `cached` was read when the tab appeared, and may have aged past it since.
                 if let cached = state.cached[id], let fetchedAt = cached.stravaFetchedAt,

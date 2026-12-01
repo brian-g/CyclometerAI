@@ -1134,7 +1134,9 @@ Group `group.xyz.acmeapps.ride`: the extension leaves a Strava route's id in its
 (`SharedRouteInbox.put`), and `AppFeature` takes it on each `.active` through `SharedRouteInboxClient`.
 A route shared in the last ten minutes (`AppFeature.sharedRouteLifetime`) goes to
 `StravaRoutesFeature.openSharedRoute` on the Strava tab; with no account, S12.1 opens with a
-`connectReason`, and `pendingSharedStravaRouteID` waits for its `stravaConnected`.
+`connectReason`, and `pendingSharedStravaRouteID` waits for its `connectFinished` (or, when that raised
+#669's permissions alert, the alert's dismissal). During a ride or its S10 (`isRideOrSummaryUp`) the route
+is held in `heldSharedStravaRouteID` and released when S10 closes.
 
 Tests live in `Cyclometer/CyclometerTests/`, mirroring the top level only (`App/`, `Clients/`,
 `DesignSystem/`, `Export/`, `Features/`, `Models/`); within each folder they are flat, and
