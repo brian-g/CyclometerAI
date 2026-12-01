@@ -59,6 +59,7 @@
 | 0.6.32 | 2026-11-29 | Brian / Claude | Strava scopes are checked at sign-in (#669). §8.12: the rider is told then what an unticked scope turns off, with Sign In Again; a sign-in without `activity:write` is not saved, so a connected account can always upload. |
 | 0.6.33 | 2026-11-30 | Brian / Claude | Only Finish Ride sends (#670). §8.12 Uploading: Strava and Apple Health go when the rider presses Finish Ride; S10 can't be swiped away, so a gesture never sends a ride or throws it away. UX.md §S10. |
 | 0.6.34 | 2026-12-01 | Brian / Claude | M10.8 review (#523–#529). §8.11: phrases say "Acme Ride", the display name `\(.applicationName)` resolves to. `ExportRideIntent` drops its `date` parameter: a ride from a given day comes from Shortcuts' "Find Rides" on start date. End finishes from a moving, paused or minimized ride and lands on S10, which is where the ride is sent (#670), not the finish. Only finished rides are indexed, and a store reset rebuilds the index. A background launch has the app's store but not crash recovery (#175), so a ride killed mid-ride answers "No ride in progress." until the app is opened. |
+| 0.6.35 | 2026-12-01 | Brian / Claude | §8.9.1 correction: not every speed sensor is hub-mounted. A combined speed and cadence sensor mounts on the rear chainstay, with magnets on the rear wheel's spokes (speed) and on the crank (cadence), and stays with the frame. Either way a speed sensor reads one wheel at a time, so circumference still belongs to the sensor and no wheelset entity is needed; with a combined sensor, swapping wheels of a different size means re-entering the value. DataModel.md §3.9 and OQDM9 follow. |
 
 ---
 
@@ -731,10 +732,14 @@ audience, or invented complexity?
 **Finding: it is invented complexity, and the entity is not needed — but for a more interesting
 reason than "riders only own one wheelset."**
 
-**1. Circumference is a property of the sensor, not of the bike.** Every BLE CSC speed sensor this
-app targets is hub-mounted, so the sensor is physically bound to exactly one wheel. It already *is*
-the wheel's identity. Garmin — the incumbent this app is measured against — models it exactly this
-way: wheel size is configured per speed sensor, not per bike or activity profile.
+**1. Circumference is a property of the sensor, not of the bike.** A BLE CSC speed sensor is
+mounted one of two ways. A speed-only sensor straps to the wheel's hub and travels with that wheel.
+A combined speed and cadence sensor (BLE.md §1) mounts on the rear chainstay and reads two magnets:
+one on the rear wheel's spokes for speed, one on the crank arm for cadence. It stays with the frame
+and reads whichever rear wheel is fitted. Either way a speed sensor reads exactly one wheel at a
+time, so the circumference it measures belongs to the sensor. Garmin — the incumbent this app is
+measured against — models it exactly this way: wheel size is configured per speed sensor, not per
+bike or activity profile.
 
 > "Wheel size does not matter unless you have a speed sensor, and if you have one (or more), then
 > wheel size setting is per sensor and not per profile."
@@ -745,11 +750,14 @@ way: wheel size is configured per speed sensor, not per bike or activity profile
 > conjunction with each other, they are completely separate."
 > — [mtbr forums, Edge 520/820](https://www.mtbr.com/gps-hrm-bike-computer/garmin-520-820-multiple-wheel-bike-profiles-1019414.html)
 
-**2. That makes the two-wheelset rider fall out for free.** A rider with a race wheelset and a
-training wheelset, each carrying its own sensor, gets two circumferences and two calibration
-histories without any wheelset concept existing. The remaining case — two wheelsets, one sensor —
-means moving the sensor and re-entering the value, which is the behaviour a Garmin Edge has today
-and which the same forums treat as normal ("most people only have one and will swap it between
+**2. That serves the two-wheelset rider without a wheelset entity.** A rider with a race wheelset
+and a training wheelset, each carrying its own hub-mounted sensor, gets two circumferences and two
+calibration histories without any wheelset concept existing. The remaining case — two wheelsets,
+one sensor — means re-entering the value when the wheels are swapped. With a hub-mounted sensor
+the rider also moves the sensor; with a chainstay-mounted combined sensor both wheels already pass
+the same sensor (each with its own spoke magnet), so only the value changes, and only if the two
+wheels' sizes differ. That is the behaviour a Garmin Edge has today, and the same forums treat it
+as normal ("most people only have one and will swap it between
 wheels/bikes"; the advice for multi-bike setups is simply to buy a sensor per wheel).
 
 **3. Target audience.** Cyclometer is a $10 one-time-purchase app for riders who want a legible
