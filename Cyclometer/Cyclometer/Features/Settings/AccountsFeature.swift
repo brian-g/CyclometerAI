@@ -195,6 +195,6 @@ extension AlertState where Action == AccountsFeature.Action.Alert {
             TextState("Cancel")
         }
     } message: {
-        TextState("Rides already uploaded stay on Strava. Segments and Strava routes shown in Cyclometer are removed.")
+        TextState("Rides already uploaded stay on Strava. Segments and Strava routes shown in Acme Ride are removed.")
     }
 }
