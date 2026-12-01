@@ -67,21 +67,19 @@ struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery {
         try await rides().filter { $0.title.localizedStandardContains(string) }
     }
 
-    static var properties: QueryProperties {
-        QueryProperties {
-            Property(\RideEntity.$startDate) {
-                EqualToComparator { RideDateComparator.onDay($0) }
-                LessThanComparator { RideDateComparator.before($0) }
-                GreaterThanComparator { RideDateComparator.after($0) }
-                IsBetweenComparator { RideDateComparator.between($0, $1) }
-            }
+    // Stored with the builder as the initial value: the App Intents metadata extractor reads that
+    // expression at build time, and Xcode 27.1's rejects a computed property returning it.
+    static let properties = QueryProperties {
+        Property(\RideEntity.$startDate) {
+            EqualToComparator { RideDateComparator.onDay($0) }
+            LessThanComparator { RideDateComparator.before($0) }
+            GreaterThanComparator { RideDateComparator.after($0) }
+            IsBetweenComparator { RideDateComparator.between($0, $1) }
         }
     }
 
-    static var sortingOptions: SortingOptions {
-        SortingOptions {
-            SortableBy(\RideEntity.$startDate)
-        }
+    static let sortingOptions = SortingOptions {
+        SortableBy(\RideEntity.$startDate)
     }
 
     func entities(
