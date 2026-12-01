@@ -121,20 +121,28 @@ struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery {
     }
 }
 
-/// One condition on a ride's start date, as Shortcuts' "Find Rides" builds it.
+/// One condition on a ride's start date, as Shortcuts' "Find Rides" builds it. Every bound is a
+/// calendar day, not an instant: a rider picks rides by day, and a date typed without a time
+/// could otherwise arrive as midnight and drop the end day's rides from "between".
 enum RideDateComparator: Equatable, Sendable {
-    /// Shortcuts' "is": the same calendar day, since no ride starts at the exact instant asked.
+    /// Shortcuts' "is".
     case onDay(Date)
+    /// Before that day starts.
     case before(Date)
+    /// After that day ends.
     case after(Date)
+    /// From the first day's start to the last day's end, both days included, in either order.
     case between(Date, Date)
 
     func matches(_ date: Date, in calendar: Calendar) -> Bool {
+        let start = { calendar.startOfDay(for: $0) }
+        let end = { (day: Date) in calendar.date(byAdding: .day, value: 1, to: start(day)) ?? day }
         switch self {
-        case .onDay(let day): calendar.isDate(date, inSameDayAs: day)
-        case .before(let bound): date < bound
-        case .after(let bound): date > bound
-        case .between(let lower, let upper): lower <= date && date <= upper
+        case .onDay(let day): return calendar.isDate(date, inSameDayAs: day)
+        case .before(let day): return date < start(day)
+        case .after(let day): return date >= end(day)
+        case .between(let first, let last):
+            return start(min(first, last)) <= date && date < end(max(first, last))
         }
     }
 }

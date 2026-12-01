@@ -3777,3 +3777,7 @@ By id for routes filters `fetchRoutes` (one fetch, can't return a Strava route) 
 
 Review: Brian verified on device. Full CyclometerTests 3520/3521: `RideSummaryFeatureTests/finishStatsNeverStored` failed at
 75 s under load and passes alone (0.08 s), as in the #670 run; it doesn't touch this change. PR into `feature/app-intents`.
+
+Review (#685): untitled rides read "Ride"; fixture date fixed; TCA.md §8 lists the shared file. Brian chose whole-day date bounds
+(option 4): before = before that day starts, after = after it ends, between = both days included, either order.
+RideEntityQueryTests 11/11 (adds `boundsAreDays`, which fails on the instant bounds). Device: a ride on the end day of "between".

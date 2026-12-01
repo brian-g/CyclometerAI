@@ -93,6 +93,26 @@ struct RideEntityQueryTests {
         #expect(found.map(\.id) == [Self.rides[0].id])
     }
 
+    @Test("Bounds are whole days: a midnight end includes that day, a late start excludes it")
+    func boundsAreDays() async throws {
+        let midnight = Self.calendar.startOfDay(for: Self.saturday)
+        let lateSaturday = midnight.addingTimeInterval(23 * 3_600)
+        func find(_ comparator: RideDateComparator) async throws -> [UUID] {
+            try await query {
+                try await $0.entities(matching: [comparator], mode: .and, oldestFirst: false, limit: nil)
+            }.map(\.id)
+        }
+
+        // Saturday's 09:00 ride is inside "between Friday and Saturday 00:00", and in reverse order.
+        let friday = midnight.addingTimeInterval(-Self.day)
+        #expect(try await find(.between(friday, midnight)) == [Self.rides[0].id, Self.rides[1].id])
+        #expect(try await find(.between(midnight, friday)) == [Self.rides[0].id, Self.rides[1].id])
+        // "After Saturday" starts once Saturday ends, whatever time came with the date.
+        #expect(try await find(.after(midnight)).isEmpty)
+        // "Before Saturday" ends when Saturday starts, even given 23:00.
+        #expect(try await find(.before(lateSaturday)).first == Self.rides[1].id)
+    }
+
     @Test("Before, after and between bound the start date")
     func dateBounds() async throws {
         let before = try await query {
