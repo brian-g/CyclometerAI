@@ -58,6 +58,7 @@
 | 0.6.31 | 2026-11-28 | Brian / Claude | S15 segment efforts (#633). §8.12: efforts Strava marks hidden aren't shown, as Strava's own activity page doesn't show them; the cache also clears on a refused refresh and in the seven-day sweep, as built. The rider's best time isn't shown: `GET /segments/:id` carries it, but at one read per segment from the app's shared limit. |
 | 0.6.32 | 2026-11-29 | Brian / Claude | Strava scopes are checked at sign-in (#669). §8.12: the rider is told then what an unticked scope turns off, with Sign In Again; a sign-in without `activity:write` is not saved, so a connected account can always upload. |
 | 0.6.33 | 2026-11-30 | Brian / Claude | Only Finish Ride sends (#670). §8.12 Uploading: Strava and Apple Health go when the rider presses Finish Ride; S10 can't be swiped away, so a gesture never sends a ride or throws it away. UX.md §S10. |
+| 0.6.34 | 2026-12-01 | Brian / Claude | M10.8 review (#523–#529). §8.11: phrases say "Acme Ride", the display name `\(.applicationName)` resolves to. `ExportRideIntent` drops its `date` parameter: a ride from a given day comes from Shortcuts' "Find Rides" on start date. End finishes from a moving, paused or minimized ride and lands on S10, which is where the ride is sent (#670), not the finish. Only finished rides are indexed, and a store reset rebuilds the index. A background launch has the app's store but not crash recovery (#175), so a ride killed mid-ride answers "No ride in progress." until the app is opened. |
 
 ---
 
@@ -952,12 +953,12 @@ Riding controls come first. Queries, export and Spotlight are built on the same 
 
 | Entity | Display | Query |
 |---|---|---|
-| `RideEntity` | Title, date, distance, duration (from `RideListSummary`) | By id; suggested = 10 most recent; string search on title; `EntityPropertyQuery` on start date for Shortcuts' "Find Rides" |
+| `RideEntity` | Title, date, distance, duration (from `RideListSummary`) | By id; suggested = 10 most recent; string search on title; `EntityPropertyQuery` on start date for Shortcuts' "Find Rides", which is also how a shortcut picks a ride by day to export |
 | `RouteEntity` | Name, distance, elevation gain (from `RouteSummary`) | By id; suggested = all routes, most recently imported first; string search on name |
 
 Both read through `PersistenceClient` (`fetchRides`, `fetchRoutes`, `fetchRouteSummary`). Neither copies data out of the store: an entity is a view of a row, resolved by id each time.
 
-Both conform to `IndexedEntity` so iOS can index them in Spotlight. A deleted ride or route is removed from the index in the same step that deletes it.
+Both conform to `IndexedEntity` so iOS can index them in Spotlight. Only finished rides are indexed; a ride in progress is not. A deleted ride or route is removed from the index in the same step that deletes it, and a store reset (#206) rebuilds the index from the new stores.
 
 Strava routes are not entities. Strava's API Policy forbids putting its data in a search index (§8.12), so `RouteEntity` covers library routes only.
 
@@ -968,12 +969,12 @@ Strava routes are not entities. Strava's API Policy forbids putting its data in 
 | `PauseRideIntent` | — | Same as the dashboard's Pause. No ride in progress → error dialog "No ride in progress." Already paused → "Your ride is already paused." | Dialog: "Ride paused." |
 | `ResumeRideIntent` | — | Same as Resume, after a manual or auto pause. Not paused → "Your ride isn't paused." | Dialog: "Ride resumed." |
 | `ToggleRidePauseIntent` | — | Pauses a moving ride, resumes a paused one. This is the intent for the Action Button and the Control Center control, since one press must do the right thing | Dialog naming the new state |
-| `EndRideIntent` | — | Asks "End your ride?" first, then opens the app and runs the same finish as the dashboard (summary, GPX export, Health write), landing on S10. It runs in the foreground on purpose: the rider has stopped by then, and Health refuses writes while the phone is locked | Opens S10 |
+| `EndRideIntent` | — | Asks "End your ride?" first, then opens the app and runs the same finish as the dashboard (summary, GPX export), landing on S10. A moving ride is paused first, and a ride minimized to the accessory lands on S10 too. It runs in the foreground on purpose: the rider has stopped by then, S10's Finish Ride is what sends the ride (#670), and Health refuses writes while the phone is locked | Opens S10 |
 | `StartRideIntent` | `route: RouteEntity?` | Opens the app on the Start Sheet with the route preselected. A ride already in progress → opens the dashboard instead | Opens the app |
 | `GetCurrentRideStatsIntent` | — | Distance, elapsed time and average speed of the ride in progress, in the rider's units. No ride → "No ride in progress." | Dialog, e.g. "18.4 kilometres in 52 minutes, averaging 21.2 km/h." |
 | `GetLastRideIntent` | — | The most recent finished ride | `RideEntity` + dialog: "Your last ride was 42.3 kilometres in 1 hour 52 minutes, on Saturday." |
 | `GetRideTotalsIntent` | `period: RidePeriod` (this week / month / year) | Count, total distance and total time of finished rides in that calendar period | Dialog: "This week: 3 rides, 96 kilometres, 4 hours 10 minutes." |
-| `ExportRideIntent` | `ride: RideEntity?` (default: last ride), `date: Date?` | Returns the ride's existing GPX file from `Documents/Rides`; never re-exports. With `date`, the ride on that day; more than one asks the rider to pick | `IntentFile` (`.gpx`) for Shortcuts to save, share or send |
+| `ExportRideIntent` | `ride: RideEntity?` (default: last ride) | Returns the ride's existing GPX file from `Documents/Rides`; never re-exports. A ride from a given day comes from "Find Rides" on start date, passed in as `ride`. No finished ride, or a missing file, answers with a dialog | `IntentFile` (`.gpx`) for Shortcuts to save, share or send |
 | `ImportRouteIntent` | `file: IntentFile` | Runs the file through `GPXRouteImporter`, the same path as opening it from Files | `RouteEntity` |
 | `OpenRideIntent` / `OpenRouteIntent` | the entity | Opens S15 / S20 for it. Spotlight uses these when a result is tapped | Opens the app |
 
@@ -983,13 +984,15 @@ Spoken numbers use `Measurement` formatting in the rider's `UnitSystem`, written
 
 `CyclometerShortcuts: AppShortcutsProvider`, every phrase including `\(.applicationName)`:
 
-- "Pause my ride in Cyclometer", "Resume my ride in Cyclometer"
-- "Start a ride in Cyclometer", "Start a ride on `\(\.$route)` in Cyclometer"
-- "End my ride in Cyclometer"
-- "How's my ride in Cyclometer" (current stats)
-- "What was my last ride in Cyclometer"
-- "How far have I ridden this `\(\.$period)` in Cyclometer"
-- "Export my last ride from Cyclometer"
+- "Pause my ride in Acme Ride", "Resume my ride in Acme Ride"
+- "Start a ride in Acme Ride", "Start a ride on `\(\.$route)` in Acme Ride"
+- "End my ride in Acme Ride"
+- "How's my ride in Acme Ride" (current stats)
+- "What was my last ride in Acme Ride"
+- "How far have I ridden this `\(\.$period)` in Acme Ride"
+- "Export my last ride from Acme Ride"
+
+"Acme Ride" is what `\(.applicationName)` resolves to (the display name). Siri must recognise it in each phrase, checked on device; if it doesn't, the app adds `INAlternativeAppNames`.
 
 #### Controls
 
@@ -1002,21 +1005,21 @@ In `CyclometerWidgets`, as `ControlWidget`s usable in Control Center, on the Loc
 
 - Intents live in the app target, under `Cyclometer/Intents/` (TCA.md §8), and run in the app's process.
 - **Controls.** A `ControlWidget` names its intent type, so the two intents the controls run (`StartRideIntent`, `ToggleRidePauseIntent`) are also compiled into the extension through target membership, like the Live Activity set. They must still *perform* in the app's process, where the store is: `ToggleRidePauseIntent` conforms to `LiveActivityIntent` for that reason alone (it adds no Live Activity button), and `StartRideIntent` opens the app. Their files reach the command center only through a protocol in a shared file, keeping app-only types out of the extension build. Confirm the process each runs in on device before building on it.
-- **One way into the store.** Ride commands reach `AppFeature` as a single action, `AppFeature.Action.intent(IntentCommand)` with `IntentCommand` = `pauseRide`, `resumeRide`, `toggleRidePause`, `endRide`, `startRide(routeID: UUID?)`, `openRide(UUID)`, `openRoute(UUID)`. The reducer maps each to the existing action (`pauseTapped`, `resumeTapped`, `finishTapped`'s confirmed path, `startRideButtonTapped`, the Rides and Routes stacks), so `TestStore` covers intent behaviour exactly as it covers taps. Intents never duplicate ride logic.
+- **One way into the store.** Ride commands reach `AppFeature` as a single action, `AppFeature.Action.intent(IntentCommand)` with `IntentCommand` = `pauseRide`, `resumeRide`, `toggleRidePause`, `endRide`, `startRide(routeID: UUID?)`, `openRide(UUID)`, `openRoute(UUID)`. The reducer maps each to the existing action (`pauseTapped`, `resumeTapped`, the confirmed finish as an action of its own that the dashboard's Finish alert also sends, `startRideButtonTapped`, the Rides and Routes stacks), so `TestStore` covers intent behaviour exactly as it covers taps. Intents never duplicate ride logic.
 - **Bridge.** `CyclometerApp` registers a small main-actor `IntentCommandCenter` with `AppDependencyManager`. It holds the app's store, sends `.intent(...)`, and exposes a read-only snapshot of the ride (status, distance, elapsed, average speed) for `GetCurrentRideStatsIntent` and for the error dialogs. Intents depend on the command center, never on `AppFeature.Action`'s shape.
 - **Query intents** read `PersistenceClient` directly; they change nothing in the store.
 - **Name clash.** AppIntents and swift-dependencies both declare `@Dependency`. Intent files qualify the one they use.
-- **Background launch.** A query or export intent can launch the app in the background with no scene. Whatever those intents need (the SwiftData container, `PersistenceClient`) must be available without the scene's `.task` having run. Verified in the first issue before anything is built on it.
+- **Background launch.** A query or export intent can launch the app in the background with no scene. Whatever those intents need (the SwiftData container, `PersistenceClient`) must be available without the scene's `.task` having run. The app's store is created outside the scene, so the command center has it on a background launch. Crash recovery (#175) still runs from the scene's `.task`: until the rider opens the app, a ride killed mid-ride answers "No ride in progress." Verified in the first issue before anything is built on it.
 
 #### Acceptance criteria
 
-- [ ] "Pause my ride in Cyclometer" pauses a moving ride with the phone locked, and the dashboard shows paused on unlock
+- [ ] "Pause my ride in Acme Ride" pauses a moving ride with the phone locked, and the dashboard shows paused on unlock
 - [ ] The Action Button, set to Pause / Resume Ride, pauses and resumes a ride with the phone locked
 - [ ] End ride asks for confirmation; declining leaves the ride running
 - [ ] Start Ride opens the Start Sheet, with the named route preselected; it never starts a ride on its own
 - [ ] Every ride-control intent with no ride in progress answers with a dialog and changes nothing
 - [ ] Spoken stats use the rider's units and match the dashboard
-- [ ] Export returns the same GPX file as Files, for the last ride and for a ride picked by date
+- [ ] Export returns the same GPX file as Files, for the last ride and for a ride found by date in "Find Rides"
 - [ ] Rides and routes appear in Spotlight; tapping one opens S15 / S20; a deleted ride or route disappears from Spotlight
 - [ ] Query and export intents work when the app was not running
 - [ ] Every `IntentCommand` is covered by an `AppFeature` `TestStore` test
