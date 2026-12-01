@@ -1438,7 +1438,7 @@ after Cadence Zones, which Design.sketch predates, and before About.
   naming anything the rider unticked on Strava's consent screen with what it turns off ("Uploads need Upload
   activities"), with Reconnect to grant it
 - **Disconnect** (destructive), confirmed by an alert: "Disconnect Strava?", "Rides already uploaded stay on Strava.
-  Segments and Strava routes shown in Cyclometer are removed." Disconnect revokes access and pops to S12
+  Segments and Strava routes shown in Acme Ride are removed." Disconnect revokes access and pops to S12
 - Connected footer: "Powered by Strava" mark (Strava's orange version in light mode, its white version in dark)
 - **Uploads** (#632): while connected and something is on its way to Strava or failed, a section under the athlete card, one row per ride: its name, then "Uploading…", "Processing on Strava" (with a spinner), the queue's reason while it waits ("Offline"), or Strava's reason when it failed, with **Retry**. A ride drops out once it is on Strava. The only place an upload's progress shows (Brian)
 - As built (#629): the Permissions lines name Strava's consent-screen labels: "Uploads need “Upload your activities”.",
