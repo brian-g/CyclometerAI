@@ -16,7 +16,7 @@ struct RideEntityQueryTests {
     }()
 
     /// 2026-11-28 09:00 UTC, a Saturday.
-    static let saturday = Date(timeIntervalSince1970: 1_795_338_000)
+    static let saturday = Date(timeIntervalSince1970: 1_795_856_400)
     static let day: TimeInterval = 86_400
 
     /// Twelve rides a day apart, newest first, so `suggestedCount` has something to cut.
@@ -69,6 +69,14 @@ struct RideEntityQueryTests {
         #expect(ride.startDate == Self.rides[2].startedAt)
         #expect(ride.distance == Measurement(value: 22_000, unit: .meters))
         #expect(ride.duration == Measurement(value: 3_600, unit: .seconds))
+    }
+
+    @Test("An untitled ride is named \"Ride\", as S14 names it, and string search finds it")
+    func untitledRide() async throws {
+        var untitled = Self.rides[0]
+        untitled.title = ""
+        let found = try await query(rides: [untitled]) { try await $0.entities(matching: "ride") }
+        #expect(found.map(\.title) == ["Ride"])
     }
 
     // MARK: - Find Rides (start date)

@@ -22,7 +22,9 @@ struct RideEntity: AppEntity {
     init(_ ride: RideListSummary, unitSystem: UnitSystem) {
         self.id = ride.id
         self.unitSystem = unitSystem
-        self.title = ride.title
+        // As S14's row names it: a ride recorded before S10, or closed out at launch, has a ""
+        // title, which would show blank and never match a search.
+        self.title = ride.title.isEmpty ? "Ride" : ride.title
         self.startDate = ride.startedAt
         self.distance = Measurement(value: ride.distanceMeters, unit: .meters)
         self.duration = Measurement(value: ride.durationSeconds, unit: .seconds)
