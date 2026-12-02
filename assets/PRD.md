@@ -950,7 +950,7 @@ Riding controls come first. Queries, export and Spotlight are built on the same 
 | Ride controls are the priority | Pause, resume and end ride, reachable from Siri, the Action Button and Control Center. These are the only intents usable during a ride without touching the screen |
 | Live Activity stays display only | §8.10's "No controls" decision stands. No `LiveActivityIntent` buttons on the Lock Screen or Dynamic Island (OQ17) |
 | Start opens the Start Sheet | Starting a ride opens the app on the S05.1 Start Sheet, with the route preselected if one was named. The rider taps Start. No ride starts without the sheet's sensor check, and the sheet stays the only writer of the Ride row (#344) (OQ18) |
-| End asks first | Ending a ride asks for confirmation (`requestConfirmation`), matching the dashboard's finish alert. End is never a Control Center control: one stray tap must not end a ride |
+| End stops at the Finish alert | End Ride opens the dashboard on its Finish alert (Finish / Cancel) and leaves the rider there; the alert is the confirmation, and finishing is the dashboard's own Finish. End is never a Control Center control: one stray tap must not end a ride |
 | Dialogs, no custom snippets | Intents answer with spoken/printed `IntentDialog` text only. No custom snippet views in this milestone, so there is no new design work |
 | GPX import is not an intent | Opening a `.gpx` from Files, Mail or AirDrop already works through `CFBundleDocumentTypes` and `onOpenURL`. An `ImportRouteIntent` exists only so Shortcuts can pass a file in (for example, a Mail attachment) |
 | No Watch, CarPlay or Mac surfaces | Phone only, as §8.10 |
@@ -977,7 +977,7 @@ Strava routes are not entities. Strava's API Policy forbids putting its data in 
 | `PauseRideIntent` | — | Same as the dashboard's Pause. No ride in progress → error dialog "No ride in progress." Already paused → "Your ride is already paused." | Dialog: "Ride paused." |
 | `ResumeRideIntent` | — | Same as Resume, after a manual or auto pause. Not paused → "Your ride isn't paused." | Dialog: "Ride resumed." |
 | `ToggleRidePauseIntent` | — | Pauses a moving ride, resumes a paused one. This is the intent for the Action Button and the Control Center control, since one press must do the right thing | Dialog naming the new state |
-| `EndRideIntent` | — | Asks "End your ride?" first, then opens the app and runs the same finish as the dashboard (summary, GPX export), landing on S10. A moving ride is paused first, and a ride minimized to the accessory lands on S10 too. It runs in the foreground on purpose: the rider has stopped by then, S10's Finish Ride is what sends the ride (#670), and Health refuses writes while the phone is locked | Opens S10 |
+| `EndRideIntent` | — | Opens the app on the dashboard's Finish alert, from the dashboard or a ride minimized to the accessory, pausing a moving ride first (as auto-end does). Finish there is the dashboard's own finish, landing on S10; Cancel leaves the ride paused. It runs in the foreground on purpose: S10's Finish Ride is what sends the ride (#670), and Health refuses writes while the phone is locked. Where the app can't come forward (voice only), it answers "Open the app to end your ride." | Opens the Finish alert |
 | `StartRideIntent` | `route: RouteEntity?` | Opens the app on the Start Sheet with the route preselected. A ride already in progress → opens the dashboard instead | Opens the app |
 | `GetCurrentRideStatsIntent` | — | Distance, elapsed time and average speed of the ride in progress, in the rider's units. No ride → "No ride in progress." | Dialog, e.g. "18.4 kilometres in 52 minutes, averaging 21.2 km/h." |
 | `GetLastRideIntent` | — | The most recent finished ride | `RideEntity` + dialog: "Your last ride was 42.3 kilometres in 1 hour 52 minutes, on Saturday." |
@@ -992,9 +992,9 @@ Spoken numbers use `Measurement` formatting in the rider's `UnitSystem`, written
 
 `CyclometerShortcuts: AppShortcutsProvider`, every phrase including `\(.applicationName)`:
 
-- "Pause my ride in Acme Ride", "Resume my ride in Acme Ride"
+- "Pause my ride in Acme Ride", "Resume my ride in Acme Ride", and the short forms "Pause Acme Ride", "Resume Acme Ride"
 - "Start a ride in Acme Ride", "Start a ride on `\(\.$route)` in Acme Ride"
-- "End my ride in Acme Ride"
+- "End my ride in Acme Ride", and "End Acme Ride"
 - "How's my ride in Acme Ride" (current stats)
 - "What was my last ride in Acme Ride"
 - "How far have I ridden this `\(\.$period)` in Acme Ride"
@@ -1023,7 +1023,7 @@ In `CyclometerWidgets`, as `ControlWidget`s usable in Control Center, on the Loc
 
 - [ ] "Pause my ride in Acme Ride" pauses a moving ride with the phone locked, and the dashboard shows paused on unlock
 - [ ] The Action Button, set to Pause / Resume Ride, pauses and resumes a ride with the phone locked
-- [ ] End ride asks for confirmation; declining leaves the ride running
+- [ ] End Ride opens the dashboard's Finish alert; Cancel leaves the ride paused, Finish finishes as the dashboard does
 - [ ] Start Ride opens the Start Sheet, with the named route preselected; it never starts a ride on its own
 - [ ] Every ride-control intent with no ride in progress answers with a dialog and changes nothing
 - [ ] Spoken stats use the rider's units and match the dashboard

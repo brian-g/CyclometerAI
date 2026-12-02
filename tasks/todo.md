@@ -3781,3 +3781,43 @@ Review: Brian verified on device. Full CyclometerTests 3520/3521: `RideSummaryFe
 Review (#685): untitled rides read "Ride"; fixture date fixed; TCA.md §8 lists the shared file. Brian chose whole-day date bounds
 (option 4): before = before that day starts, after = after it ends, between = both days included, either order.
 RideEntityQueryTests 11/11 (adds `boundsAreDays`, which fails on the instant bounds). Device: a ride on the end day of "between".
+
+---
+
+## #524 — Ride control intents: pause, resume, toggle, end (M10.8)
+
+Branch: `524-ride-control-intents` from `feature/app-intents` (after #685); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `ActiveRideFeature.Action.finishConfirmed`: the confirmed finish, moved out of `.finishAlert(.presented(.confirmFinish))`, which now sends it. A moving ride is marked paused inline first (pause bookkeeping only: no `.trackRecorder` send, no checkpoint write, since either could land after the ride is gone)
+- [x] `LiveActivityFeature` ends the activity on `finishConfirmed`
+- [x] `AppFeature` keys S10 on `.activeRide(.finishConfirmed)`. Dashboard presented → `pendingRideSummary` (#365); minimized → `rideSummary` directly
+- [x] `IntentCommand`: add `resumeRide`, `toggleRidePause`, `endRide`. No ride → nothing
+- [x] Intents: Pause / Resume / Toggle (toggle is `LiveActivityIntent`) / End (`[.background, .foreground(.dynamic)]`: `requestConfirmation`, then `continueInForeground`, then send). Dialogs and errors per PRD §8.11, decided and sent in one main-actor step; logic in helpers tested with a fake command center
+- [x] `AppShortcutsProvider` with the pause, resume and end phrases
+- [x] Tests: update the 29 `confirmFinish` uses; `TestStore` for each command with and without a ride; End from a moving, paused and minimized ride; the alert's Finish unchanged
+- [ ] Device (Brian): pause while locked; Siri recognises "Acme Ride" in each phrase; declining End keeps the ride
+
+Progress: the ride's `.onChange(of: \.isCalibrationSuspended)` also sent an action after the finish (moving → ended
+flips the suspension). It now skips `.ended`, since the ride is dropped on that same action. Found by
+`RideControlCommandTests/endWhileMinimized`. 9 existing tests now receive `finishConfirmed` after the alert's confirm.
+New: `RideControlTests` (decisions + dialogs, fake command center), `RideControlCommandTests` (each command, no ride,
+End from a moving, paused and minimized ride), `FinishFromMovingRideTests`. Intents and phrases are in `Metadata.appintents`.
+`CyclometerShortcuts` is in its own file so #528 can share `RideControlIntents.swift` without it.
+Brian: works but "quirky" (unspecified); asked to drop "Acme Ride". Phrases must name the app, so each control also gets
+a short form: "Pause Acme Ride", "Resume Acme Ride", "End Acme Ride" (PRD §8.11 updated). All six are in `Metadata.appintents`.
+
+Regression (Brian, on device): after a Finish, the Rides list ignored the top safe area again (#365). Cause: the alert's
+confirm sent `finishConfirmed` as a second action. `DashboardFinishTransition` keeps the slide only while it sees the
+alert or `.ended`; between the two actions it saw neither and put the zoom back, and the ride was ended and removed
+in one action, so the view never saw `.ended`. End from Siri hit the same thing.
+Brian's direction for End: open the ride on the dashboard's Finish / Cancel alert and leave the rider there.
+- `finishConfirmed` removed; the alert's Finish is one action again (all its original tests unchanged). End sends
+  `ActiveRideFeature.endRequested`: pause if moving + the Finish alert (shared `presentFinishAlert`), dashboard presented.
+- `EndRideIntent`: no `requestConfirmation` (the alert is the confirmation); still checks for a ride before opening the app.
+- Kept from the review: Resume closes a Finish alert left up (now also End's), foreground check before anything.
+- PRD §8.11 scope row, intent row and AC updated. Finish and intent suites 380/380.
+- [x] Device (Brian): verified — dashboard Finish slides away with the Rides list below the status bar; End from the dashboard and the accessory opens the Finish alert; Cancel/Finish; Resume from the alert
+
+Review: Brian verified on device. Full CyclometerTests 3540/3542: `RideDashboardSnapshotTests.testRideDashboardBanner` (#666) and
+`finishStatsNeverStored` (#665) pass alone. Auto-resume behind the Finish alert filed as #686 (pre-existing). PR into `feature/app-intents`.
