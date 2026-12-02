@@ -49,8 +49,10 @@ jobs:
     # anyway. A job timeout has no such coupling. Successful runs took 16–20 minutes
     # (2026-10-03, #372); by 2026-10-28 (#486) "Build for testing" alone took 11–22
     # minutes with the dependency cache hit, and the 1,803 tests 6–9, so 30 cancelled
-    # runs whose tests had all passed.
-    timeout-minutes: 45
+    # runs whose tests had all passed. By 2026-12-02 passing runs took 36–41 minutes (build
+    # 23–27, tests 10–11), and #688's green run was cancelled at 45m28s in post-steps
+    # (build 29.5, tests 12.7), so 45 left a 4-minute margin.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +73,8 @@ jobs:
         id: xcode
         run: |
           xcodebuild -version
+          # What the build has to run on: its time doubled between October and December.
+          echo "$(sysctl -n hw.model), $(sysctl -n hw.ncpu) cores ($(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo '?') performance), $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
           echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
 
       # The dependency build, cached (#372). A clean run compiled ~1,500 package units, mostly
@@ -158,6 +162,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -skipMacroValidation \
+            -showBuildTimingSummary \
             ARCHS=arm64
 
       # The boot started in "Resolve a simulator" has had the whole build to finish, so this
