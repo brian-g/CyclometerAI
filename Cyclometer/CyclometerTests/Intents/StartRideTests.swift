@@ -21,9 +21,16 @@ struct StartRideTests {
 
     private func makeStore(
         into log: LockIsolated<[ScanCall]>,
+        hasCompletedOnboarding: Bool = true,
         initialState: () -> AppFeature.State = { AppFeature.State() }
     ) -> TestStoreOf<AppFeature> {
-        let store = StartSheetPresentationTests.makeStore(into: log, initialState: initialState)
+        let store = StartSheetPresentationTests.makeStore(into: log) {
+            // Seeded in the store's own storage, which this closure runs in. Onboarded, as any rider
+            // the intent opens the sheet for; `onboardingNotCompleted` covers the rest.
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.hasCompletedOnboarding = hasCompletedOnboarding }
+            return initialState()
+        }
         store.dependencies.persistenceClient = .mock(
             routes: RouteSummary.previewRoutes, routeDetails: RouteDetail.previewRouteDetails
         )
@@ -176,8 +183,8 @@ struct StartRideTests {
 
     /// No button reaches the sheet then, but the intent can. A second sheet at S10's level never
     /// shows, and S10's Finish Ride is what sends the ride (#670): the app opens on what is up.
-    @Test("Over S10, a pending S10 or onboarding, it opens no sheet and takes no scan",
-          arguments: ["rideSummary", "pendingRideSummary", "onboarding"])
+    @Test("Over S10, a pending S10, onboarding or the store reset's alert, it opens no sheet and takes no scan",
+          arguments: ["rideSummary", "pendingRideSummary", "onboarding", "storeReset"])
     func blockedByWhatIsUp(_ presentation: String) async {
         let log = LockIsolated<[ScanCall]>([])
         let store = makeStore(into: log) {
@@ -185,10 +192,24 @@ struct StartRideTests {
             switch presentation {
             case "rideSummary": state.rideSummary = RideSummaryFeature.State(rideId: UUID())
             case "pendingRideSummary": state.pendingRideSummary = RideSummaryFeature.State(rideId: UUID())
+            case "storeReset": state.storeReset = .confirmReset(state.storeStatus)
             default: state.onboarding = OnboardingFeature.State(step: .welcome)
             }
             return state
         }
+
+        await store.send(.intent(.startRide(routeID: nil)))
+        await store.finish()
+
+        #expect(store.state.startSheet == nil)
+        #expect(log.value.isEmpty)
+    }
+
+    /// Onboarding goes up in the scene's `.task`, which the launch the intent caused can beat.
+    @Test("Before onboarding is finished, it opens no sheet, even with onboarding not up yet")
+    func onboardingNotCompleted() async {
+        let log = LockIsolated<[ScanCall]>([])
+        let store = makeStore(into: log, hasCompletedOnboarding: false)
 
         await store.send(.intent(.startRide(routeID: nil)))
         await store.finish()

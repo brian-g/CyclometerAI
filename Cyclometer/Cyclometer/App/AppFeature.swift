@@ -782,12 +782,14 @@ struct AppFeature {
         // up — must not replace the sheet, losing its route, or take a scan the one dismissal
         // cannot release.
         //
-        // Nor over S10, a pending S10 or onboarding. No button reaches the sheet then, but Start
-        // Ride's intent can (#525): a second sheet at S10's level never shows, leaving `startSheet`
-        // set with nothing on screen and the scan held. S10 isn't dismissed for it either, since its
-        // Finish Ride is what sends the ride (#670); the app opens on what is already up.
+        // Nor over S10, a pending S10, onboarding or the store reset's alert (#206). No button
+        // reaches the sheet then, but Start Ride's intent can (#525): a sheet at S10's level never
+        // shows over another presentation there, leaving `startSheet` set with nothing on screen and
+        // the scan held. S10 isn't dismissed for it either, since its Finish Ride is what sends the
+        // ride (#670); the app opens on what is already up.
         guard state.activeRide == nil, state.startSheet == nil,
-              state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil
+              state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil,
+              state.storeReset == nil
         else { return .none }
         state.startSheet = StartSheetFeature.State(route: route)
         return .run { [bleCSCClient, variaRadarClient, bleHRClient] _ in
@@ -804,6 +806,7 @@ struct AppFeature {
     /// - A sheet writing its ride's row (#344) is left alone: the dashboard opens on its own.
     /// - A sheet already up takes the route, nil included: it ends up as the rider asked, and no
     ///   route (or one that no longer exists) is a free ride.
+    /// - A rider who hasn't finished onboarding gets no sheet: the app opens on onboarding.
     /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
     private func startRideFromIntent(_ state: inout State, route: RouteReference?) -> Effect<Action> {
         if state.activeRide != nil {
@@ -814,6 +817,9 @@ struct AppFeature {
             guard !startSheet.isStarting else { return .none }
             return .send(.startSheet(.presented(.routeRequested(route))))
         }
+        // The preference, not `onboarding`: the scene's `.task` puts onboarding up, and the launch
+        // this intent caused can reach here first (#105).
+        guard state.preferences.hasCompletedOnboarding else { return .none }
         return presentStartSheet(&state, route: route)
     }
 

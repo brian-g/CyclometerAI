@@ -3848,3 +3848,11 @@ sheet up takes the route and closes S05.2, sheet up cleared by nil / unknown id,
 so #528's extension build needs a route-less control intent or a split entity: flagged there.
 Full CyclometerTests 3557/3558: `RideSummaryFeatureTests/finishStatsNeverStored` (#665) timed out at 61 s under load and
 passes alone (0.06 s), as in #524's run; it doesn't touch this change.
+
+Review (/code-review --fix): fixed — `presentStartSheet` also refuses over the store-reset alert; the intent opens no
+sheet before onboarding is finished (the preference, since the scene's `.task` can lose the race on a cold launch);
+`routeLibraryChanged` deferred so a reset that throws part-way still refreshes Siri; `pause`'s doc comment back on
+`pause`. Tests: `blockedByWhatIsUp` + storeReset, `onboardingNotCompleted`. Full CyclometerTests 3560/3561:
+`finishStatsNeverStored` (#665) again timed out under load and passes alone. Left open (outside this diff, offered to
+Brian): End Ride's alert can't show over a dashboard widget detail sheet (view-local `@State`); Start/End can't
+present over a sheet inside a tab. Auto-resume behind End's alert is #686.

@@ -275,10 +275,10 @@ extension PersistenceClient: DependencyKey {
             storeStatus: { stores.status },
             resetUnavailableStores: {
                 @Dependency(\.date) var date
-                let reset = try stores.resetUnavailableStores(now: date.now)
-                // A reset route store holds none of the routes Siri was told about.
-                CyclometerShortcuts.routeLibraryChanged()
-                return reset
+                // A reset route store holds none of the routes Siri was told about. Deferred: a
+                // reset that throws part-way can already have replaced it (`storeResetFinished`).
+                defer { CyclometerShortcuts.routeLibraryChanged() }
+                return try stores.resetUnavailableStores(now: date.now)
             }
         )
     }
