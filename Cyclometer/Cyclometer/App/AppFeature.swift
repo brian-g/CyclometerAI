@@ -319,11 +319,25 @@ struct AppFeature {
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave
                 // differently from the screen (PRD §8.11).
+                // `ifLet` flags an action sent to a ride that isn't there, so each needs one.
+                guard let recordingState = state.activeRide?.recordingState else { return .none }
                 switch command {
                 case .pauseRide:
-                    // `ifLet` flags an action sent to a ride that isn't there.
-                    guard state.activeRide != nil else { return .none }
                     return .send(.activeRide(.pauseTapped))
+                case .resumeRide:
+                    return .send(.activeRide(.resumeTapped))
+                case .toggleRidePause:
+                    switch recordingState {
+                    case .active: return .send(.activeRide(.pauseTapped))
+                    case .paused: return .send(.activeRide(.resumeTapped))
+                    case .idle, .ended: return .none
+                    }
+                case .endRide:
+                    // On the dashboard's Finish alert, where the rider finishes or cancels (PRD
+                    // §8.11). Finishing there is the dashboard's own Finish, slide-away close and
+                    // S10 included (#365).
+                    state.isDashboardPresented = true
+                    return .send(.activeRide(.endRequested))
                 }
 
             case .activeRide(.finishAlert(.presented(.confirmFinish))):

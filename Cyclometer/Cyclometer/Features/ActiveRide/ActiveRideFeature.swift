@@ -574,6 +574,9 @@ struct ActiveRideFeature {
         case resumeTapped
         case finishTapped
         case finishAlert(PresentationAction<FinishAlert>)
+        /// End Ride from Siri (#524): pauses a moving ride and raises the Finish alert, as
+        /// auto-end does. The rider finishes or cancels there, as after their own Finish tap.
+        case endRequested
         /// The map sheet's orientation button (#199). Flips the saved `mapOrientation`,
         /// which the sheet's camera follows.
         case mapOrientationToggled
@@ -892,24 +895,29 @@ struct ActiveRideFeature {
                 return pause(&state)
             case .resumeTapped:
                 guard state.recordingState == .paused else { return .none }
+                // Resume from Siri or the Action Button (#524) can arrive with the Finish alert still
+                // up, as auto-end and End Ride leave it with no tap at the screen. The rider chose to
+                // ride on, so the alert goes: left up, it would stand over a moving ride and hold off
+                // Resume When Moving and the GPS resume, which both wait for it to close. A tap can't
+                // get here with the alert up.
+                state.finishAlert = nil
                 return resume(&state)
             case .finishTapped:
                 guard state.recordingState == .paused else { return .none }
-                // Auto-end sends this with no rider at the screen. SwiftUI won't show an alert
-                // from a view already showing a sheet, so every dashboard sheet steps aside.
-                state.isAddWidgetPresented = false
-                state.isSensorsSheetPresented = false
-                state.finishAlert = AlertState {
-                    TextState("Finish Ride")
-                } actions: {
-                    ButtonState(role: .destructive, action: .confirmFinish) {
-                        TextState("Finish")
-                    }
-                    ButtonState(role: .cancel) {
-                        TextState("Cancel")
-                    }
-                }
+                Self.presentFinishAlert(&state)
                 return .none
+            case .endRequested:
+                switch state.recordingState {
+                case .active:
+                    let pausing = pause(&state)
+                    Self.presentFinishAlert(&state)
+                    return pausing
+                case .paused:
+                    Self.presentFinishAlert(&state)
+                    return .none
+                case .idle, .ended:
+                    return .none
+                }
             case .finishAlert(.presented(.confirmFinish)):
                 state.recordingState = .ended
                 let rideId = state.rideId
@@ -1892,6 +1900,24 @@ struct ActiveRideFeature {
     /// paused would resume as stale `.active` data (#175 review). Stopping the recorder keeps
     /// `trackRecorder.isRecording == (recordingState == .active)`, which `.task` relies on when it
     /// leaves the recorder off for a ride resumed paused (#392).
+    /// The Finish alert, for the rider's Finish tap, auto-end and End Ride (#524). The last two
+    /// raise it with no rider at the screen. SwiftUI won't show an alert from a view already
+    /// showing a sheet, so every dashboard sheet steps aside.
+    private static func presentFinishAlert(_ state: inout State) {
+        state.isAddWidgetPresented = false
+        state.isSensorsSheetPresented = false
+        state.finishAlert = AlertState {
+            TextState("Finish Ride")
+        } actions: {
+            ButtonState(role: .destructive, action: .confirmFinish) {
+                TextState("Finish")
+            }
+            ButtonState(role: .cancel) {
+                TextState("Cancel")
+            }
+        }
+    }
+
     private func pause(_ state: inout State) -> Effect<Action> {
         let now = date.now
         state.recordingState = .paused

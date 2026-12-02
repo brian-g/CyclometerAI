@@ -1123,3 +1123,24 @@ in one run (`<uuid>.gpx`, which a bare-UUID match would have missed).
 harness (`scripts/strava-live-check.sh`) can read that fact directly. Ask Brian to recreate a fault on device only
 when the fault itself is under test, and only with steps a person can actually do: no timing windows under a second
 or two.
+
+---
+
+## Splitting an action across a `.send` changes what the view sees in between (2026-12-01, #524)
+
+**What happened.** For End Ride I moved the ride's finish into a new action, `finishConfirmed`, and had the Finish alert's
+confirm *send* it rather than run the finish itself. All 3500 tests passed. On device, Brian found the #365 bug back:
+after a Finish, the Rides list sat under the status bar. `DashboardFinishTransition` keeps the slide-away close only
+while it sees `finishAlert != nil || recordingState == .ended`. The confirm cleared the alert in one action and the
+finish came in the next, so the view rendered a paused ride with no alert and put the zoom back. The ride was then
+ended and removed in a single action, so `.ended` never reached the view at all.
+
+**Why I missed it.** I checked the reducers that keyed on the old action (AppFeature, LiveActivityFeature) and the
+tests. I didn't look for *views* reading the state that the split changed. `confirmFinish` ending the ride in the
+same action that closes the alert was load-bearing, and only a view depended on it.
+
+**Rule.** Before moving work behind a `.send` (or splitting one action into two), grep the views for every state field
+the original action changed in one step, and ask what they render in the gap. Pin a one-action property with a test
+comment where it matters (the alert-finish test in `ActiveRideFeatureTests` now says why it's one action). And when
+the issue's proposed shape ("the alert sends the new action") conflicts with an invariant like this, keep the
+invariant and say so.

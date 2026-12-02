@@ -9,6 +9,13 @@ import Foundation
 enum IntentCommand: Equatable, Sendable {
     /// The dashboard's Pause.
     case pauseRide
+    /// The dashboard's Resume, after a manual or an auto pause.
+    case resumeRide
+    /// Pause a moving ride, resume a paused one: one press does the right thing.
+    case toggleRidePause
+    /// Opens the dashboard on its Finish alert, pausing a moving ride first, as auto-end does.
+    /// The rider finishes or cancels there.
+    case endRide
 }
 
 /// The ride in progress, read-only, for the intents that speak about it (PRD §8.11).
