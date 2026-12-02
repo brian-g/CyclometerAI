@@ -16,6 +16,10 @@ enum IntentCommand: Equatable, Sendable {
     /// Opens the dashboard on its Finish alert, pausing a moving ride first, as auto-end does.
     /// The rider finishes or cancels there.
     case endRide
+    /// Opens S05.1, the route preselected, or the dashboard with a ride in progress. Never starts a
+    /// ride (OQ18). The id only: the app reads the route's name, and an id that no longer resolves
+    /// opens the sheet with no route.
+    case startRide(routeID: UUID?)
 }
 
 /// The ride in progress, read-only, for the intents that speak about it (PRD §8.11).

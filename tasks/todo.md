@@ -3821,3 +3821,30 @@ Brian's direction for End: open the ride on the dashboard's Finish / Cancel aler
 
 Review: Brian verified on device. Full CyclometerTests 3540/3542: `RideDashboardSnapshotTests.testRideDashboardBanner` (#666) and
 `finishStatsNeverStored` (#665) pass alone. Auto-resume behind the Finish alert filed as #686 (pre-existing). PR into `feature/app-intents`.
+
+---
+
+## #525 — Start Ride intent (M10.8)
+
+Branch: `525-start-ride-intent` from `feature/app-intents` (after #687); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `IntentCommand.startRide(routeID: UUID?)`
+- [x] `StartRideIntent(route: RouteEntity?)`, foreground; phrases "Start a ride in / on \(\.$route) in Acme Ride"
+- [x] `updateAppShortcutParameters()` at launch and after route import / delete / store reset (live `PersistenceClient`)
+- [x] AppFeature: resolve the id (`fetchRouteSummary`), then one decision: ride → dashboard; sheet writing → nothing;
+      sheet up → `routeRequested(route)` (nil clears to None, Brian's call); else `presentStartSheet(route:)`
+- [x] `presentStartSheet` refuses while S10 (or a pending S10) or onboarding is up
+- [x] StartSheetFeature `routeRequested`: pops S05.2, same selection as the picker (shared `selectRoute`)
+- [x] Tests: StartRideTests (TestStore), StartSheetFeatureTests, #683 name test
+- [x] PRD §8.11 row
+- [ ] Note on #528 (RouteEntity is app-only), with the PR
+- [x] Device (Brian): verified 1–5 (no route, named route, mid-ride, sheet open, deleted route)
+
+Progress: built clean; `StartRideIntent` and all three phrase forms are in `Metadata.appintents`. New `StartRideTests`
+(14 cases: free ride, preselected, unknown id, unreadable route, ride active/paused × dashboard/accessory, sheet writing,
+sheet up takes the route and closes S05.2, sheet up cleared by nil / unknown id, S10 / pending S10 / onboarding) and
+`StartSheetFeatureTests` `routeRequested` + same-route. Targeted suites 88/88. `RouteEntity` reads `PersistenceClient`,
+so #528's extension build needs a route-less control intent or a split entity: flagged there.
+Full CyclometerTests 3557/3558: `RideSummaryFeatureTests/finishStatsNeverStored` (#665) timed out at 61 s under load and
+passes alone (0.06 s), as in #524's run; it doesn't touch this change.
