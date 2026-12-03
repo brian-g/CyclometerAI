@@ -60,7 +60,7 @@
 | 0.6.33 | 2026-11-30 | Brian / Claude | Only Finish Ride sends (#670). §8.12 Uploading: Strava and Apple Health go when the rider presses Finish Ride; S10 can't be swiped away, so a gesture never sends a ride or throws it away. UX.md §S10. |
 | 0.6.34 | 2026-12-01 | Brian / Claude | M10.8 review (#523–#529). §8.11: phrases say "Acme Ride", the display name `\(.applicationName)` resolves to. `ExportRideIntent` drops its `date` parameter: a ride from a given day comes from Shortcuts' "Find Rides" on start date. End finishes from a moving, paused or minimized ride and lands on S10, which is where the ride is sent (#670), not the finish. Only finished rides are indexed, and a store reset rebuilds the index. A background launch has the app's store but not crash recovery (#175), so a ride killed mid-ride answers "No ride in progress." until the app is opened. |
 | 0.6.35 | 2026-12-01 | Brian / Claude | §8.9.1 correction: not every speed sensor is hub-mounted. A combined speed and cadence sensor mounts on the rear chainstay, with magnets on the rear wheel's spokes (speed) and on the crank (cadence), and stays with the frame. Either way a speed sensor reads one wheel at a time, so circumference still belongs to the sensor and no wheelset entity is needed; with a combined sensor, swapping wheels of a different size means re-entering the value. DataModel.md §3.9 and OQDM9 follow. |
-| 0.6.36 | 2026-12-02 | Brian / Claude | Controls (#528). §8.11: the Start Ride control runs `OpenStartSheetIntent`, a route-less `StartRideIntent` that isn't discoverable, because `RouteEntity` is app-only and the control runs from the widget extension. It opens the Start Sheet on a free ride. |
+| 0.6.36 | 2026-12-02 | Brian / Claude | Controls (#528). §8.11: the Start Ride control runs `OpenStartSheetIntent`, a route-less `StartRideIntent` that isn't discoverable, because `RouteEntity` is app-only and the control runs from the widget extension. It opens the Start Sheet on a free ride, and a sheet already up keeps its route. The second control is Pause or Resume Ride, as its intent is titled. |
 
 ---
 
@@ -1007,8 +1007,8 @@ Spoken numbers use `Measurement` formatting in the rider's `UnitSystem`, written
 
 In `CyclometerWidgets`, as `ControlWidget`s usable in Control Center, on the Lock Screen and on the Action Button:
 
-- **Start Ride**: `ControlWidgetButton` running `OpenStartSheetIntent`, `StartRideIntent` with no route. The extension can't compile `StartRideIntent`: its `RouteEntity` resolves through `PersistenceClient`, which is app-only. The control sends the same command as `StartRideIntent` with no route, so the Start Sheet opens on a free ride and every other decision is the same. It isn't discoverable, so Shortcuts and Spotlight list only `StartRideIntent`.
-- **Pause / Resume Ride**: `ControlWidgetButton` running `ToggleRidePauseIntent`. A button rather than a toggle, because a toggle's value provider runs in the extension and can't see the app's ride state. Revisit if ride state is ever shared through an App Group.
+- **Start Ride**: `ControlWidgetButton` running `OpenStartSheetIntent`, `StartRideIntent` with no route. The extension can't compile `StartRideIntent`: its `RouteEntity` resolves through `PersistenceClient`, which is app-only. The control opens the Start Sheet on a free ride and decides as `StartRideIntent` with no route does, with one difference: a sheet already up keeps the route the rider chose. Siri asked for no route; a press asks for nothing. It isn't discoverable, so Shortcuts and Spotlight list only `StartRideIntent`.
+- **Pause or Resume Ride**: `ControlWidgetButton` running `ToggleRidePauseIntent`. A button rather than a toggle, because a toggle's value provider runs in the extension and can't see the app's ride state. Revisit if ride state is ever shared through an App Group.
 
 #### Architecture
 
@@ -1023,7 +1023,7 @@ In `CyclometerWidgets`, as `ControlWidget`s usable in Control Center, on the Loc
 #### Acceptance criteria
 
 - [ ] "Pause my ride in Acme Ride" pauses a moving ride with the phone locked, and the dashboard shows paused on unlock
-- [ ] The Action Button, set to Pause / Resume Ride, pauses and resumes a ride with the phone locked
+- [ ] The Action Button, set to Pause or Resume Ride, pauses and resumes a ride with the phone locked
 - [ ] End Ride opens the dashboard's Finish alert; Cancel leaves the ride paused, Finish finishes as the dashboard does
 - [ ] Start Ride opens the Start Sheet, with the named route preselected; it never starts a ride on its own
 - [ ] Every ride-control intent with no ride in progress answers with a dialog and changes nothing

@@ -31,10 +31,10 @@ struct PauseResumeRideControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "xyz.acmeapps.ride.control.pause-resume-ride") {
             ControlWidgetButton(action: ToggleRidePauseIntent()) {
-                Label("Pause / Resume Ride", systemImage: "playpause.fill")
+                Label("Pause or Resume Ride", systemImage: "playpause.fill")
             }
         }
-        .displayName("Pause / Resume Ride")
+        .displayName("Pause or Resume Ride")
         .description("Pauses a moving ride, or resumes a paused one.")
     }
 }

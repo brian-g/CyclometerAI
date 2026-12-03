@@ -217,4 +217,65 @@ struct StartRideTests {
         #expect(store.state.startSheet == nil)
         #expect(log.value.isEmpty)
     }
+
+    // MARK: - The Start Ride control (#528)
+
+    @Test("Control: with no sheet up, it opens the Start Sheet on a free ride, with its pairing scan")
+    func controlOpensTheSheet() async {
+        let log = LockIsolated<[ScanCall]>([])
+        let store = makeStore(into: log)
+
+        await store.send(.intent(.openStartSheet))
+        await store.finish()
+
+        #expect(store.state.startSheet?.route == nil)
+        #expect(store.state.activeRide == nil)
+        #expect(log.value == Self.begun)
+    }
+
+    /// Siri asked for no route and gets None (`sheetOpenClearsTheRoute`); a press asks for nothing.
+    @Test("Control: with the sheet already up, it keeps the rider's route, and S05.2 if it is open")
+    func controlKeepsTheRoute() async {
+        let log = LockIsolated<[ScanCall]>([])
+        let store = makeStore(into: log) {
+            var state = Self.sheetOpen(on: Self.route.reference)
+            state.startSheet?.path.append(.routePicker(RoutePickerFeature.State()))
+            return state
+        }
+
+        await store.send(.intent(.openStartSheet))
+        await store.finish()
+
+        #expect(store.state.startSheet?.route == Self.route.reference)
+        #expect(store.state.startSheet?.path.count == 1)
+        #expect(log.value.isEmpty)
+    }
+
+    @Test("Control: with a ride in progress it opens the dashboard and no sheet",
+          arguments: [RideRecordingState.active, .paused])
+    func controlRideInProgress(_ recordingState: RideRecordingState) async {
+        let log = LockIsolated<[ScanCall]>([])
+        let store = makeStore(into: log) {
+            AppFeature.State(activeRide: ActiveRideFeature.State(recordingState: recordingState))
+        }
+
+        await store.send(.intent(.openStartSheet))
+        await store.finish()
+
+        #expect(store.state.isDashboardPresented)
+        #expect(store.state.startSheet == nil)
+        #expect(log.value.isEmpty)
+    }
+
+    @Test("Control: before onboarding is finished, it opens no sheet")
+    func controlOnboardingNotCompleted() async {
+        let log = LockIsolated<[ScanCall]>([])
+        let store = makeStore(into: log, hasCompletedOnboarding: false)
+
+        await store.send(.intent(.openStartSheet))
+        await store.finish()
+
+        #expect(store.state.startSheet == nil)
+        #expect(log.value.isEmpty)
+    }
 }

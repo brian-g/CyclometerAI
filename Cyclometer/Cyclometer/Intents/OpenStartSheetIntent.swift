@@ -5,9 +5,10 @@ import Foundation
 /// widget extension, which can't compile `StartRideIntent`, because its `RouteEntity` reads
 /// `PersistenceClient`. Shared with the extension, so it uses shared types only.
 ///
-/// It sends the same command as `StartRideIntent` with no route named, so `AppFeature` makes every
-/// decision, as it does for Siri. It isn't discoverable: Shortcuts and Spotlight list only
-/// `StartRideIntent`, which can take a route.
+/// `AppFeature` decides as it does for `StartRideIntent` with no route, with one difference: a
+/// sheet already up keeps the route the rider chose, since a press names none (`openStartSheet`).
+/// It isn't discoverable: Shortcuts and Spotlight list only `StartRideIntent`, which can take a
+/// route.
 struct OpenStartSheetIntent: AppIntent {
     static let title: LocalizedStringResource = "Start Ride"
     static let description = IntentDescription(
@@ -23,7 +24,7 @@ struct OpenStartSheetIntent: AppIntent {
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
 
     func perform() async throws -> some IntentResult {
-        await commandCenter.send(.startRide(routeID: nil))
+        await commandCenter.send(.openStartSheet)
         return .result()
     }
 }

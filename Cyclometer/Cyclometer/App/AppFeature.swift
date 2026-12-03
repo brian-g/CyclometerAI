@@ -335,6 +335,11 @@ struct AppFeature {
             case .intentStartRouteResolved(let route):
                 return startRideFromIntent(&state, route: route)
 
+            case .intent(.openStartSheet):
+                // A press names no route, so a sheet already up keeps the one the rider chose.
+                guard state.activeRide != nil || state.startSheet == nil else { return .none }
+                return startRideFromIntent(&state, route: nil)
+
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave
                 // differently from the screen (PRD §8.11).
@@ -351,8 +356,8 @@ struct AppFeature {
                     case .paused: return .send(.activeRide(.resumeTapped))
                     case .idle, .ended: return .none
                     }
-                case .startRide:
-                    return .none  // Handled above: it needs no ride.
+                case .startRide, .openStartSheet:
+                    return .none  // Handled above: they need no ride.
                 case .endRide:
                     // On the dashboard's Finish alert, where the rider finishes or cancels (PRD
                     // §8.11). Finishing there is the dashboard's own Finish, slide-away close and

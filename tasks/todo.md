@@ -3889,3 +3889,10 @@ Review (/code-review --fix): fixed — all five intents the extension compiles p
 RideControlTests + StartRideTests pass. Left for Brian: the control clears a route already on an open sheet (follows
 #525's nil → None); Start Ride dead after presenting over a tab's sheet (pre-existing, #525); "Pause / Resume" read
 as "slash" by VoiceOver.
+Brian's calls on the review's leftovers: (1) fixed — the control sends its own `IntentCommand.openStartSheet`: as
+`startRide(nil)`, except a sheet already up keeps its route (4 new `StartRideTests`); (3) fixed — the control is "Pause or
+Resume Ride" (kind unchanged); (2) filed as #691 (bug). Home Screen quick action filed as #692, sending `openStartSheet`.
+Intent suites on a fresh `-derivedDataPath` (the shared one ran a stale test bundle with Xcode open).
+Full CyclometerTests (fresh derived data) 3562/3564: `finishStatsNeverStored` (#665) and
+`RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` failed under load; both pass alone, twice. Neither
+touches this change.
