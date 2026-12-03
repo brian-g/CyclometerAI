@@ -235,11 +235,18 @@ extension PersistenceClient: DependencyKey {
             fetchRideGPXFileNames: { try await stores.gpxFileNamesToKeep() },
             fetchResumableRide: { try await stores.rideActor.fetchResumableRide() },
             fetchRides: { try await stores.rideActor.fetchRides() },
-            importRoute: { try await stores.routeActor.importRoute($0) },
+            importRoute: {
+                let route = try await stores.routeActor.importRoute($0)
+                CyclometerShortcuts.routeLibraryChanged()
+                return route
+            },
             fetchRoutes: { try await stores.routeActor.fetchRoutes() },
             fetchRoute: { try await stores.routeActor.fetchRoute(id: $0) },
             fetchRouteSummary: { try await stores.routeActor.fetchRouteSummary(id: $0) },
-            deleteRoute: { try await stores.routeActor.deleteRoute(id: $0) },
+            deleteRoute: {
+                try await stores.routeActor.deleteRoute(id: $0)
+                CyclometerShortcuts.routeLibraryChanged()
+            },
             fetchRouteRides: { try await stores.rideActor.fetchRides(routeId: $0) },
             saveRouteSurface: { try await stores.routeActor.saveRouteSurface(id: $0, surface: $1) },
             saveRouteNarrative: { try await stores.routeActor.saveRouteNarrative(id: $0, narrative: $1) },
@@ -268,6 +275,9 @@ extension PersistenceClient: DependencyKey {
             storeStatus: { stores.status },
             resetUnavailableStores: {
                 @Dependency(\.date) var date
+                // A reset route store holds none of the routes Siri was told about. Deferred: a
+                // reset that throws part-way can already have replaced it (`storeResetFinished`).
+                defer { CyclometerShortcuts.routeLibraryChanged() }
                 return try stores.resetUnavailableStores(now: date.now)
             }
         )

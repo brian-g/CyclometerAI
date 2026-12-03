@@ -1895,11 +1895,6 @@ struct ActiveRideFeature {
         )
     }
 
-    /// Every pause, manual or auto. The checkpoint matters most for auto-pause: the 30 s periodic
-    /// one only fires while `.active` (`.elapsedTick`'s guard), so without it a ride killed while
-    /// paused would resume as stale `.active` data (#175 review). Stopping the recorder keeps
-    /// `trackRecorder.isRecording == (recordingState == .active)`, which `.task` relies on when it
-    /// leaves the recorder off for a ride resumed paused (#392).
     /// The Finish alert, for the rider's Finish tap, auto-end and End Ride (#524). The last two
     /// raise it with no rider at the screen. SwiftUI won't show an alert from a view already
     /// showing a sheet, so every dashboard sheet steps aside.
@@ -1918,6 +1913,11 @@ struct ActiveRideFeature {
         }
     }
 
+    /// Every pause, manual or auto. The checkpoint matters most for auto-pause: the 30 s periodic
+    /// one only fires while `.active` (`.elapsedTick`'s guard), so without it a ride killed while
+    /// paused would resume as stale `.active` data (#175 review). Stopping the recorder keeps
+    /// `trackRecorder.isRecording == (recordingState == .active)`, which `.task` relies on when it
+    /// leaves the recorder off for a ride resumed paused (#392).
     private func pause(_ state: inout State) -> Effect<Action> {
         let now = date.now
         state.recordingState = .paused

@@ -104,6 +104,8 @@ struct AppFeature {
         case dashboardOpened
         /// A command from an App Intent (PRD §8.11), sent through `IntentCommandCenter`.
         case intent(IntentCommand)
+        /// `IntentCommand.startRide`'s route, looked up by id: nil when it no longer resolves.
+        case intentStartRouteResolved(RouteReference?)
         case rides(RidesFeature.Action)
         case routes(RoutesFeature.Action)
         case settings(SettingsFeature.Action)
@@ -316,6 +318,23 @@ struct AppFeature {
                 if state.activeRide != nil { state.isDashboardPresented = true }
                 return .none
 
+            case .intent(.startRide(let routeID)):
+                guard let routeID else { return startRideFromIntent(&state, route: nil) }
+                return .run { [persistenceClient] send in
+                    // The name as the library has it now, not as Siri resolved it.
+                    let route: RouteReference?
+                    do {
+                        route = try await persistenceClient.fetchRouteSummary(routeID)?.reference
+                    } catch {
+                        logger.error("Start Ride couldn't read its route: \(error.localizedDescription, privacy: .public)")
+                        route = nil
+                    }
+                    await send(.intentStartRouteResolved(route))
+                }
+
+            case .intentStartRouteResolved(let route):
+                return startRideFromIntent(&state, route: route)
+
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave
                 // differently from the screen (PRD §8.11).
@@ -332,6 +351,8 @@ struct AppFeature {
                     case .paused: return .send(.activeRide(.resumeTapped))
                     case .idle, .ended: return .none
                     }
+                case .startRide:
+                    return .none  // Handled above: it needs no ride.
                 case .endRide:
                     // On the dashboard's Finish alert, where the rider finishes or cancels (PRD
                     // §8.11). Finishing there is the dashboard's own Finish, slide-away close and
@@ -760,13 +781,46 @@ struct AppFeature {
         // And a second tap before the sheet covers the button — or Use This Route with it already
         // up — must not replace the sheet, losing its route, or take a scan the one dismissal
         // cannot release.
-        guard state.activeRide == nil, state.startSheet == nil else { return .none }
+        //
+        // Nor over S10, a pending S10, onboarding or the store reset's alert (#206). No button
+        // reaches the sheet then, but Start Ride's intent can (#525): a sheet at S10's level never
+        // shows over another presentation there, leaving `startSheet` set with nothing on screen and
+        // the scan held. S10 isn't dismissed for it either, since its Finish Ride is what sends the
+        // ride (#670); the app opens on what is already up.
+        guard state.activeRide == nil, state.startSheet == nil,
+              state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil,
+              state.storeReset == nil
+        else { return .none }
         state.startSheet = StartSheetFeature.State(route: route)
         return .run { [bleCSCClient, variaRadarClient, bleHRClient] _ in
             await bleCSCClient.beginPairingScan()
             await variaRadarClient.beginPairingScan()
             await bleHRClient.beginPairingScan()
         }
+    }
+
+    /// Start Ride's intent, once its route is known (PRD §8.11, #525). Read here, after the lookup,
+    /// so a ride or a sheet that appeared while it ran is what decides.
+    ///
+    /// - A ride in progress opens the dashboard, never the sheet.
+    /// - A sheet writing its ride's row (#344) is left alone: the dashboard opens on its own.
+    /// - A sheet already up takes the route, nil included: it ends up as the rider asked, and no
+    ///   route (or one that no longer exists) is a free ride.
+    /// - A rider who hasn't finished onboarding gets no sheet: the app opens on onboarding.
+    /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
+    private func startRideFromIntent(_ state: inout State, route: RouteReference?) -> Effect<Action> {
+        if state.activeRide != nil {
+            state.isDashboardPresented = true
+            return .none
+        }
+        if let startSheet = state.startSheet {
+            guard !startSheet.isStarting else { return .none }
+            return .send(.startSheet(.presented(.routeRequested(route))))
+        }
+        // The preference, not `onboarding`: the scene's `.task` puts onboarding up, and the launch
+        // this intent caused can reach here first (#105).
+        guard state.preferences.hasCompletedOnboarding else { return .none }
+        return presentStartSheet(&state, route: route)
     }
 
     /// Balance the scan `presentStartSheet` took. Shared by the two paths the sheet

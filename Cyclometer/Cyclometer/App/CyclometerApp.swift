@@ -17,6 +17,8 @@ struct CyclometerApp: App {
         // unregistered dependency traps.
         let commandCenter: any IntentCommandCenterProtocol = IntentCommandCenter(store: store)
         AppDependencyManager.shared.add(dependency: commandCenter)
+        // The route names "Start a ride on <route>" hears, as the library stands (#525).
+        CyclometerShortcuts.routeLibraryChanged()
     }
 
     var body: some Scene {

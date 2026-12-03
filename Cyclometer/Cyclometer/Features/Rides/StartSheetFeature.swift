@@ -125,6 +125,9 @@ struct StartSheetFeature {
         case weatherLoaded(AttributedForecast)
         case weatherUnavailable(StartSheetWeather.Unavailable)
         case rideEstimateLoaded(TimeInterval?)
+        /// Start Ride's intent, with the sheet already up (#525): the route it named, nil for none.
+        /// Back on the sheet itself, then chosen as S05.2 chooses.
+        case routeRequested(RouteReference?)
         case alert(PresentationAction<Alert>)
         case path(StackActionOf<Path>)
         case delegate(Delegate)
@@ -276,15 +279,13 @@ struct StartSheetFeature {
             case let .path(.element(id: id, action: .routePicker(.delegate(.routeSelected(route))))):
                 // The sheet pops rather than the picker dismissing itself, so the answer and the
                 // navigation land in the same pass — and a test can assert both.
-                let isNewStart = route?.id != state.route?.id
-                state.route = route
                 state.path.pop(from: id)
-                // The last route's estimate is no answer for this one: the default until it lands.
-                state.rideEstimate = nil
-                // Re-picking the same route starts in the same place: its weather stands (#559).
-                guard isNewStart else { return estimateRide(route) }
-                state.weather = .loading
-                return .merge(estimateRide(route), fetchWeather(route))
+                return selectRoute(route, in: &state)
+
+            case .routeRequested(let route):
+                // S05.2 left open would show its checkmark on the old answer.
+                state.path.removeAll()
+                return selectRoute(route, in: &state)
 
             case .weatherLoaded(let forecast):
                 state.weather = .loaded(forecast)
@@ -304,6 +305,18 @@ struct StartSheetFeature {
         }
         .ifLet(\.$alert, action: \.alert)
         .forEach(\.path, action: \.path)
+    }
+
+    /// The sheet's route, from S05.2 or Start Ride's intent (#525), so the two can't differ.
+    private func selectRoute(_ route: RouteReference?, in state: inout State) -> Effect<Action> {
+        let isNewStart = route?.id != state.route?.id
+        state.route = route
+        // The last route's estimate is no answer for this one: the default until it lands.
+        state.rideEstimate = nil
+        // Re-picking the same route starts in the same place: its weather stands (#559).
+        guard isNewStart else { return estimateRide(route) }
+        state.weather = .loading
+        return .merge(estimateRide(route), fetchWeather(route))
     }
 
     /// The weather where the ride starts (#149). A newer route cancels an older one's fetch, so a

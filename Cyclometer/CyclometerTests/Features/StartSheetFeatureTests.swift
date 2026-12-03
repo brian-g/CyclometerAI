@@ -619,6 +619,55 @@ struct StartSheetFeatureTests {
         #expect(store.state.weather == .loaded(AttributedForecast.fixture))
     }
 
+    /// Start Ride's intent with the sheet up (#525): the same selection as S05.2, so the sheet
+    /// can't tell the two apart.
+    @Test("A requested route closes S05.2 and moves the weather to its start; nil clears it to None")
+    func routeRequested() async {
+        let asked = LockIsolated<[RouteCoordinate]>([])
+        let store = TestStore(initialState: StartSheetFeature.State()) {
+            StartSheetFeature()
+        } withDependencies: {
+            $0.date = .constant(WeatherReading.fixtureNow)
+            $0.persistenceClient = .mock(routes: RouteSummary.previewRoutes, routeDetails: RouteDetail.previewRouteDetails)
+            $0.locationClient.currentCoordinate = { Self.fargo }
+            $0.weatherClient = Self.recordingWeather(asked)
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.path(.push(id: 0, state: .routePicker(RoutePickerFeature.State()))))
+        await store.send(.routeRequested(Self.route.reference)) {
+            $0.route = Self.route.reference
+            $0.path = StackState()
+            $0.weather = .loading
+        }
+        await store.receive(.weatherLoaded(AttributedForecast.fixture)) { $0.weather = .loaded(AttributedForecast.fixture) }
+        #expect(asked.value == [Self.summitStart])
+
+        await store.send(.routeRequested(nil)) {
+            $0.route = nil
+            $0.weather = .loading
+        }
+        await store.receive(.weatherLoaded(AttributedForecast.fixture))
+        #expect(asked.value == [Self.summitStart, Self.fargoStart])
+    }
+
+    @Test("Requesting the sheet's own route keeps its weather, with no new request")
+    func routeRequestedSameRoute() async {
+        var initial = StartSheetFeature.State(route: Self.route.reference)
+        initial.weather = .loaded(AttributedForecast.fixture)
+        let store = TestStore(initialState: initial) {
+            StartSheetFeature()
+        } withDependencies: {
+            $0.persistenceClient = .mock(routes: RouteSummary.previewRoutes, routeDetails: RouteDetail.previewRouteDetails)
+            $0.weatherClient.forecast = { _ in Issue.record("Same start, same weather"); return WeatherForecast(current: .fixture, hourly: []) }
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.routeRequested(Self.route.reference))
+        await store.finish()
+        #expect(store.state.weather == .loaded(AttributedForecast.fixture))
+    }
+
     @Test("A slow forecast for the last route can't land on the newly picked one")
     func staleWeatherCancelled() async {
         let first = RouteSummary.previewRoutes[0]

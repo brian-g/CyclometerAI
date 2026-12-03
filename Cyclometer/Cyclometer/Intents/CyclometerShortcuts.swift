@@ -22,5 +22,20 @@ struct CyclometerShortcuts: AppShortcutsProvider {
             shortTitle: "End Ride",
             systemImageName: "stop.fill"
         )
+        AppShortcut(
+            intent: StartRideIntent(),
+            phrases: ["Start a ride in \(.applicationName)", "Start a ride on \(\.$route) in \(.applicationName)"],
+            shortTitle: "Start Ride",
+            systemImageName: "play.circle"
+        )
+    }
+}
+
+extension CyclometerShortcuts {
+    /// Siri hears a route's name in "Start a ride on <route>" only once the system has read the
+    /// routes (`RouteEntityQuery.suggestedEntities`) after this call. At launch, and from the live
+    /// `PersistenceClient` whenever the library changes, so every writer is covered (#525).
+    static func routeLibraryChanged() {
+        updateAppShortcutParameters()
     }
 }
