@@ -3882,3 +3882,10 @@ symbol, so the app's own symbol, as on the Rides tab and the Live Activity). App
 the app's process (`openAppWhenRun` / `LiveActivityIntent`). Full CyclometerTests 3560/3561:
 `RideSummaryFeatureTests/finishStatsNeverStored` (#665) failed under load, as in #524's and #525's runs, and passes
 alone (0.08 s). Home Screen quick action for Start Ride: a new M10.8 issue (Brian's choice), drafted.
+
+Review (/code-review --fix): fixed — all five intents the extension compiles pin `allowedExecutionTargets` to `.main`
+(left to choose, the system could run one in the extension, where `commandCenter` traps); #683 test covers
+`OpenStartSheetIntent`; PRD §8.11 Architecture bullet and TCA.md §8 (`project.xcproj`, Typography) corrected.
+RideControlTests + StartRideTests pass. Left for Brian: the control clears a route already on an open sheet (follows
+#525's nil → None); Start Ride dead after presenting over a tab's sheet (pre-existing, #525); "Pause / Resume" read
+as "slash" by VoiceOver.

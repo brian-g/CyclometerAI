@@ -1116,10 +1116,10 @@ The `CyclometerWidgets/` folder beside it is the widget extension (target `Cyclo
 #306), holding the ride's Live Activity (`RideLiveActivity`) and the Start Ride and Pause / Resume Ride
 controls (`RideControls`, #528), bundled by `CyclometerWidgetsBundle`. It has no
 copies of app code. Instead it compiles these app files through target membership, recorded as an
-exception set on the `Cyclometer` folder in `project.pbxproj`: `LiveActivity/RideActivityAttributes`,
+exception set on the `Cyclometer` folder in `project.xcproj`: `LiveActivity/RideActivityAttributes`,
 `LiveActivity/RideLockScreenView` (#309), `Intents/IntentCommandCenterProtocol` (#523),
 `Intents/RideControlIntents` and `Intents/OpenStartSheetIntent` (the controls' intents, #528), `Models/UnitSystem`, `HeroNumber`, `OpenRingProgressView`,
-`DesignSystem/Spacing`, `DesignSystem/AppFonts`, `DesignSystem/Opacity`,
+`DesignSystem/Spacing`, `DesignSystem/AppFonts`, `DesignSystem/Opacity`, `DesignSystem/Typography`,
 `Assets.xcassets` and the D-DIN font. Keep that set free of app-only types (TCA, features, clients):
 the extension build fails on the first one, which is how `UnitSystem`'s pace helpers came to live in
 `Speed/UnitSystem+Pace.swift`.

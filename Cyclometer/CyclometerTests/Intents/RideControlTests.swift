@@ -95,9 +95,9 @@ struct RideControlTests {
     func noOldName() {
         let titles = [
             PauseRideIntent.title, ResumeRideIntent.title, ToggleRidePauseIntent.title, EndRideIntent.title,
-            StartRideIntent.title,
+            StartRideIntent.title, OpenStartSheetIntent.title,
         ].map { String(localized: $0) }
-        #expect(titles == ["Pause Ride", "Resume Ride", "Pause or Resume Ride", "End Ride", "Start Ride"])
+        #expect(titles == ["Pause Ride", "Resume Ride", "Pause or Resume Ride", "End Ride", "Start Ride", "Start Ride"])
         #expect(titles.allSatisfy { !$0.localizedCaseInsensitiveContains("Cyclometer") })
     }
 }

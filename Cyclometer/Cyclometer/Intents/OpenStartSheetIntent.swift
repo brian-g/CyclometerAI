@@ -13,9 +13,11 @@ struct OpenStartSheetIntent: AppIntent {
     static let description = IntentDescription(
         "Opens the Start Sheet. With a ride in progress, opens the ride."
     )
-    /// Always in the foreground, as `StartRideIntent`: the sheet is the point. It also makes the
-    /// intent perform in the app's process, where the store is, not the extension's.
+    /// Always in the foreground, as `StartRideIntent`: the sheet is the point.
     static var supportedModes: IntentModes { .foreground }
+    /// The app's process, where the store is. The extension compiles this intent too, and the
+    /// default lets the system choose it, where `commandCenter` was never registered and traps.
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
     static let isDiscoverable = false
 
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
