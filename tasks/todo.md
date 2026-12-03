@@ -3897,3 +3897,36 @@ Full CyclometerTests (fresh derived data) 3562/3564: `finishStatsNeverStored` (#
 `RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` failed under load; both pass alone, twice. Neither
 touches this change.
 Device: verified by Brian on 2026-12-03, after the process pinning and `openStartSheet`. All acceptance criteria met.
+
+---
+
+## #526 — Ride query intents: current ride, last ride, period totals (2026-12-03)
+
+Plan (approved): `RideQueryIntents.swift` (pure `RideQueryDialog`, `RidePeriod` AppEnum, `RideTotals`, three intents),
+three App Shortcuts, PRD §8.11 example fixed (speed in full) + changelog 0.6.37, `RideQueryTests`.
+
+- [x] `RideQueryIntents.swift`: dialogs, `RidePeriod`, `RideTotals`, `RideQueryError`, three intents
+- [x] `CyclometerShortcuts`: three phrases
+- [x] PRD §8.11 example + changelog 0.6.37
+- [x] `RideQueryTests`: dialogs (metric/imperial, rounding, no abbreviations, no "Cyclometer"), day phrases, period boundaries (Sunday/Monday week start), totals, no ride / no rides
+- [x] Build
+- [x] Device (Brian)
+- [x] Tests when asked; full CyclometerTests (shared `CyclometerShortcuts`)
+
+Progress: app builds clean; `Metadata.appintents` lists the three intents, `RidePeriod`, and the three phrases with
+`${applicationName}`. Test target compiles (fresh `-derivedDataPath`: the shared one ran a stale module with Xcode
+open). Tests not run yet: device first. `RideQuery.currentRide` is split out so the no-ride path is tested against
+`RecordingCommandCenter`.
+
+Device round 1 (Brian): without "in Acme Ride" Siri searched Files and returned ride GPX files (no app phrase can
+match without the app name). With it: current stats and this-period totals correct. "What was my last ride in Acme
+Ride" still returns the GPX, but the Shortcuts tile "Get Last Ride" answers correctly, so it's Siri's routing, not
+the intent. Changes: `RidePeriod` gains last week / month / year (phrase "How far have I ridden \(period)",
+empty past period "You didn't ride last month."); last ride gains "Tell me about…" / "How was my last ride…".
+PRD §8.11 + changelog, issue #526 scope updated. App and tests compile (fresh derived data); metadata carries the
+six periods and three last-ride phrases.
+- [x] Device round 2: Brian signed off without it ("mostly to fill a checkbox for Apple"); the new last-ride phrases are untested by voice
+
+Tests: RideQueryTests + RideControlTests + RideEntityQueryTests 32/32. Full CyclometerTests (fresh derived data):
+3137 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load
+from #524/#525/#528; passes alone (0.06 s).

@@ -28,6 +28,30 @@ struct CyclometerShortcuts: AppShortcutsProvider {
             shortTitle: "Start Ride",
             systemImageName: "play.circle"
         )
+        AppShortcut(
+            intent: GetCurrentRideStatsIntent(),
+            phrases: ["How's my ride in \(.applicationName)"],
+            shortTitle: "Ride Stats",
+            systemImageName: "speedometer"
+        )
+        AppShortcut(
+            intent: GetLastRideIntent(),
+            // "What was my last ride in Acme Ride" came back as the ride's GPX from Files on device
+            // (#526): the app's Files folder is named for it. The other two don't read as a file.
+            phrases: [
+                "What was my last ride in \(.applicationName)",
+                "Tell me about my last ride in \(.applicationName)",
+                "How was my last ride in \(.applicationName)",
+            ],
+            shortTitle: "Last Ride",
+            systemImageName: "clock.arrow.circlepath"
+        )
+        AppShortcut(
+            intent: GetRideTotalsIntent(),
+            phrases: ["How far have I ridden \(\.$period) in \(.applicationName)"],
+            shortTitle: "Ride Totals",
+            systemImageName: "chart.bar"
+        )
     }
 }
 
