@@ -3871,7 +3871,7 @@ Plan (approved by Brian):
 - [x] TCA.md §8 extension paragraph; PRD §8.11 Controls + changelog 0.6.35
 - [x] Build; no "Cyclometer" in control text
 - [x] Full CyclometerTests
-- [ ] Device (Brian, "those look good" on the controls; Action Button locked check still to report): gallery + Lock Screen; Action Button locked pause/resume (also app killed); no ride; Start control; app's process
+- [x] Device (Brian, verified after the process pinning and `openStartSheet`): gallery + Lock Screen; Action Button locked pause/resume (also app killed); no ride; Start control; app's process
 
 Progress: built clean. Both bundles' `Metadata.appintents` carry the five shared intents; the app's alone has
 `StartRideIntent`. `OpenStartSheetIntent` is `isDiscoverable: false`, `openAppWhenRun: true`. Both kind strings are in
@@ -3896,3 +3896,4 @@ Intent suites on a fresh `-derivedDataPath` (the shared one ran a stale test bun
 Full CyclometerTests (fresh derived data) 3562/3564: `finishStatsNeverStored` (#665) and
 `RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` failed under load; both pass alone, twice. Neither
 touches this change.
+Device: verified by Brian on 2026-12-03, after the process pinning and `openStartSheet`. All acceptance criteria met.
