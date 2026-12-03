@@ -3856,3 +3856,44 @@ sheet before onboarding is finished (the preference, since the scene's `.task` c
 `finishStatsNeverStored` (#665) again timed out under load and passes alone. Left open (outside this diff, offered to
 Brian): End Ride's alert can't show over a dashboard widget detail sheet (view-local `@State`); Start/End can't
 present over a sheet inside a tab. Auto-resume behind End's alert is #686.
+
+---
+
+## #528 — Control Center, Lock Screen and Action Button controls
+
+Branch: `528-ride-controls` from `feature/app-intents` (after #688); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `OpenStartSheetIntent`: route-less, foreground, not discoverable, sends `.startRide(routeID: nil)` (`RouteEntity` is app-only)
+- [x] Extension inclusions: `Intents/RideControlIntents.swift`, `Intents/OpenStartSheetIntent.swift`
+- [x] `CyclometerWidgets/RideControls.swift`: `StartRideControl`, `PauseResumeRideControl` (kinds never change once shipped)
+- [x] `CyclometerWidgetsBundle`: both controls; doc comment
+- [x] TCA.md §8 extension paragraph; PRD §8.11 Controls + changelog 0.6.35
+- [x] Build; no "Cyclometer" in control text
+- [x] Full CyclometerTests
+- [x] Device (Brian, verified after the process pinning and `openStartSheet`): gallery + Lock Screen; Action Button locked pause/resume (also app killed); no ride; Start control; app's process
+
+Progress: built clean. Both bundles' `Metadata.appintents` carry the five shared intents; the app's alone has
+`StartRideIntent`. `OpenStartSheetIntent` is `isDiscoverable: false`, `openAppWhenRun: true`. Both kind strings are in
+the extension binary, and its only "Cyclometer" strings are module and file names. PRD row is 0.6.36 (0.6.35 was taken).
+
+Start Ride control's symbol is `cyclometer.rider` (Brian asked for the app's icon; a control draws one monochrome
+symbol, so the app's own symbol, as on the Rides tab and the Live Activity). Apple's docs confirm both intents perform in
+the app's process (`openAppWhenRun` / `LiveActivityIntent`). Full CyclometerTests 3560/3561:
+`RideSummaryFeatureTests/finishStatsNeverStored` (#665) failed under load, as in #524's and #525's runs, and passes
+alone (0.08 s). Home Screen quick action for Start Ride: a new M10.8 issue (Brian's choice), drafted.
+
+Review (/code-review --fix): fixed — all five intents the extension compiles pin `allowedExecutionTargets` to `.main`
+(left to choose, the system could run one in the extension, where `commandCenter` traps); #683 test covers
+`OpenStartSheetIntent`; PRD §8.11 Architecture bullet and TCA.md §8 (`project.xcproj`, Typography) corrected.
+RideControlTests + StartRideTests pass. Left for Brian: the control clears a route already on an open sheet (follows
+#525's nil → None); Start Ride dead after presenting over a tab's sheet (pre-existing, #525); "Pause / Resume" read
+as "slash" by VoiceOver.
+Brian's calls on the review's leftovers: (1) fixed — the control sends its own `IntentCommand.openStartSheet`: as
+`startRide(nil)`, except a sheet already up keeps its route (4 new `StartRideTests`); (3) fixed — the control is "Pause or
+Resume Ride" (kind unchanged); (2) filed as #691 (bug). Home Screen quick action filed as #692, sending `openStartSheet`.
+Intent suites on a fresh `-derivedDataPath` (the shared one ran a stale test bundle with Xcode open).
+Full CyclometerTests (fresh derived data) 3562/3564: `finishStatsNeverStored` (#665) and
+`RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` failed under load; both pass alone, twice. Neither
+touches this change.
+Device: verified by Brian on 2026-12-03, after the process pinning and `openStartSheet`. All acceptance criteria met.

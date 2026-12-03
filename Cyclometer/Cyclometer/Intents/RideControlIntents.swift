@@ -3,6 +3,10 @@ import Foundation
 
 // Ride controls from Siri, Shortcuts and the Action Button (PRD §8.11, #524). Only shared types
 // (`IntentCommandCenterProtocol`), so #528 can compile the toggle into the widget extension.
+//
+// The extension compiles every intent in this file, and only the app registers `commandCenter`. So
+// each pins itself to the app's process (`allowedExecutionTargets`): left to choose, the system can
+// run one in the extension, where reading `commandCenter` traps.
 
 /// Why a ride control did nothing. Siri speaks the message, and the store got no action.
 enum RideControlError: Error, Equatable, CustomLocalizedStringResourceConvertible {
@@ -68,6 +72,7 @@ enum RideControl {
 struct PauseRideIntent: AppIntent {
     static let title: LocalizedStringResource = "Pause Ride"
     static let description = IntentDescription("Pauses the ride in progress, as the dashboard's Pause does.")
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     // `AppDependency` by name: swift-dependencies declares a `@Dependency` too.
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
@@ -80,6 +85,7 @@ struct PauseRideIntent: AppIntent {
 struct ResumeRideIntent: AppIntent {
     static let title: LocalizedStringResource = "Resume Ride"
     static let description = IntentDescription("Resumes a paused ride, after a manual or an automatic pause.")
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
 
@@ -94,6 +100,7 @@ struct ResumeRideIntent: AppIntent {
 struct ToggleRidePauseIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Pause or Resume Ride"
     static let description = IntentDescription("Pauses a moving ride, or resumes a paused one.")
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
 
@@ -110,6 +117,7 @@ struct EndRideIntent: AppIntent {
     static let title: LocalizedStringResource = "End Ride"
     static let description = IntentDescription("Opens the ride on its Finish alert, to finish or cancel.")
     static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
 

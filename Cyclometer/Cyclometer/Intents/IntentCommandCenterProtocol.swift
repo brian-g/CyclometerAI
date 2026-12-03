@@ -20,6 +20,9 @@ enum IntentCommand: Equatable, Sendable {
     /// ride (OQ18). The id only: the app reads the route's name, and an id that no longer resolves
     /// opens the sheet with no route.
     case startRide(routeID: UUID?)
+    /// The Start Ride control (#528): `startRide` with no route, except that a sheet already up
+    /// keeps its route. Siri asked for no route; a press asks for nothing.
+    case openStartSheet
 }
 
 /// The ride in progress, read-only, for the intents that speak about it (PRD §8.11).
