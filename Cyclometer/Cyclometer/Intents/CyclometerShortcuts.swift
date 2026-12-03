@@ -52,6 +52,12 @@ struct CyclometerShortcuts: AppShortcutsProvider {
             shortTitle: "Ride Totals",
             systemImageName: "chart.bar"
         )
+        AppShortcut(
+            intent: ExportRideIntent(),
+            phrases: ["Export my last ride from \(.applicationName)"],
+            shortTitle: "Export Ride",
+            systemImageName: "square.and.arrow.up"
+        )
     }
 }
 

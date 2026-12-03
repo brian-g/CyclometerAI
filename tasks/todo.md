@@ -3930,3 +3930,31 @@ six periods and three last-ride phrases.
 Tests: RideQueryTests + RideControlTests + RideEntityQueryTests 32/32. Full CyclometerTests (fresh derived data):
 3137 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load
 from #524/#525/#528; passes alone (0.06 s).
+
+---
+
+## #527 — GPX through Shortcuts: export a ride, import a route (2026-12-03)
+
+Plan (approved): shared `GPXRouteImporter.route(from:fileName:)` for Files + Shortcuts; `GPXIntents.swift`
+(`RideExport`, `RouteImport`, `ExportRideIntent`, `ImportRouteIntent`); `IntentCommand.routeLibraryChanged` →
+reload an already-loaded Routes list; export phrase; `GPXIntentTests`.
+
+- [x] `GPXRouteImporter.route(from:fileName:)`; drop the inline name fallback in `RoutesFeature.fileSelected`
+- [x] GPX `UTType` list out of `RoutesView`
+- [x] `GPXIntents.swift`: export + import intents, errors
+- [x] `IntentCommand.routeLibraryChanged` → `AppFeature`
+- [x] `CyclometerShortcuts`: export phrase
+- [x] Tests: `GPXIntentTests`, importer data path, `AppFeature` reload
+- [x] Build
+- [x] Device (Brian): "works well enough"
+- [x] Tests when asked; full CyclometerTests (shared import path)
+
+Progress: app builds clean. `Metadata.appintents` lists `ExportRideIntent`, `ImportRouteIntent` and the phrase "Export my
+last ride from ${applicationName}". The test target compiles (fresh `-derivedDataPath`). No tests run yet: device
+first. The content types move from `RoutesView` to `GPXRouteImporter.contentTypes`. PRD §8.11 is unchanged: its
+table already says "answers with a dialog", and `routeLibraryChanged` is internal.
+
+Tests: the first targeted run failed on `dataPathNaming`. With an empty file name, `URL(filePath: "")` resolved to the
+working directory and the route took a folder's name. Fixed with string path operations. Targeted suites (GPX intents,
+importer, Routes, GPX types, Start Ride, ride controls) 99/99. Full CyclometerTests: 3592 passed, 9 skipped, 1 failed:
+`RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load; it passes alone (0.09 s).

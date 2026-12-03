@@ -23,6 +23,9 @@ enum IntentCommand: Equatable, Sendable {
     /// The Start Ride control (#528): `startRide` with no route, except that a sheet already up
     /// keeps its route. Siri asked for no route; a press asks for nothing.
     case openStartSheet
+    /// A route was imported outside the Routes screen (#527): a list already on screen reads the
+    /// library again, as it does after its own import.
+    case routeLibraryChanged
 }
 
 /// The ride in progress, read-only, for the intents that speak about it (PRD §8.11).
