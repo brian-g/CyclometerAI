@@ -3856,3 +3856,29 @@ sheet before onboarding is finished (the preference, since the scene's `.task` c
 `finishStatsNeverStored` (#665) again timed out under load and passes alone. Left open (outside this diff, offered to
 Brian): End Ride's alert can't show over a dashboard widget detail sheet (view-local `@State`); Start/End can't
 present over a sheet inside a tab. Auto-resume behind End's alert is #686.
+
+---
+
+## #528 — Control Center, Lock Screen and Action Button controls
+
+Branch: `528-ride-controls` from `feature/app-intents` (after #688); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `OpenStartSheetIntent`: route-less, foreground, not discoverable, sends `.startRide(routeID: nil)` (`RouteEntity` is app-only)
+- [x] Extension inclusions: `Intents/RideControlIntents.swift`, `Intents/OpenStartSheetIntent.swift`
+- [x] `CyclometerWidgets/RideControls.swift`: `StartRideControl`, `PauseResumeRideControl` (kinds never change once shipped)
+- [x] `CyclometerWidgetsBundle`: both controls; doc comment
+- [x] TCA.md §8 extension paragraph; PRD §8.11 Controls + changelog 0.6.35
+- [x] Build; no "Cyclometer" in control text
+- [x] Full CyclometerTests
+- [ ] Device (Brian, "those look good" on the controls; Action Button locked check still to report): gallery + Lock Screen; Action Button locked pause/resume (also app killed); no ride; Start control; app's process
+
+Progress: built clean. Both bundles' `Metadata.appintents` carry the five shared intents; the app's alone has
+`StartRideIntent`. `OpenStartSheetIntent` is `isDiscoverable: false`, `openAppWhenRun: true`. Both kind strings are in
+the extension binary, and its only "Cyclometer" strings are module and file names. PRD row is 0.6.36 (0.6.35 was taken).
+
+Start Ride control's symbol is `cyclometer.rider` (Brian asked for the app's icon; a control draws one monochrome
+symbol, so the app's own symbol, as on the Rides tab and the Live Activity). Apple's docs confirm both intents perform in
+the app's process (`openAppWhenRun` / `LiveActivityIntent`). Full CyclometerTests 3560/3561:
+`RideSummaryFeatureTests/finishStatsNeverStored` (#665) failed under load, as in #524's and #525's runs, and passes
+alone (0.08 s). Home Screen quick action for Start Ride: a new M10.8 issue (Brian's choice), drafted.

@@ -45,6 +45,8 @@
             "Features/ActiveRide/LiveActivity/RideActivityAttributes.swift",
             "Features/ActiveRide/LiveActivity/RideLockScreenView.swift",
             "Intents/IntentCommandCenterProtocol.swift",
+            "Intents/OpenStartSheetIntent.swift",
+            "Intents/RideControlIntents.swift",
             "Models/UnitSystem.swift",
             "Resources/Fonts/D-DINCondensed.otf",
             "UI/Components/HeroNumber/HeroNumber.swift",
