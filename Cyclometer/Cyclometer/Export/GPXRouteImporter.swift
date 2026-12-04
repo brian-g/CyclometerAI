@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Reads a planned route out of a `.gpx` file (PRD §8.6; OQ12 resolved navigation to
 /// GPX import only, so an imported file is the *only* source of a route).
@@ -16,6 +17,37 @@ enum GPXRouteImporter {
     static let maximumFileSizeBytes = 16 * 1024 * 1024
     /// ~8× the points in a very long recorded ride, and far more than any planned route.
     static let maximumCoordinateCount = 100_000
+
+    /// What the importer accepts: the Routes picker's filter and `ImportRouteIntent`'s file types.
+    ///
+    /// iOS 27 declares `public.gpx` itself, and a system declaration outranks the app's
+    /// `UTImportedTypeDeclarations` entry — so a `.gpx` resolves to `public.gpx` on device,
+    /// which does **not** conform to `com.topografix.gpx`. Filtering on our own identifier
+    /// greyed out every file in the picker (measured on iOS 27.0, and by the `routes` log
+    /// line in `RoutesFeature`, which prints what the file actually resolved to).
+    ///
+    /// So the binding is *asked for* rather than named: whatever this install maps `gpx` to
+    /// is what the provider will have typed the file as. That also survives the next OS that
+    /// changes its mind. The declared identifier stays alongside it for a provider that
+    /// carries our own type, and `.xml` for one that only recognised the markup.
+    ///
+    /// Worth knowing when reading the tests: the iOS 27 *simulator* still resolves the
+    /// extension to `com.topografix.gpx`, so no test pinned to an identifier can catch this
+    /// — which is why `RoutesGPXTypeTests` pins the mechanism instead.
+    static let contentTypes: [UTType] = {
+        let known = [UTType(filenameExtension: "gpx"), UTType("com.topografix.gpx")]
+            .compactMap(\.self)
+            .filter { !$0.isDynamic }
+        // Reached only if the extension binds to nothing *and* the declaration is gone.
+        // `.data` still leaves folders unselectable, so the picker stays usable rather than
+        // offering a screen where nothing can be tapped.
+        guard !known.isEmpty else { return [.data] }
+        // Deduplicated because the two lookups agree on any install that hasn't moved
+        // the binding — the simulator being the one that matters for the tests.
+        return (known + [.xml]).reduce(into: [UTType]()) {
+            if !$0.contains($1) { $0.append($1) }
+        }
+    }()
 
     /// Reads and parses a file. The caps are parameters, not just constants, so tests can
     /// trip them without a 16 MB fixture — the same reason `GPXExporter.write` takes its
@@ -42,9 +74,30 @@ enum GPXRouteImporter {
         } catch {
             throw GPXImportError.unreadableFile
         }
-        guard data.count <= maximumFileSizeBytes else { throw GPXImportError.fileTooLarge }
+        return try route(
+            from: data, fileName: url.lastPathComponent,
+            maximumFileSizeBytes: maximumFileSizeBytes, maximumCoordinateCount: maximumCoordinateCount
+        )
+    }
 
-        return try route(from: data, maximumCoordinateCount: maximumCoordinateCount)
+    /// A file's bytes and its name, as a picked file and a Shortcuts `IntentFile` both arrive:
+    /// the one path both take, so a file imports the same from Files as from Shortcuts (#527).
+    /// A GPX that names itself nowhere is named after the file, which beats `Route.defaultName`.
+    static func route(
+        from data: Data,
+        fileName: String,
+        maximumFileSizeBytes: Int = GPXRouteImporter.maximumFileSizeBytes,
+        maximumCoordinateCount: Int = GPXRouteImporter.maximumCoordinateCount
+    ) throws -> ImportedRoute {
+        guard data.count <= maximumFileSizeBytes else { throw GPXImportError.fileTooLarge }
+        var imported = try route(from: data, maximumCoordinateCount: maximumCoordinateCount)
+        if imported.name?.isEmpty ?? true {
+            // String path operations, not `URL(filePath:)`: that resolves "" to the working
+            // directory, and a Shortcuts file can arrive with no name.
+            let stem = ((fileName as NSString).lastPathComponent as NSString).deletingPathExtension
+            if !stem.isEmpty { imported.name = stem }
+        }
+        return imported
     }
 
     /// Pure — no I/O, no dependencies — so the shape rules can be exercised directly

@@ -340,6 +340,21 @@ struct AppFeature {
                 guard state.activeRide != nil || state.startSheet == nil else { return .none }
                 return startRideFromIntent(&state, route: nil)
 
+            case .intent(.routeLibraryChanged):
+                // A list not yet read reads the new route when it first appears, and a background
+                // launch shouldn't start the surface lookups a read sets off.
+                guard state.routes.hasLoaded else { return .none }
+                return .merge(
+                    .send(.routes(.reloadRoutes)),
+                    // Its thumbnail, as Routes' own import renders one (#273): a re-read draws
+                    // none, so the new row would sit on the placeholder until the next launch.
+                    .run { send in
+                        if await RouteMapThumbnail.backfill() > 0 {
+                            await send(.routes(.mapThumbnailsCaptured))
+                        }
+                    }
+                )
+
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave
                 // differently from the screen (PRD §8.11).
@@ -356,7 +371,7 @@ struct AppFeature {
                     case .paused: return .send(.activeRide(.resumeTapped))
                     case .idle, .ended: return .none
                     }
-                case .startRide, .openStartSheet:
+                case .startRide, .openStartSheet, .routeLibraryChanged:
                     return .none  // Handled above: they need no ride.
                 case .endRide:
                     // On the dashboard's Finish alert, where the rider finishes or cancels (PRD

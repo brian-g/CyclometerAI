@@ -3930,3 +3930,45 @@ six periods and three last-ride phrases.
 Tests: RideQueryTests + RideControlTests + RideEntityQueryTests 32/32. Full CyclometerTests (fresh derived data):
 3137 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load
 from #524/#525/#528; passes alone (0.06 s).
+
+---
+
+## #527 — GPX through Shortcuts: export a ride, import a route (2026-12-03)
+
+Plan (approved): shared `GPXRouteImporter.route(from:fileName:)` for Files + Shortcuts; `GPXIntents.swift`
+(`RideExport`, `RouteImport`, `ExportRideIntent`, `ImportRouteIntent`); `IntentCommand.routeLibraryChanged` →
+reload an already-loaded Routes list; export phrase; `GPXIntentTests`.
+
+- [x] `GPXRouteImporter.route(from:fileName:)`; drop the inline name fallback in `RoutesFeature.fileSelected`
+- [x] GPX `UTType` list out of `RoutesView`
+- [x] `GPXIntents.swift`: export + import intents, errors
+- [x] `IntentCommand.routeLibraryChanged` → `AppFeature`
+- [x] `CyclometerShortcuts`: export phrase
+- [x] Tests: `GPXIntentTests`, importer data path, `AppFeature` reload
+- [x] Build
+- [x] Device (Brian): "works well enough"
+- [x] Tests when asked; full CyclometerTests (shared import path)
+
+Progress: app builds clean. `Metadata.appintents` lists `ExportRideIntent`, `ImportRouteIntent` and the phrase "Export my
+last ride from ${applicationName}". The test target compiles (fresh `-derivedDataPath`). No tests run yet: device
+first. The content types move from `RoutesView` to `GPXRouteImporter.contentTypes`. PRD §8.11 is unchanged: its
+table already says "answers with a dialog", and `routeLibraryChanged` is internal.
+
+Tests: the first targeted run failed on `dataPathNaming`. With an empty file name, `URL(filePath: "")` resolved to the
+working directory and the route took a folder's name. Fixed with string path operations. Targeted suites (GPX intents,
+importer, Routes, GPX types, Start Ride, ride controls) 99/99. Full CyclometerTests: 3592 passed, 9 skipped, 1 failed:
+`RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load; it passes alone (0.09 s).
+
+Review (/code-review --fix): fixed — a route imported through Shortcuts into a loaded Routes list now gets its map
+thumbnail (`.intent(.routeLibraryChanged)` runs `RouteMapThumbnail.backfill()` with the reload, as Routes' own import
+does; a re-read renders none); `ImportRouteIntent` refuses a file too large to import from its URL's size before
+`IntentFile.data` reads it into memory (`RouteImport.importRoute` takes the bytes as an autoclosure). Tests:
+`routeLibraryChanged` asserts the thumbnail, `importRefusesOversizedUnread`, `declaredSize`. GPXIntentTests +
+GPXRouteImporterTests 28/28 (fresh derived data). Left for Brian: `ImportRouteIntent`'s `supportedContentTypes`
+doesn't reach `Metadata.appintents` (the extractor can't evaluate `GPXRouteImporter.contentTypes`, so the file
+parameter's `typeSpecificMetadata` is empty and Shortcuts filters nothing); naming literal types needs a device check
+that `public.gpx` files still pass. S05.2's picker, if open, doesn't show a Shortcuts-imported route until reopened.
+
+Review fixes, full CyclometerTests: 3592 passed, 9 skipped. The run lost its host several times ("Simulator device
+failed to launch"): `RideDashboardSnapshotTests` Riding and PausedSensorMissing failed, as did #665's flake. Rerun on
+a fresh "Cyclometer Tests" sim, those plus GPX intents, importer and Routes: 73/73.
