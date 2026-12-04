@@ -160,9 +160,12 @@ struct PersistenceClient: Sendable {
     /// The rider's reset (#206): moves each failed store aside and opens a fresh one where it
     /// was. A no-op when both opened.
     var resetUnavailableStores: @Sendable () async throws -> PersistentStoreReset
-    /// Rebuilds Spotlight's index of rides and routes from the stores (#529): at launch, and when
-    /// the system asks for a reindex. Every write here keeps the index current on its own.
+    /// Queues a rebuild of Spotlight's index of rides and routes from the stores (#529): at launch,
+    /// and when the system asks for a reindex. Every write here keeps the index current on its own.
     var rebuildSearchIndex: @Sendable () async -> Void
+    /// Returns once every Spotlight update queued so far has landed. The writes above queue theirs
+    /// and return without waiting.
+    var waitForSearchIndex: @Sendable () async -> Void
 }
 
 enum PersistenceError: Error, Equatable {
@@ -320,7 +323,8 @@ extension PersistenceClient: DependencyKey {
                 await searchIndex.rebuild()
                 return try reset.get()
             },
-            rebuildSearchIndex: { await searchIndex.rebuild() }
+            rebuildSearchIndex: { await searchIndex.rebuild() },
+            waitForSearchIndex: { await searchIndex.drain() }
         )
     }
 
@@ -414,7 +418,8 @@ extension PersistenceClient: DependencyKey {
         deleteStravaRoutesNotIn: { _ in },
         storeStatus: { .available },
         resetUnavailableStores: { PersistentStoreReset(preservedStores: [], status: .available) },
-        rebuildSearchIndex: {}
+        rebuildSearchIndex: {},
+        waitForSearchIndex: {}
     )
 }
 

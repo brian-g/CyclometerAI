@@ -30,9 +30,11 @@ struct SpotlightIndexingTests {
         try await client.createRide(id, Self.start, nil)
         try await client.updateRideSummary(Self.summary(id))
         try await client.renameRide(id, "Not yet")
+        await client.waitForSearchIndex()
         #expect(await sink.rides.isEmpty)
 
         try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, false)
+        await client.waitForSearchIndex()
         #expect(await sink.rides == [id: "Not yet"])
     }
 
@@ -44,6 +46,7 @@ struct SpotlightIndexingTests {
 
         try await client.createRide(id, Self.start, nil)
         try await client.finalizeRideWithoutWorkout(id, Self.start.addingTimeInterval(3_600), Self.summary(id))
+        await client.waitForSearchIndex()
 
         #expect(await sink.rides == [id: "Ride"])
     }
@@ -57,9 +60,11 @@ struct SpotlightIndexingTests {
         try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, false)
 
         try await client.renameRide(id, "Fargo Morning Loop")
+        await client.waitForSearchIndex()
         #expect(await sink.rides == [id: "Fargo Morning Loop"])
 
         try await client.deleteRide(id)
+        await client.waitForSearchIndex()
         #expect(await sink.rides.isEmpty)
     }
 
@@ -69,12 +74,15 @@ struct SpotlightIndexingTests {
         let client = Self.makeClient(sink)
 
         let route = try await client.importRoute(RoutePersistenceTests.climbingRoute())
+        await client.waitForSearchIndex()
         #expect(await sink.routes == [route.id: "Sauratown Ridge"])
 
         _ = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(name: "From Strava"), "r-1", Self.start)
+        await client.waitForSearchIndex()
         #expect(await sink.routes == [route.id: "Sauratown Ridge"])
 
         try await client.deleteRoute(route.id)
+        await client.waitForSearchIndex()
         #expect(await sink.routes.isEmpty)
     }
 
@@ -89,12 +97,14 @@ struct SpotlightIndexingTests {
         let inProgress = UUID()
         try await client.createRide(inProgress, Self.start.addingTimeInterval(7_200), nil)
         let route = try await client.importRoute(RoutePersistenceTests.climbingRoute())
+        await client.waitForSearchIndex()
         // Left by a kill between a delete and its index write, say.
         let stale = UUID()
         await sink.seed(ride: stale, title: "Deleted long ago")
         await sink.seed(route: stale, name: "Gone")
 
         await client.rebuildSearchIndex()
+        await client.waitForSearchIndex()
 
         #expect(await sink.rides == [ride: "Kept"])
         #expect(await sink.routes == [route.id: "Sauratown Ridge"])
@@ -120,6 +130,7 @@ struct SpotlightIndexingTests {
         )
 
         await index.rebuild()
+        await index.drain()
 
         #expect(await sink.rides == [ride: "Kept"])
         #expect(await sink.routes == [route: "Kept Route"])
@@ -129,10 +140,50 @@ struct SpotlightIndexingTests {
     @Test("Operations run one at a time, in order: a delete asked for second lands second")
     func serialized() async throws {
         let sink = RecordingSearchIndexSink()
+        let held = Self.heldRide(sink)
+
+        await held.index.rideChanged(held.id)
+        for await _ in held.entered { break }
+        await held.index.rideDeleted(held.id)
+        // Unserialized, the delete would land here, before the held read's index write.
+        await allowStrayCallsToLand()
+        held.release()
+        await held.index.drain()
+
+        #expect(await sink.rides.isEmpty)
+    }
+
+    @Test("A call returns once its operation is queued, while the one ahead of it is still running")
+    func callsDoNotWait() async throws {
+        let sink = RecordingSearchIndexSink()
+        let held = Self.heldRide(sink)
+        await held.index.rideChanged(held.id)
+        for await _ in held.entered { break }
+
+        // A store write's hook, behind an operation that hasn't finished: a launch rebuild, say.
+        let returned = LockIsolated(false)
+        let call = Task {
+            await held.index.routeDeleted(UUID())
+            returned.setValue(true)
+        }
+        await allowStrayCallsToLand()
+        #expect(returned.value)
+
+        held.release()
+        await call.value
+        await held.index.drain()
+        #expect(await sink.rides == [held.id: "Held"])
+    }
+
+    /// An index whose ride read holds until `release()`, reporting through `entered` once it has
+    /// started.
+    private static func heldRide(
+        _ sink: RecordingSearchIndexSink
+    ) -> (index: EntitySearchIndex, id: UUID, entered: AsyncStream<Void>, release: @Sendable () -> Void) {
         let id = UUID()
         let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
         let (release, releaseContinuation) = AsyncStream<Void>.makeStream()
-        let ride = RideListSummary(id: id, title: "Held", startedAt: Self.start, distanceMeters: 0, durationSeconds: 0)
+        let ride = RideListSummary(id: id, title: "Held", startedAt: start, distanceMeters: 0, durationSeconds: 0)
         let index = EntitySearchIndex(
             readers: EntitySearchIndex.Readers(
                 ride: { _ in
@@ -146,17 +197,7 @@ struct SpotlightIndexingTests {
             ),
             sink: sink
         )
-
-        let changed = Task { await index.rideChanged(id) }
-        for await _ in entered { break }
-        let deleted = Task { await index.rideDeleted(id) }
-        // Unserialized, the delete would land here, before the held read's index write.
-        await allowStrayCallsToLand()
-        releaseContinuation.yield()
-        await changed.value
-        await deleted.value
-
-        #expect(await sink.rides.isEmpty)
+        return (index, id, entered, { releaseContinuation.yield() })
     }
 }
 

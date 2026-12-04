@@ -73,10 +73,12 @@ struct RouteEntityQuery: EntityStringQuery, EnumerableEntityQuery, IndexedEntity
     // The system's reindex (#529), as `RideEntityQuery`'s.
     func reindexEntities(for identifiers: [UUID], indexDescription: CSSearchableIndexDescription) async throws {
         await persistenceClient.rebuildSearchIndex()
+        await persistenceClient.waitForSearchIndex()
     }
 
     func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
         await persistenceClient.rebuildSearchIndex()
+        await persistenceClient.waitForSearchIndex()
     }
 
     private func routes() async throws -> [RouteEntity] {

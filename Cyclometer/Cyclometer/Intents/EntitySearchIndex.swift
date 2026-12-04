@@ -14,6 +14,10 @@ private let logger = Logger.cyclometer(.persistence)
 /// renames in quick succession, or a rename racing the launch rebuild, therefore always end on the
 /// store's current title, whatever order their writes landed in.
 ///
+/// Each call queues its operation and returns: a store write never waits for Spotlight, nor for the
+/// launch rebuild queued ahead of it. The queue order is set as the call enters the actor, and
+/// `drain()` waits for everything queued so far.
+///
 /// An index failure is logged and dropped: the store write it follows has already succeeded, and
 /// the next launch's rebuild repairs the index.
 actor EntitySearchIndex {
@@ -37,8 +41,8 @@ actor EntitySearchIndex {
         self.sink = sink
     }
 
-    func rideChanged(_ id: UUID) async {
-        await serially("rideChanged") { readers, sink in
+    func rideChanged(_ id: UUID) {
+        enqueue("rideChanged") { readers, sink in
             if let ride = try await readers.ride(id) {
                 try await sink.index(rides: [RideEntity(ride, unitSystem: Self.unitSystem())])
             } else {
@@ -48,12 +52,12 @@ actor EntitySearchIndex {
         }
     }
 
-    func rideDeleted(_ id: UUID) async {
-        await serially("rideDeleted") { _, sink in try await sink.deleteRides([id]) }
+    func rideDeleted(_ id: UUID) {
+        enqueue("rideDeleted") { _, sink in try await sink.deleteRides([id]) }
     }
 
-    func routeChanged(_ id: UUID) async {
-        await serially("routeChanged") { readers, sink in
+    func routeChanged(_ id: UUID) {
+        enqueue("routeChanged") { readers, sink in
             if let route = try await readers.route(id) {
                 try await sink.index(routes: [RouteEntity(route, unitSystem: Self.unitSystem())])
             } else {
@@ -62,8 +66,8 @@ actor EntitySearchIndex {
         }
     }
 
-    func routeDeleted(_ id: UUID) async {
-        await serially("routeDeleted") { _, sink in try await sink.deleteRoutes([id]) }
+    func routeDeleted(_ id: UUID) {
+        enqueue("routeDeleted") { _, sink in try await sink.deleteRoutes([id]) }
     }
 
     /// Clears both entity types and indexes everything the stores hold: at launch, after a store
@@ -71,8 +75,8 @@ actor EntitySearchIndex {
     ///
     /// Both lists are read before anything is cleared: a read that throws leaves the index as it
     /// was, rather than empty until the next rebuild.
-    func rebuild() async {
-        await serially("rebuild") { readers, sink in
+    func rebuild() {
+        enqueue("rebuild") { readers, sink in
             let unitSystem = Self.unitSystem()
             let rides = try await readers.rides().map { RideEntity($0, unitSystem: unitSystem) }
             let routes = try await readers.routes().map { RouteEntity($0, unitSystem: unitSystem) }
@@ -82,10 +86,15 @@ actor EntitySearchIndex {
         }
     }
 
-    private func serially(
+    /// Returns once every operation queued before it has run.
+    func drain() async {
+        await tail?.value
+    }
+
+    private func enqueue(
         _ name: String,
         _ operation: @escaping @Sendable (Readers, any SearchIndexSink) async throws -> Void
-    ) async {
+    ) {
         let previous = tail
         let task = Task { [readers, sink] in
             await previous?.value
@@ -96,7 +105,6 @@ actor EntitySearchIndex {
             }
         }
         tail = task
-        await task.value
     }
 
     /// The rider's units at indexing time, which the entities' subtitles are written in.

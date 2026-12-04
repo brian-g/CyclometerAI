@@ -355,6 +355,7 @@ struct StoreLoadRecoveryTests {
                 rideId: rideId, durationSeconds: 60, distanceMeters: 400, averageSpeedMPS: 6.7, maxSpeedMPS: 8
             )
             try await client.finalizeRide(rideId, start.addingTimeInterval(60), summary, nil, false)
+            await client.waitForSearchIndex()
             #expect(await sink.rides.keys.contains(rideId))
 
             _ = try await withDependencies {
@@ -362,6 +363,7 @@ struct StoreLoadRecoveryTests {
             } operation: {
                 try await client.resetUnavailableStores()
             }
+            await client.waitForSearchIndex()
 
             #expect(await sink.rides.isEmpty)
             #expect(await sink.deleteAllCount == 1)

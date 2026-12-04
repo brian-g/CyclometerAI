@@ -133,7 +133,8 @@ extension PersistenceClient {
             deleteStravaRoutesNotIn: { onDeleteStravaRoutesNotIn($0) },
             storeStatus: { storeStatus },
             resetUnavailableStores: { storeReset },
-            rebuildSearchIndex: {}
+            rebuildSearchIndex: {},
+            waitForSearchIndex: {}
         )
     }
 }

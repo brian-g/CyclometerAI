@@ -115,13 +115,15 @@ struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery, IndexedEntityQue
     }
 
     // The system's reindex (#529). Both rebuild rides and routes: one path, and cheap at a
-    // library's size.
+    // library's size. Each returns once the rebuild has landed, not just been queued.
     func reindexEntities(for identifiers: [UUID], indexDescription: CSSearchableIndexDescription) async throws {
         await persistenceClient.rebuildSearchIndex()
+        await persistenceClient.waitForSearchIndex()
     }
 
     func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
         await persistenceClient.rebuildSearchIndex()
+        await persistenceClient.waitForSearchIndex()
     }
 
     private func rides() async throws -> [RideEntity] {
