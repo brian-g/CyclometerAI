@@ -95,6 +95,7 @@ extension PersistenceClient {
             fetchRideGPXFileNames: { [] },
             fetchResumableRide: { resumableRide },
             fetchRides: { rides },
+            fetchRideSummary: { id in rides.first { $0.id == id } },
             importRoute: {
                 onImportRoute($0)
                 // Unscripted, this runs the caller's route through the same derivation the
@@ -131,7 +132,8 @@ extension PersistenceClient {
             deleteStravaRoute: { onDeleteStravaRoute($0) },
             deleteStravaRoutesNotIn: { onDeleteStravaRoutesNotIn($0) },
             storeStatus: { storeStatus },
-            resetUnavailableStores: { storeReset }
+            resetUnavailableStores: { storeReset },
+            rebuildSearchIndex: {}
         )
     }
 }

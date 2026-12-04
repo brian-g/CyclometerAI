@@ -220,7 +220,7 @@ struct StoreLoadRecoveryTests {
                 tracks: CoreDataStack(storeURL: tracksURL),
                 in: directory, documents: documents
             )
-            let client = PersistenceClient.live(stores: stores)
+            let client = PersistenceClient.live(stores: stores, searchIndexSink: NoSearchIndexSink())
             #expect(client.storeStatus().history != nil)
             #expect(client.storeStatus().tracks != nil)
 
@@ -264,7 +264,7 @@ struct StoreLoadRecoveryTests {
                 history: SwiftDataStack(inMemory: true),
                 tracks: CoreDataStack(storeURL: tracksURL),
                 in: directory, documents: documents
-            ))
+            ), searchIndexSink: NoSearchIndexSink())
             #expect(client.storeStatus().tracks != nil)
 
             let start = Date(timeIntervalSince1970: 1_772_524_500)
@@ -301,7 +301,7 @@ struct StoreLoadRecoveryTests {
             let documents = try Self.documentsWithExport(in: directory)
             let client = PersistenceClient.live(stores: Self.stores(
                 history: SwiftDataStack(storeURL: historyURL), in: directory, documents: documents
-            ))
+            ), searchIndexSink: NoSearchIndexSink())
 
             await #expect(throws: PersistenceError.storeUnavailable) {
                 try await client.fetchRideGPXFileNames()
@@ -320,7 +320,7 @@ struct StoreLoadRecoveryTests {
             let documents = try Self.documentsWithExport(in: directory)
             let client = PersistenceClient.live(stores: Self.stores(
                 history: SwiftDataStack(storeURL: historyURL), in: directory, documents: documents
-            ))
+            ), searchIndexSink: NoSearchIndexSink())
 
             let reset = try await withDependencies {
                 $0.date = .constant(Date(timeIntervalSince1970: 1_794_910_500))
@@ -335,6 +335,39 @@ struct StoreLoadRecoveryTests {
         }
     }
 
+    // MARK: Spotlight (#529)
+
+    @Test("after a reset, Spotlight holds only what the new stores hold")
+    func resetRebuildsSearchIndex() async throws {
+        try await Self.withDirectory { directory in
+            let historyURL = directory.appending(component: "default.store")
+            try Self.writeCorruptStore(at: historyURL)
+            let documents = try Self.documentsWithExport(in: directory)
+            let sink = RecordingSearchIndexSink()
+            let client = PersistenceClient.live(stores: Self.stores(
+                history: SwiftDataStack(storeURL: historyURL), in: directory, documents: documents
+            ), searchIndexSink: sink)
+            // A ride finished on the stand-in: indexed, and gone with the stand-in.
+            let rideId = UUID()
+            let start = Date(timeIntervalSince1970: 1_772_524_500)
+            try await client.createRide(rideId, start, nil)
+            let summary = RideSummaryUpdate(
+                rideId: rideId, durationSeconds: 60, distanceMeters: 400, averageSpeedMPS: 6.7, maxSpeedMPS: 8
+            )
+            try await client.finalizeRide(rideId, start.addingTimeInterval(60), summary, nil, false)
+            #expect(await sink.rides.keys.contains(rideId))
+
+            _ = try await withDependencies {
+                $0.date = .constant(Date(timeIntervalSince1970: 1_794_910_500))
+            } operation: {
+                try await client.resetUnavailableStores()
+            }
+
+            #expect(await sink.rides.isEmpty)
+            #expect(await sink.deleteAllCount == 1)
+        }
+    }
+
     @Test("an unreadable retained list stops the sweep rather than letting it run without it")
     func sweepSkippedWhenRetainedListUnreadable() async throws {
         try await Self.withDirectory { directory in
@@ -344,7 +377,7 @@ struct StoreLoadRecoveryTests {
             try Data("not json".utf8).write(to: retainedURL)
             let client = PersistenceClient.live(stores: Self.stores(
                 history: SwiftDataStack(inMemory: true), in: directory, documents: documents
-            ))
+            ), searchIndexSink: NoSearchIndexSink())
 
             await Self.sweep(client, documents: documents)
 
@@ -366,7 +399,7 @@ struct StoreLoadRecoveryTests {
             try Data("not json".utf8).write(to: retainedURL)
             let client = PersistenceClient.live(stores: Self.stores(
                 history: SwiftDataStack(storeURL: historyURL), in: directory, documents: documents
-            ))
+            ), searchIndexSink: NoSearchIndexSink())
 
             let reset = try await withDependencies {
                 $0.date = .constant(Date(timeIntervalSince1970: 1_794_910_500))

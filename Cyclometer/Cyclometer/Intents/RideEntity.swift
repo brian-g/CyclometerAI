@@ -1,10 +1,12 @@
 import AppIntents
 import ComposableArchitecture
+import CoreSpotlight
 import Foundation
 
 /// A finished ride, as Shortcuts, Siri and Spotlight see it (PRD §8.11). A view of the row,
 /// never a copy: the system keeps only `id` and asks `RideEntityQuery` for the rest each time.
-struct RideEntity: AppEntity {
+/// Spotlight indexes its display representation, kept by `EntitySearchIndex` (#529).
+struct RideEntity: IndexedEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(
         name: "Ride",
         numericFormat: "\(placeholder: .int) rides"
@@ -46,7 +48,7 @@ struct RideEntity: AppEntity {
 
 /// Finished rides, newest first, from `PersistenceClient.fetchRides`. Its `EntityPropertyQuery`
 /// on start date is Shortcuts' "Find Rides", which is also how a shortcut picks a ride by day.
-struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery {
+struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery, IndexedEntityQuery {
     /// How many of the newest rides a picker offers before the rider searches.
     static let suggestedCount = 10
 
@@ -110,6 +112,16 @@ struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery {
         // `fetchRides` is newest first already.
         if oldestFirst { matches.reverse() }
         return limit.map { Array(matches.prefix($0)) } ?? matches
+    }
+
+    // The system's reindex (#529). Both rebuild rides and routes: one path, and cheap at a
+    // library's size.
+    func reindexEntities(for identifiers: [UUID], indexDescription: CSSearchableIndexDescription) async throws {
+        await persistenceClient.rebuildSearchIndex()
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        await persistenceClient.rebuildSearchIndex()
     }
 
     private func rides() async throws -> [RideEntity] {

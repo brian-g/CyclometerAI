@@ -1,0 +1,168 @@
+import ComposableArchitecture
+import Foundation
+import Testing
+@testable import Cyclometer
+
+/// Spotlight kept from `PersistenceClient`'s live layer (#529): every writer of a finished ride or a
+/// library route keeps the index equal to the store, with no feature involved.
+@Suite("Spotlight indexing")
+struct SpotlightIndexingTests {
+    private static let start = Date(timeIntervalSince1970: 1_790_000_000)
+
+    private static func makeClient(_ sink: RecordingSearchIndexSink) -> PersistenceClient {
+        PersistenceClient.live(
+            coreDataContainer: CoreDataStack(inMemory: true).container,
+            modelContainer: SwiftDataStack(inMemory: true).container,
+            searchIndexSink: sink
+        )
+    }
+
+    private static func summary(_ id: UUID) -> RideSummaryUpdate {
+        RideSummaryUpdate(rideId: id, durationSeconds: 3_600, distanceMeters: 30_000, averageSpeedMPS: 8.3, maxSpeedMPS: 14)
+    }
+
+    @Test("A finished ride is indexed; one in progress never is, even renamed")
+    func finishedRidesOnly() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+
+        try await client.createRide(id, Self.start, nil)
+        try await client.updateRideSummary(Self.summary(id))
+        try await client.renameRide(id, "Not yet")
+        #expect(await sink.rides.isEmpty)
+
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, false)
+        #expect(await sink.rides == [id: "Not yet"])
+    }
+
+    @Test("A ride closed out at launch is indexed, named as S14 names an untitled ride")
+    func closedOutAtLaunch() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+
+        try await client.createRide(id, Self.start, nil)
+        try await client.finalizeRideWithoutWorkout(id, Self.start.addingTimeInterval(3_600), Self.summary(id))
+
+        #expect(await sink.rides == [id: "Ride"])
+    }
+
+    @Test("A rename shows the new name; a delete removes the ride")
+    func renameAndDelete() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+        try await client.createRide(id, Self.start, nil)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, false)
+
+        try await client.renameRide(id, "Fargo Morning Loop")
+        #expect(await sink.rides == [id: "Fargo Morning Loop"])
+
+        try await client.deleteRide(id)
+        #expect(await sink.rides.isEmpty)
+    }
+
+    @Test("An imported route is indexed and a deleted one removed; a Strava route never is")
+    func routes() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+
+        let route = try await client.importRoute(RoutePersistenceTests.climbingRoute())
+        #expect(await sink.routes == [route.id: "Sauratown Ridge"])
+
+        _ = try await client.saveStravaRoute(RoutePersistenceTests.climbingRoute(name: "From Strava"), "r-1", Self.start)
+        #expect(await sink.routes == [route.id: "Sauratown Ridge"])
+
+        try await client.deleteRoute(route.id)
+        #expect(await sink.routes.isEmpty)
+    }
+
+    @Test("A rebuild clears what the index held and indexes exactly what the stores hold")
+    func rebuild() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let ride = UUID()
+        try await client.createRide(ride, Self.start, nil)
+        try await client.finalizeRide(ride, Self.start.addingTimeInterval(3_600), Self.summary(ride), nil, false)
+        try await client.renameRide(ride, "Kept")
+        let inProgress = UUID()
+        try await client.createRide(inProgress, Self.start.addingTimeInterval(7_200), nil)
+        let route = try await client.importRoute(RoutePersistenceTests.climbingRoute())
+        // Left by a kill between a delete and its index write, say.
+        let stale = UUID()
+        await sink.seed(ride: stale, title: "Deleted long ago")
+        await sink.seed(route: stale, name: "Gone")
+
+        await client.rebuildSearchIndex()
+
+        #expect(await sink.rides == [ride: "Kept"])
+        #expect(await sink.routes == [route.id: "Sauratown Ridge"])
+        #expect(await sink.deleteAllCount == 1)
+    }
+
+    @Test("Operations run one at a time, in order: a delete asked for second lands second")
+    func serialized() async throws {
+        let sink = RecordingSearchIndexSink()
+        let id = UUID()
+        let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
+        let (release, releaseContinuation) = AsyncStream<Void>.makeStream()
+        let ride = RideListSummary(id: id, title: "Held", startedAt: Self.start, distanceMeters: 0, durationSeconds: 0)
+        let index = EntitySearchIndex(
+            readers: EntitySearchIndex.Readers(
+                ride: { _ in
+                    enteredContinuation.yield()
+                    for await _ in release { break }
+                    return ride
+                },
+                rides: { [] },
+                route: { _ in nil },
+                routes: { [] }
+            ),
+            sink: sink
+        )
+
+        let changed = Task { await index.rideChanged(id) }
+        for await _ in entered { break }
+        let deleted = Task { await index.rideDeleted(id) }
+        // Unserialized, the delete would land here, before the held read's index write.
+        await allowStrayCallsToLand()
+        releaseContinuation.yield()
+        await changed.value
+        await deleted.value
+
+        #expect(await sink.rides.isEmpty)
+    }
+}
+
+/// Spotlight as a dictionary: what a search would find, by id.
+actor RecordingSearchIndexSink: SearchIndexSink {
+    private(set) var rides: [UUID: String] = [:]
+    private(set) var routes: [UUID: String] = [:]
+    private(set) var deleteAllCount = 0
+
+    func index(rides new: [RideEntity]) async throws {
+        for ride in new { rides[ride.id] = ride.title }
+    }
+
+    func index(routes new: [RouteEntity]) async throws {
+        for route in new { routes[route.id] = route.name }
+    }
+
+    func deleteRides(_ ids: [UUID]) async throws {
+        for id in ids { rides[id] = nil }
+    }
+
+    func deleteRoutes(_ ids: [UUID]) async throws {
+        for id in ids { routes[id] = nil }
+    }
+
+    func deleteAll() async throws {
+        deleteAllCount += 1
+        rides = [:]
+        routes = [:]
+    }
+
+    func seed(ride id: UUID, title: String) { rides[id] = title }
+    func seed(route id: UUID, name: String) { routes[id] = name }
+}

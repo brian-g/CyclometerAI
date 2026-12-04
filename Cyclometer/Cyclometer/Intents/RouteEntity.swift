@@ -1,11 +1,13 @@
 import AppIntents
 import ComposableArchitecture
+import CoreSpotlight
 import Foundation
 
 /// A library route, as Shortcuts, Siri and Spotlight see it (PRD §8.11). A view of the row,
 /// never a copy. Strava routes are not entities: Strava forbids its data in a search index
-/// (§8.12), and `fetchRoutes` already leaves them out.
-struct RouteEntity: AppEntity {
+/// (§8.12), and `fetchRoutes` already leaves them out. Spotlight indexes its display
+/// representation, kept by `EntitySearchIndex` (#529).
+struct RouteEntity: IndexedEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(
         name: "Route",
         numericFormat: "\(placeholder: .int) routes"
@@ -46,7 +48,7 @@ struct RouteEntity: AppEntity {
 /// Library routes, most recently imported first, from `PersistenceClient.fetchRoutes`.
 /// `EnumerableEntityQuery` is Shortcuts' "Find Routes": the framework filters `allEntities()`
 /// in memory, which suits a library that the picker already lists in full.
-struct RouteEntityQuery: EntityStringQuery, EnumerableEntityQuery {
+struct RouteEntityQuery: EntityStringQuery, EnumerableEntityQuery, IndexedEntityQuery {
     // AppIntents declares a `@Dependency` too; this is swift-dependencies'.
     @Dependencies.Dependency(\.persistenceClient) private var persistenceClient
 
@@ -66,6 +68,15 @@ struct RouteEntityQuery: EntityStringQuery, EnumerableEntityQuery {
 
     func entities(matching string: String) async throws -> [RouteEntity] {
         try await routes().filter { $0.name.localizedStandardContains(string) }
+    }
+
+    // The system's reindex (#529), as `RideEntityQuery`'s.
+    func reindexEntities(for identifiers: [UUID], indexDescription: CSSearchableIndexDescription) async throws {
+        await persistenceClient.rebuildSearchIndex()
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        await persistenceClient.rebuildSearchIndex()
     }
 
     private func routes() async throws -> [RouteEntity] {

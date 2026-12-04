@@ -19,6 +19,13 @@ struct CyclometerApp: App {
         AppDependencyManager.shared.add(dependency: commandCenter)
         // The route names "Start a ride on <route>" hears, as the library stands (#525).
         CyclometerShortcuts.routeLibraryChanged()
+        // Spotlight's rides and routes, as the stores hold them (#529). Each write keeps the index
+        // current after this; the rebuild repairs whatever a failed index write or a kill left.
+        Task {
+            // AppIntents declares a `@Dependency` too; this is swift-dependencies'.
+            @Dependencies.Dependency(\.persistenceClient) var persistenceClient
+            await persistenceClient.rebuildSearchIndex()
+        }
     }
 
     var body: some Scene {
