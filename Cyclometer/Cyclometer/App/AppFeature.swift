@@ -865,15 +865,6 @@ struct AppFeature {
         }
     }
 
-    /// Start Ride's intent, once its route is known (PRD §8.11, #525). Read here, after the lookup,
-    /// so a ride or a sheet that appeared while it ran is what decides.
-    ///
-    /// - A ride in progress opens the dashboard, never the sheet.
-    /// - A sheet writing its ride's row (#344) is left alone: the dashboard opens on its own.
-    /// - A sheet already up takes the route, nil included: it ends up as the rider asked, and no
-    ///   route (or one that no longer exists) is a free ride.
-    /// - A rider who hasn't finished onboarding gets no sheet: the app opens on onboarding.
-    /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
     /// Brings a tab forward for a Spotlight result (#529). A dashboard that is up is minimized to the
     /// accessory, as the rider's own swipe leaves it, and the ride keeps recording. Anything else
     /// over the tabs (S10, the Start Sheet, a tab's own sheet) stays, and the pushed screen waits
@@ -883,6 +874,15 @@ struct AppFeature {
         state.selectedTab = tab
     }
 
+    /// Start Ride's intent, once its route is known (PRD §8.11, #525). Read here, after the lookup,
+    /// so a ride or a sheet that appeared while it ran is what decides.
+    ///
+    /// - A ride in progress opens the dashboard, never the sheet.
+    /// - A sheet writing its ride's row (#344) is left alone: the dashboard opens on its own.
+    /// - A sheet already up takes the route, nil included: it ends up as the rider asked, and no
+    ///   route (or one that no longer exists) is a free ride.
+    /// - A rider who hasn't finished onboarding gets no sheet: the app opens on onboarding.
+    /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
     private func startRideFromIntent(_ state: inout State, route: RouteReference?) -> Effect<Action> {
         if state.activeRide != nil {
             state.isDashboardPresented = true

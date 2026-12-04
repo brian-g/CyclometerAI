@@ -68,12 +68,17 @@ actor EntitySearchIndex {
 
     /// Clears both entity types and indexes everything the stores hold: at launch, after a store
     /// reset (#206), and when the system asks for a reindex.
+    ///
+    /// Both lists are read before anything is cleared: a read that throws leaves the index as it
+    /// was, rather than empty until the next rebuild.
     func rebuild() async {
         await serially("rebuild") { readers, sink in
-            try await sink.deleteAll()
             let unitSystem = Self.unitSystem()
-            try await sink.index(rides: try await readers.rides().map { RideEntity($0, unitSystem: unitSystem) })
-            try await sink.index(routes: try await readers.routes().map { RouteEntity($0, unitSystem: unitSystem) })
+            let rides = try await readers.rides().map { RideEntity($0, unitSystem: unitSystem) }
+            let routes = try await readers.routes().map { RouteEntity($0, unitSystem: unitSystem) }
+            try await sink.deleteAll()
+            try await sink.index(rides: rides)
+            try await sink.index(routes: routes)
         }
     }
 

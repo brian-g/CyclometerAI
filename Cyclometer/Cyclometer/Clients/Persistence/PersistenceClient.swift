@@ -192,7 +192,11 @@ extension PersistenceClient: DependencyKey {
             readers: EntitySearchIndex.Readers(
                 ride: { try await stores.rideActor.fetchRideSummary(id: $0) },
                 rides: { try await stores.rideActor.fetchRides() },
-                route: { try await stores.routeActor.fetchRouteSummary(id: $0) },
+                // Library routes only, as `fetchRoutes`: a cached Strava route never goes into
+                // Spotlight (§8.12), whichever writer names it.
+                route: { id in
+                    try await stores.routeActor.fetchRouteSummary(id: id).flatMap { $0.isStravaRoute ? nil : $0 }
+                },
                 routes: { try await stores.routeActor.fetchRoutes() }
             ),
             sink: searchIndexSink

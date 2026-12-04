@@ -101,6 +101,31 @@ struct SpotlightIndexingTests {
         #expect(await sink.deleteAllCount == 1)
     }
 
+    @Test("A rebuild whose read fails leaves the index as it was, not empty")
+    func rebuildReadFailureKeepsIndex() async throws {
+        struct ReadFailed: Error {}
+        let sink = RecordingSearchIndexSink()
+        let ride = UUID()
+        let route = UUID()
+        await sink.seed(ride: ride, title: "Kept")
+        await sink.seed(route: route, name: "Kept Route")
+        let index = EntitySearchIndex(
+            readers: EntitySearchIndex.Readers(
+                ride: { _ in nil },
+                rides: { [] },
+                route: { _ in nil },
+                routes: { throw ReadFailed() }
+            ),
+            sink: sink
+        )
+
+        await index.rebuild()
+
+        #expect(await sink.rides == [ride: "Kept"])
+        #expect(await sink.routes == [route: "Kept Route"])
+        #expect(await sink.deleteAllCount == 0)
+    }
+
     @Test("Operations run one at a time, in order: a delete asked for second lands second")
     func serialized() async throws {
         let sink = RecordingSearchIndexSink()
