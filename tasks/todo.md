@@ -3972,3 +3972,43 @@ that `public.gpx` files still pass. S05.2's picker, if open, doesn't show a Shor
 Review fixes, full CyclometerTests: 3592 passed, 9 skipped. The run lost its host several times ("Simulator device
 failed to launch"): `RideDashboardSnapshotTests` Riding and PausedSensorMissing failed, as did #665's flake. Rerun on
 a fresh "Cyclometer Tests" sim, those plus GPX intents, importer and Routes: 73/73.
+
+---
+
+## #529 — Spotlight for rides and routes (2026-12-04)
+
+Plan (approved): `EntitySearchIndex` actor (named `CSSearchableIndex`, serial, reads the store per operation) driven from
+`PersistenceClient`'s live layer (finalize ×2, rename, delete, route import/delete, reset rebuild); launch +
+`IndexedEntityQuery` rebuild; `RideEntity` / `RouteEntity`: `IndexedEntity`; `OpenRideIntent` / `OpenRouteIntent` →
+`IntentCommand.openRide` / `openRoute` → push S15 / S20 (dashboard minimizes; S10, Start Sheet, tab sheets stay; nothing
+before onboarding).
+
+- [x] `RidePersistenceActor.fetchRideSummary(id:)`; `PersistenceClient.fetchRideSummary`, `rebuildSearchIndex`
+- [x] `EntitySearchIndex` + `SearchIndexSink`
+- [x] Live-layer hooks; reset rebuild; launch rebuild in `CyclometerApp.init`
+- [x] `IndexedEntity` / `IndexedEntityQuery` conformances
+- [x] `OpenRideIntent` / `OpenRouteIntent`; `IntentCommand.openRide` / `openRoute`
+- [x] `AppFeature` open handling
+- [x] Tests: `SpotlightIndexingTests`, `AppOpenEntityTests`
+- [x] PRD §8.11 + changelog 0.6.38
+- [x] Build
+- [x] Device (Brian): verified 2026-12-04
+- [x] Tests when asked; full CyclometerTests
+
+Progress: the app and test target build clean on a fresh `-derivedDataPath`, with no new warnings. `Metadata.appintents`
+lists `OpenRideIntent` / `OpenRouteIntent` with the OpenEntity system protocol. The reset test lives in
+`StoreLoadRecoveryTests` (its helpers are private there). The tests haven't run yet: device first.
+
+Tests: the first targeted run failed 6 of 9 `AppOpenEntityTests`. The pushes were right, but the expected screen states
+were built outside the store's storage, so their `@Shared` preferences compared unequal. The tests now compare screens by
+ride and route id: 9/9. SpotlightIndexingTests 6/6; StoreLoadRecoveryTests 14/14 (with the reset rebuild); entity
+query, Start Ride, ride control and GPX intent suites all green. `serialized()` fails with the chain's
+`await previous?.value` removed (checked, then restored).
+Full CyclometerTests (fresh derived data): 3610 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored`
+(#665), the known flake under load; it passes alone (0.07 s).
+
+### #529 review (`/code-review --fix`, 2026-12-04)
+- [x] Rebuild reads before clearing; per-id route reader drops Strava routes; doc comments split (`2a216d1`)
+- [x] Store writes queue their Spotlight update instead of awaiting the chain; `waitForSearchIndex` for reindex hooks and tests; test `callsDoNotWait` (`804e41e`)
+- Filed low priority: #696 (Spotlight tap over the Finish alert), #697 (cold-launch minimize dropped). End Ride over a tab sheet added to #691.
+- Full suite: all pass apart from flake #665, and 14 snapshots that failed on one simulator clone and pass when rerun alone

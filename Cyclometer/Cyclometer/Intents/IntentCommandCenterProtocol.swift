@@ -26,6 +26,11 @@ enum IntentCommand: Equatable, Sendable {
     /// A route was imported outside the Routes screen (#527): a list already on screen reads the
     /// library again, as it does after its own import.
     case routeLibraryChanged
+    /// A ride tapped in Spotlight or opened from Shortcuts (#529): S15 on the Rides stack. The id
+    /// only, as `startRide`: the app reads the ride, and one that no longer exists opens nothing.
+    case openRide(UUID)
+    /// A library route, the same way: S20 on the Routes stack.
+    case openRoute(UUID)
 }
 
 /// The ride in progress, read-only, for the intents that speak about it (PRD §8.11).

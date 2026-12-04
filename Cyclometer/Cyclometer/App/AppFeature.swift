@@ -106,6 +106,10 @@ struct AppFeature {
         case intent(IntentCommand)
         /// `IntentCommand.startRide`'s route, looked up by id: nil when it no longer resolves.
         case intentStartRouteResolved(RouteReference?)
+        /// `IntentCommand.openRide`'s ride, read by id: nil when it no longer exists (#529).
+        case intentOpenRideResolved(RideListSummary?)
+        /// `IntentCommand.openRoute`'s route, read by id: nil when it no longer exists (#529).
+        case intentOpenRouteResolved(RouteSummary?)
         case rides(RidesFeature.Action)
         case routes(RoutesFeature.Action)
         case settings(SettingsFeature.Action)
@@ -355,6 +359,48 @@ struct AppFeature {
                     }
                 )
 
+            case .intent(.openRide(let id)):
+                // Before onboarding there is nothing to open, and the tabs aren't up yet.
+                guard state.preferences.hasCompletedOnboarding else { return .none }
+                return .run { [persistenceClient] send in
+                    let ride: RideListSummary?
+                    do {
+                        ride = try await persistenceClient.fetchRideSummary(id)
+                    } catch {
+                        logger.error("Open Ride couldn't read its ride: \(error.localizedDescription, privacy: .public)")
+                        ride = nil
+                    }
+                    await send(.intentOpenRideResolved(ride))
+                }
+
+            case .intentOpenRideResolved(let ride):
+                // Gone since Spotlight indexed it: the app opens where it was.
+                guard let ride else { return .none }
+                Self.revealTab(.rides, &state)
+                if case .ride(let detail) = state.rides.path.last, detail.summary.id == ride.id { return .none }
+                state.rides.path.append(.ride(RideDetailFeature.State(summary: ride)))
+                return .none
+
+            case .intent(.openRoute(let id)):
+                guard state.preferences.hasCompletedOnboarding else { return .none }
+                return .run { [persistenceClient] send in
+                    let route: RouteSummary?
+                    do {
+                        route = try await persistenceClient.fetchRouteSummary(id)
+                    } catch {
+                        logger.error("Open Route couldn't read its route: \(error.localizedDescription, privacy: .public)")
+                        route = nil
+                    }
+                    await send(.intentOpenRouteResolved(route))
+                }
+
+            case .intentOpenRouteResolved(let route):
+                guard let route else { return .none }
+                Self.revealTab(.routes, &state)
+                if case .route(let detail) = state.routes.path.last, detail.summary.id == route.id { return .none }
+                state.routes.path.append(.route(RouteDetailFeature.State(summary: route)))
+                return .none
+
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave
                 // differently from the screen (PRD §8.11).
@@ -371,7 +417,7 @@ struct AppFeature {
                     case .paused: return .send(.activeRide(.resumeTapped))
                     case .idle, .ended: return .none
                     }
-                case .startRide, .openStartSheet, .routeLibraryChanged:
+                case .startRide, .openStartSheet, .routeLibraryChanged, .openRide, .openRoute:
                     return .none  // Handled above: they need no ride.
                 case .endRide:
                     // On the dashboard's Finish alert, where the rider finishes or cancels (PRD
@@ -817,6 +863,15 @@ struct AppFeature {
             await variaRadarClient.beginPairingScan()
             await bleHRClient.beginPairingScan()
         }
+    }
+
+    /// Brings a tab forward for a Spotlight result (#529). A dashboard that is up is minimized to the
+    /// accessory, as the rider's own swipe leaves it, and the ride keeps recording. Anything else
+    /// over the tabs (S10, the Start Sheet, a tab's own sheet) stays, and the pushed screen waits
+    /// beneath it.
+    private static func revealTab(_ tab: Tab, _ state: inout State) {
+        state.isDashboardPresented = false
+        state.selectedTab = tab
     }
 
     /// Start Ride's intent, once its route is known (PRD §8.11, #525). Read here, after the lookup,
