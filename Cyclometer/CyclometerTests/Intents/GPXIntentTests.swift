@@ -147,18 +147,61 @@ struct GPXIntentTests {
             .localizedStringResource) == "That file has no route in it.")
     }
 
+    /// Stands in for `IntentFile.data` on a file that must be refused before it is read.
+    static func unreadBytes() -> Data {
+        Issue.record("read the bytes of a file its size had already refused")
+        return Data()
+    }
+
+    @Test("A file too large to import is refused from its size, before its bytes are read in")
+    func importRefusesOversizedUnread() async {
+        await #expect(throws: RouteImportError.failed(RouteImportFailure(GPXImportError.fileTooLarge))) {
+            _ = try await withDependencies {
+                $0.persistenceClient = .mock()
+            } operation: {
+                try await RouteImport.importRoute(
+                    data: Self.unreadBytes(), fileName: "a.gpx", declaredSize: 33, maximumFileSizeBytes: 32
+                )
+            }
+        }
+    }
+
+    @Test("A Shortcuts file's size is read from its URL; one passed as bytes has none")
+    func declaredSize() throws {
+        let url = FileManager.default.temporaryDirectory.appending(component: "GPXIntentTests-\(UUID()).gpx")
+        let bytes = Data(Self.namelessTrack.utf8)
+        try bytes.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(RouteImport.declaredSize(of: url) == bytes.count)
+        #expect(RouteImport.declaredSize(of: nil) == nil)
+    }
+
     // MARK: - The app's Routes list
 
-    @Test("An import reloads a Routes list that has loaded, and leaves one that hasn't to its first read")
-    func routeLibraryChanged() async {
+    @Test("An import reloads a Routes list that has loaded, with the new route's thumbnail, and leaves one that hasn't to its first read")
+    func routeLibraryChanged() async throws {
+        let imported = try GPXRouteImporter.route(from: Data(Self.namelessTrack.utf8), fileName: "Morning Loop.gpx")
+        let summary = RouteSummary(imported: imported)
+        let saved = LockIsolated<[UUID]>([])
         var loaded = AppFeature.State()
         loaded.routes.hasLoaded = true
         let store = TestStore(initialState: loaded) { AppFeature() } withDependencies: {
-            $0.persistenceClient = .mock(routes: [])
+            // No list rows, so the re-read starts no surface or narrative lookups: the thumbnail
+            // backfill reads its own list of routes missing one.
+            $0.persistenceClient = .mock(
+                routeDetails: [summary.id: RouteDetail(summary: summary, coordinates: imported.coordinates, cuePoints: [])],
+                routeIdsMissingMapThumbnail: [summary.id],
+                onSaveRouteMapThumbnail: { id, _, _ in saved.withValue { $0.append(id) } }
+            )
+            $0.mapSnapshotClient = MapSnapshotClient { _, _, _, _ in Data([1]) }
         }
         store.exhaustivity = .off(showSkippedAssertions: false)
         await store.send(.intent(.routeLibraryChanged))
         await store.receive(\.routes.reloadRoutes)
+        // As after Routes' own import: a re-read renders no thumbnail (#273).
+        await store.receive(\.routes.mapThumbnailsCaptured)
+        await store.finish(timeout: effectDrainTimeout)
+        #expect(saved.value == [summary.id])
 
         let notLoaded = TestStore(initialState: AppFeature.State()) { AppFeature() }
         await notLoaded.send(.intent(.routeLibraryChanged))

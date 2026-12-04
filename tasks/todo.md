@@ -3958,3 +3958,17 @@ Tests: the first targeted run failed on `dataPathNaming`. With an empty file nam
 working directory and the route took a folder's name. Fixed with string path operations. Targeted suites (GPX intents,
 importer, Routes, GPX types, Start Ride, ride controls) 99/99. Full CyclometerTests: 3592 passed, 9 skipped, 1 failed:
 `RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load; it passes alone (0.09 s).
+
+Review (/code-review --fix): fixed — a route imported through Shortcuts into a loaded Routes list now gets its map
+thumbnail (`.intent(.routeLibraryChanged)` runs `RouteMapThumbnail.backfill()` with the reload, as Routes' own import
+does; a re-read renders none); `ImportRouteIntent` refuses a file too large to import from its URL's size before
+`IntentFile.data` reads it into memory (`RouteImport.importRoute` takes the bytes as an autoclosure). Tests:
+`routeLibraryChanged` asserts the thumbnail, `importRefusesOversizedUnread`, `declaredSize`. GPXIntentTests +
+GPXRouteImporterTests 28/28 (fresh derived data). Left for Brian: `ImportRouteIntent`'s `supportedContentTypes`
+doesn't reach `Metadata.appintents` (the extractor can't evaluate `GPXRouteImporter.contentTypes`, so the file
+parameter's `typeSpecificMetadata` is empty and Shortcuts filters nothing); naming literal types needs a device check
+that `public.gpx` files still pass. S05.2's picker, if open, doesn't show a Shortcuts-imported route until reopened.
+
+Review fixes, full CyclometerTests: 3592 passed, 9 skipped. The run lost its host several times ("Simulator device
+failed to launch"): `RideDashboardSnapshotTests` Riding and PausedSensorMissing failed, as did #665's flake. Rerun on
+a fresh "Cyclometer Tests" sim, those plus GPX intents, importer and Routes: 73/73.

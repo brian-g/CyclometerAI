@@ -67,17 +67,38 @@ enum RideExport {
 enum RouteImport {
     /// A file into the library, the way opening it from Files does: the same refusal while the
     /// library is unavailable, and the same parse and naming (`GPXRouteImporter.route(from:fileName:)`).
-    static func importRoute(data: Data, fileName: String) async throws -> RouteSummary {
+    ///
+    /// `data` is read only once the file has passed the library check and, when it reports one,
+    /// the size check: `IntentFile.data` reads the whole file into memory, and a file too large
+    /// to import is refused from its size as `GPXRouteImporter.route(contentsOf:)` refuses it.
+    static func importRoute(
+        data: @autoclosure () -> Data,
+        fileName: String,
+        declaredSize: Int? = nil,
+        maximumFileSizeBytes: Int = GPXRouteImporter.maximumFileSizeBytes
+    ) async throws -> RouteSummary {
         @Dependencies.Dependency(\.persistenceClient) var persistenceClient
         // The client, not `.persistentStoreStatus`: a background launch may not have written it yet.
         guard persistenceClient.storeStatus().history == nil else { throw RouteImportError.libraryUnavailable }
         do {
-            let imported = try GPXRouteImporter.route(from: data, fileName: fileName)
+            if let declaredSize, declaredSize > maximumFileSizeBytes { throw GPXImportError.fileTooLarge }
+            let imported = try GPXRouteImporter.route(
+                from: data(), fileName: fileName, maximumFileSizeBytes: maximumFileSizeBytes
+            )
             return try await persistenceClient.importRoute(imported)
         } catch {
             logger.error("Shortcuts route import failed: \(error.localizedDescription, privacy: .public)")
             throw RouteImportError.failed(RouteImportFailure(error))
         }
+    }
+
+    /// A Shortcuts file's size from its metadata. Nil for a file passed as bytes, with no URL, or
+    /// one that won't say: the count check after the read still catches it.
+    static func declaredSize(of url: URL?) -> Int? {
+        guard let url else { return nil }
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        return try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
     }
 }
 
@@ -116,7 +137,9 @@ struct ImportRouteIntent: AppIntent {
     @AppDependency private var commandCenter: any IntentCommandCenterProtocol
 
     func perform() async throws -> some IntentResult & ReturnsValue<RouteEntity> {
-        let summary = try await RouteImport.importRoute(data: file.data, fileName: file.filename)
+        let summary = try await RouteImport.importRoute(
+            data: file.data, fileName: file.filename, declaredSize: RouteImport.declaredSize(of: file.fileURL)
+        )
         // A Routes list already on screen shows it.
         await commandCenter.send(.routeLibraryChanged)
         return .result(value: RouteEntity(summary, unitSystem: RideQuery.unitSystem))

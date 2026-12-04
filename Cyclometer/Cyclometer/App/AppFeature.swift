@@ -344,7 +344,16 @@ struct AppFeature {
                 // A list not yet read reads the new route when it first appears, and a background
                 // launch shouldn't start the surface lookups a read sets off.
                 guard state.routes.hasLoaded else { return .none }
-                return .send(.routes(.reloadRoutes))
+                return .merge(
+                    .send(.routes(.reloadRoutes)),
+                    // Its thumbnail, as Routes' own import renders one (#273): a re-read draws
+                    // none, so the new row would sit on the placeholder until the next launch.
+                    .run { send in
+                        if await RouteMapThumbnail.backfill() > 0 {
+                            await send(.routes(.mapThumbnailsCaptured))
+                        }
+                    }
+                )
 
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave
