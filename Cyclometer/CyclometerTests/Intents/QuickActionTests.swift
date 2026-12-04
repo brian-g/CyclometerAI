@@ -30,22 +30,25 @@ struct QuickActionTests {
 
     @Test("Info.plist declares each quick action, with its title and the rider symbol, and never says Cyclometer")
     func infoPlistDeclaresTheItems() throws {
+        // `Any` values: an item can carry a non-string entry (`UIApplicationShortcutItemUserInfo` is a
+        // dictionary), and a `[String: String]` cast would then fail the whole read.
         let items = try #require(
-            Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: String]]
+            Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]]
         )
-        #expect(items.compactMap { $0["UIApplicationShortcutItemType"] } == QuickAction.allCases.map(\.rawValue))
+        let types = items.compactMap { $0["UIApplicationShortcutItemType"] as? String }
+        #expect(types == QuickAction.allCases.map(\.rawValue))
 
         let startRide = try #require(
-            items.first { $0["UIApplicationShortcutItemType"] == QuickAction.startRide.rawValue }
+            items.first { $0["UIApplicationShortcutItemType"] as? String == QuickAction.startRide.rawValue }
         )
-        #expect(startRide["UIApplicationShortcutItemTitle"] == "Start Ride")
-        #expect(startRide["UIApplicationShortcutItemIconFile"] == "cyclometer.rider")
+        #expect(startRide["UIApplicationShortcutItemTitle"] as? String == "Start Ride")
+        #expect(startRide["UIApplicationShortcutItemIconFile"] as? String == "cyclometer.rider")
         #expect(UIImage(named: "cyclometer.rider") != nil)
 
         // The display name is "Acme Ride"; the project's old name must not reach the rider (#683).
         for item in items {
             for key in ["UIApplicationShortcutItemTitle", "UIApplicationShortcutItemSubtitle"] {
-                #expect(item[key]?.localizedCaseInsensitiveContains("Cyclometer") != true)
+                #expect((item[key] as? String)?.localizedCaseInsensitiveContains("Cyclometer") != true)
             }
         }
     }
