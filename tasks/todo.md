@@ -4006,3 +4006,9 @@ query, Start Ride, ride control and GPX intent suites all green. `serialized()` 
 `await previous?.value` removed (checked, then restored).
 Full CyclometerTests (fresh derived data): 3610 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored`
 (#665), the known flake under load; it passes alone (0.07 s).
+
+### #529 review (`/code-review --fix`, 2026-12-04)
+- [x] Rebuild reads before clearing; per-id route reader drops Strava routes; doc comments split (`2a216d1`)
+- [x] Store writes queue their Spotlight update instead of awaiting the chain; `waitForSearchIndex` for reindex hooks and tests; test `callsDoNotWait` (`804e41e`)
+- Filed low priority: #696 (Spotlight tap over the Finish alert), #697 (cold-launch minimize dropped). End Ride over a tab sheet added to #691.
+- Full suite: all pass apart from flake #665, and 14 snapshots that failed on one simulator clone and pass when rerun alone
