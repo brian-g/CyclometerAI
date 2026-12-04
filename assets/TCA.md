@@ -1038,6 +1038,8 @@ Cyclometer/
 ├── App/                                   // AppFeature, AppView, CyclometerApp (@main),
 │                                          // Logger+Cyclometer, DocumentFolders, AutoDim bridge,
 │                                          // AppLinks (acmeapps.xyz URLs, #598)
+│                                          // AppDelegate + SceneDelegate, QuickAction (Home Screen
+│                                          // quick actions, #692)
 ├── Features/
 │   ├── ActiveRide/
 │   │   ├── ActiveRideFeature.swift        // parent reducer for the ride

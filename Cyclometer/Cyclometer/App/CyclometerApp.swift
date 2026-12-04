@@ -4,6 +4,9 @@ import ComposableArchitecture
 
 @main
 struct CyclometerApp: App {
+    /// Installs the scene delegate that receives Home Screen quick actions (#692).
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+
     /// Built here rather than in the `WindowGroup`: an intent can launch the app in the
     /// background without a scene, and the command center needs the store then too (#523).
     private let store = Store(initialState: AppFeature.State()) {

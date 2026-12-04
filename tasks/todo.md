@@ -4012,3 +4012,24 @@ Full CyclometerTests (fresh derived data): 3610 passed, 9 skipped, 1 failed: `Ri
 - [x] Store writes queue their Spotlight update instead of awaiting the chain; `waitForSearchIndex` for reindex hooks and tests; test `callsDoNotWait` (`804e41e`)
 - Filed low priority: #696 (Spotlight tap over the Finish alert), #697 (cold-launch minimize dropped). End Ride over a tab sheet added to #691.
 - Full suite: all pass apart from flake #665, and 14 snapshots that failed on one simulator clone and pass when rerun alone
+
+---
+
+## #692 Home Screen quick action: Start Ride (2026-12-04)
+
+Plan: static `UIApplicationShortcutItems` entry → first `AppDelegate` + `SceneDelegate` → `QuickAction.perform` sends
+`IntentCommand.openStartSheet` through the command center. No reducer change: `startRideFromIntent` already decides.
+
+- [x] Info.plist: `xyz.acmeapps.ride.start-ride`, "Start Ride", icon file `cyclometer.rider`
+- [x] `App/QuickAction.swift`: type → command, `perform(_:with:)`
+- [x] `App/AppDelegate.swift`: scene configuration + `SceneDelegate` (cold launch and running)
+- [x] `CyclometerApp`: `@UIApplicationDelegateAdaptor`
+- [x] `QuickActionTests`: start-ride sends `openStartSheet`; unknown sends nothing; Info.plist entry (no "Cyclometer")
+- [x] PRD §8.11 scope row + Architecture bullet + changelog 0.6.39; TCA.md §8 App/ line
+- [x] Build (app + build-for-testing clean); hand over for device run (AC1–5 + GPX open, Strava OAuth, Spotlight tap)
+- Note: `performActionFor` uses the completion-handler form; the `async` one warns (non-Sendable item crosses isolation).
+
+### Review
+- Device: verified by Brian (AC1–5, plus GPX open, Strava OAuth, Spotlight tap with the scene delegate installed).
+- Full `CyclometerTests`: 3610 passed, 3 failed: #665 (known), `RideDashboardSnapshotTests.testRideDashboardBanner` and
+  `LocationOneShotTests/concurrentRequestsAllResolve`. Both of the last two pass when rerun alone (load).
