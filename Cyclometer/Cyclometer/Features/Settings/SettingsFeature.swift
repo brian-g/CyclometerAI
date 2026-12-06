@@ -66,13 +66,9 @@ struct SettingsFeature {
         /// Closes S12.1's alert, so a presentation from outside the tab can show (#691). The
         /// sensor prompts are `hasUnfinishedPresentation`'s, and stay.
         mutating func closePresentations() {
-            for id in path.ids {
-                if case var .stravaAccount(account) = path[id: id] {
-                    account.alert = nil
-                    path[id: id] = .stravaAccount(account)
-                }
-            }
+            for id in path.ids { path[id: id]?.closePresentations() }
         }
+
         /// In-progress manual entry. `nil` means the rider is not editing, so the
         /// field shows the persisted value — which is why no lifecycle action is
         /// needed to seed it, and why reverting a bad entry is just clearing this.
@@ -483,3 +479,15 @@ struct SettingsFeature {
 
 extension SettingsFeature.Path.State: Equatable {}
 extension SettingsFeature.Path.Action: Equatable {}
+
+extension SettingsFeature.Path.State {
+    /// Closes what the pushed screen has presented (#691). A switch, so a screen added to the
+    /// stack has to say what it closes.
+    mutating func closePresentations() {
+        switch self {
+        case .stravaAccount(var account):
+            account.alert = nil
+            self = .stravaAccount(account)
+        }
+    }
+}

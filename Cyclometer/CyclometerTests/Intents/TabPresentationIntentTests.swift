@@ -31,6 +31,9 @@ struct TabPresentationIntentTests {
 
         var testDescription: String { rawValue }
 
+        /// S20's alert takes S20 with it, as its only button, OK, does.
+        var screensItCloses: Int { self == .routeAlert ? 1 : 0 }
+
         func open(in state: inout AppFeature.State) {
             let route = TabPresentationIntentTests.route
             let ride = TabPresentationIntentTests.ride
@@ -178,8 +181,8 @@ struct TabPresentationIntentTests {
 
         #expect(store.state.startSheet != nil)
         #expect(!presentation.isOpen(in: store.state))
-        // The screens stay pushed: only what they presented closes.
-        #expect(Self.pushedScreens(store.state) == pushed)
+        // The screens stay pushed: only what they presented closes, bar S20 under its alert.
+        #expect(Self.pushedScreens(store.state) == pushed - presentation.screensItCloses)
         #expect(log.value == Self.begun)
     }
 
@@ -299,19 +302,28 @@ struct TabPresentationIntentTests {
         #expect(store.state.activeRide?.finishAlert == nil)
     }
 
-    /// The rider can't reach Finish from one of them either.
-    @Test("With one of the dashboard's own sheets up, End Ride does nothing",
-          arguments: ["addWidget", "sensors", "widgetDetail"])
-    func endIgnoredOverADashboardSheet(_ sheet: String) async {
-        let store = makeRideStore(.active, isDashboardPresented: true, dashboard: { ride in
-            switch sheet {
-            case "addWidget":
+    /// The dashboard's own sheets.
+    enum DashboardSheet: String, CaseIterable, CustomTestStringConvertible {
+        case addWidget, sensors, widgetDetail
+
+        var testDescription: String { rawValue }
+
+        func open(in ride: inout ActiveRideFeature.State) {
+            switch self {
+            case .addWidget:
                 ride.isEditingDashboard = true
                 ride.isAddWidgetPresented = true
-            case "sensors": ride.isSensorsSheetPresented = true
-            default: ride.isWidgetDetailPresented = true
+            case .sensors: ride.isSensorsSheetPresented = true
+            case .widgetDetail: ride.isWidgetDetailPresented = true
             }
-        })
+        }
+    }
+
+    /// The rider can't reach Finish from one of them either.
+    @Test("With one of the dashboard's own sheets up, End Ride does nothing",
+          arguments: DashboardSheet.allCases)
+    func endIgnoredOverADashboardSheet(_ sheet: DashboardSheet) async {
+        let store = makeRideStore(.active, isDashboardPresented: true, dashboard: sheet.open(in:))
 
         await store.send(.intent(.endRide))
         await store.finish()
@@ -319,6 +331,34 @@ struct TabPresentationIntentTests {
         #expect(store.state.activeRide?.recordingState == .active)
         #expect(store.state.activeRide?.finishAlert == nil)
         #expect(store.state.activeRide?.isShowingSheet == true)
+    }
+
+    /// A Spotlight result minimizes the dashboard with a sheet up, and the sheet goes with the cover.
+    @Test("With the dashboard minimized, a sheet flag it kept doesn't stop End Ride",
+          arguments: DashboardSheet.allCases)
+    func endOpensAMinimizedDashboardWhateverItsSheetFlags(_ sheet: DashboardSheet) async {
+        let store = makeRideStore(.active, dashboard: sheet.open(in:))
+
+        await store.send(.intent(.endRide))
+        await store.receive(\.activeRide.endRequested)
+
+        #expect(store.state.isDashboardPresented)
+        #expect(store.state.activeRide?.recordingState == .paused)
+        #expect(store.state.activeRide?.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("With the dashboard already up, the rider's unfinished work beneath it doesn't stop End Ride",
+          arguments: Unfinished.allCases)
+    func endOnAnOpenDashboardOverUnfinishedWork(_ presentation: Unfinished) async {
+        let store = makeRideStore(.active, isDashboardPresented: true, tabs: presentation.open(in:))
+
+        await store.send(.intent(.endRide))
+        await store.receive(\.activeRide.endRequested)
+
+        #expect(presentation.isOpen(in: store.state))
+        #expect(store.state.activeRide?.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
     }
 
     @Test("A widget's detail sheet reports itself, so End Ride works again once it closes")

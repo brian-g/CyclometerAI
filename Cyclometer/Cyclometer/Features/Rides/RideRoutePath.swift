@@ -21,6 +21,14 @@ extension RideRoutePath.State {
         return ride.hasUnfinishedPresentation
     }
 
+    /// S20 with its alert up. The alert's only button closes S20 (the route is gone from Strava,
+    /// or its expired copy couldn't be fetched), so closing the alert alone would leave S20 on a
+    /// route it can no longer show (#691).
+    var isClosedWithItsAlert: Bool {
+        guard case let .route(route) = self else { return false }
+        return route.alert != nil
+    }
+
     mutating func closePresentations() {
         switch self {
         case .ride(var ride):
@@ -37,11 +45,14 @@ extension StackState<RideRoutePath.State> {
     /// A screen on the stack holds a presentation an outside one mustn't close (#691).
     var hasUnfinishedPresentation: Bool { contains { $0.hasUnfinishedPresentation } }
 
-    /// Closes what every screen on the stack has presented (#691).
+    /// Closes what every screen on the stack has presented (#691). S20's alert goes as its OK
+    /// takes it: with S20, and whatever was pushed above it.
     mutating func closePresentations() {
+        if let index = firstIndex(where: \.isClosedWithItsAlert) { removeSubrange(index...) }
         for id in ids { self[id: id]?.closePresentations() }
     }
 }
+
 extension RideRoutePath.Action: Equatable {}
 
 /// The `destination:` of both tabs' stacks.

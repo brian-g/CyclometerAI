@@ -444,8 +444,10 @@ struct AppFeature {
                     //
                     // Not over one of the dashboard's own sheets: the alert can't show over one, so
                     // the ride would pause behind an alert nobody sees. The rider can't reach
-                    // Finish from there either (#691).
-                    guard state.activeRide?.isShowingSheet == false,
+                    // Finish from there either (#691). Only while the dashboard is up: a minimized
+                    // one has no sheet on screen, whatever its flags kept, and the Finish alert
+                    // clears the flags it can.
+                    guard !(state.isDashboardPresented && state.activeRide?.isShowingSheet == true),
                           Self.openDashboardFromOutside(&state)
                     else { return .none }
                     return .send(.activeRide(.endRequested))
@@ -845,6 +847,8 @@ struct AppFeature {
     /// unfinished work keeps the dashboard down instead. Returns whether the dashboard is up.
     @discardableResult
     private static func openDashboardFromOutside(_ state: inout State) -> Bool {
+        // Already up: nothing in the tabs beneath it is in the way.
+        if state.isDashboardPresented { return true }
         guard !state.hasUnfinishedTabPresentation else { return false }
         state.closeTabPresentations()
         state.isDashboardPresented = true
