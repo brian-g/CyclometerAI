@@ -49,6 +49,10 @@ struct RidesFeature {
         /// row (#426) — the same shape as `RoutesFeature.path`, for the same reason.
         var path = StackState<RideRoutePath.State>()
 
+        /// See `AppFeature.State.closeTabPresentations()` (#691).
+        var hasUnfinishedPresentation: Bool { path.hasUnfinishedPresentation }
+        mutating func closePresentations() { path.closePresentations() }
+
         /// Which store failed to open at launch (#206). The list is replaced when history did,
         /// and led by a notice when only tracks did.
         @SharedReader(.persistentStoreStatus) var storeStatus

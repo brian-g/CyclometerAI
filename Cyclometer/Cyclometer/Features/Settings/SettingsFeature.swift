@@ -55,6 +55,24 @@ struct SettingsFeature {
         /// Settings' navigation stack: S12.1, pushed from the Accounts row (#629). Reducer state, so
         /// Disconnect can pop it.
         var path = StackState<Path.State>()
+
+        /// A sensor prompt is up (#691). A presentation from outside the tab waits rather than close
+        /// it: cancelling is what releases a sensor part-way through pairing, and that runs only
+        /// from the prompt's own `.dismiss`.
+        var hasUnfinishedPresentation: Bool {
+            deviceManagement.roleDialog != nil || deviceManagement.collisionAlert != nil
+        }
+
+        /// Closes S12.1's alert, so a presentation from outside the tab can show (#691). The
+        /// sensor prompts are `hasUnfinishedPresentation`'s, and stay.
+        mutating func closePresentations() {
+            for id in path.ids {
+                if case var .stravaAccount(account) = path[id: id] {
+                    account.alert = nil
+                    path[id: id] = .stravaAccount(account)
+                }
+            }
+        }
         /// In-progress manual entry. `nil` means the rider is not editing, so the
         /// field shows the persisted value — which is why no lifecycle action is
         /// needed to seed it, and why reverting a bad entry is just clearing this.

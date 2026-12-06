@@ -87,6 +87,19 @@ struct RideDetailFeature {
             self.segments = StravaSegmentsFeature.State(rideId: summary.id)
         }
 
+        /// The Edit sheet holding changes (#691): a presentation from outside the tab waits rather
+        /// than close it, because closing would drop what the rider typed without asking.
+        var hasUnfinishedPresentation: Bool {
+            guard case let .edit(edit) = destination else { return false }
+            return edit.hasChanges
+        }
+
+        /// Closes every sheet S15 has up, so one from outside the tab can show (#691).
+        mutating func closePresentations() {
+            destination = nil
+            segments.isSheetPresented = false
+        }
+
         /// The activity S15 reads segment efforts from (#633): a ride synced to Strava, while
         /// Strava is connected. Nil hides the row. Follows the live record, so an upload that
         /// finishes while S15 is open brings the row.

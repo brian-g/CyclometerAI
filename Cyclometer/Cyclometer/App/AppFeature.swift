@@ -61,6 +61,24 @@ struct AppFeature {
             activeRide != nil || startSheet?.pendingRideId != nil
         }
 
+        // ── Tab presentations (#691) ─────────────────────────────────────────────
+        /// A tab presentation that something opening from outside the tabs waits on rather than
+        /// close: S15's Edit sheet holding changes, or a sensor prompt.
+        var hasUnfinishedTabPresentation: Bool {
+            rides.hasUnfinishedPresentation || routes.hasUnfinishedPresentation
+                || settings.hasUnfinishedPresentation
+        }
+
+        /// Closes every sheet, alert and picker the tabs have up. The Start Sheet and the
+        /// dashboard's cover present from the root, which can't show over one: they would be left
+        /// set with nothing on screen. Done in the action that presents, so SwiftUI closes the one
+        /// and opens the other in the same update.
+        mutating func closeTabPresentations() {
+            rides.closePresentations()
+            routes.closePresentations()
+            settings.closePresentations()
+        }
+
         // ── Screen power management (#110) ───────────────────────────────────────
         var isForeground: Bool = true
         var isDimmed: Bool = false
@@ -423,7 +441,13 @@ struct AppFeature {
                     // On the dashboard's Finish alert, where the rider finishes or cancels (PRD
                     // §8.11). Finishing there is the dashboard's own Finish, slide-away close and
                     // S10 included (#365).
-                    state.isDashboardPresented = true
+                    //
+                    // Not over one of the dashboard's own sheets: the alert can't show over one, so
+                    // the ride would pause behind an alert nobody sees. The rider can't reach
+                    // Finish from there either (#691).
+                    guard state.activeRide?.isShowingSheet == false,
+                          Self.openDashboardFromOutside(&state)
+                    else { return .none }
                     return .send(.activeRide(.endRequested))
                 }
 
@@ -816,6 +840,17 @@ struct AppFeature {
         state.selectedTab = .rides
     }
 
+    /// Opens the minimized dashboard for an intent, which can arrive over a tab's sheet (#691).
+    /// The sheet is closed first, as the cover can't present over it. A sheet holding the rider's
+    /// unfinished work keeps the dashboard down instead. Returns whether the dashboard is up.
+    @discardableResult
+    private static func openDashboardFromOutside(_ state: inout State) -> Bool {
+        guard !state.hasUnfinishedTabPresentation else { return false }
+        state.closeTabPresentations()
+        state.isDashboardPresented = true
+        return true
+    }
+
     /// Presents S05.1. Shared by the toolbar's Start Ride and S20's "Use This Route" (#195), so
     /// the two ways in cannot drift apart.
     ///
@@ -853,10 +888,15 @@ struct AppFeature {
         // shows over another presentation there, leaving `startSheet` set with nothing on screen and
         // the scan held. S10 isn't dismissed for it either, since its Finish Ride is what sends the
         // ride (#670); the app opens on what is already up.
+        //
+        // A tab's own sheet, alert or picker is closed instead, for the same reason: the sheet
+        // can't show over it (#691). Not one holding the rider's unfinished work, which is refused
+        // like S10. No button reaches the sheet with any of them up, so this only acts for an intent.
         guard state.activeRide == nil, state.startSheet == nil,
               state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil,
-              state.storeReset == nil
+              state.storeReset == nil, !state.hasUnfinishedTabPresentation
         else { return .none }
+        state.closeTabPresentations()
         state.startSheet = StartSheetFeature.State(route: route)
         return .run { [bleCSCClient, variaRadarClient, bleHRClient] _ in
             await bleCSCClient.beginPairingScan()
@@ -885,7 +925,7 @@ struct AppFeature {
     /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
     private func startRideFromIntent(_ state: inout State, route: RouteReference?) -> Effect<Action> {
         if state.activeRide != nil {
-            state.isDashboardPresented = true
+            Self.openDashboardFromOutside(&state)
             return .none
         }
         if let startSheet = state.startSheet {

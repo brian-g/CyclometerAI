@@ -14,6 +14,34 @@ enum RideRoutePath {
 }
 
 extension RideRoutePath.State: Equatable {}
+
+extension RideRoutePath.State {
+    var hasUnfinishedPresentation: Bool {
+        guard case let .ride(ride) = self else { return false }
+        return ride.hasUnfinishedPresentation
+    }
+
+    mutating func closePresentations() {
+        switch self {
+        case .ride(var ride):
+            ride.closePresentations()
+            self = .ride(ride)
+        case .route(var route):
+            route.closePresentations()
+            self = .route(route)
+        }
+    }
+}
+
+extension StackState<RideRoutePath.State> {
+    /// A screen on the stack holds a presentation an outside one mustn't close (#691).
+    var hasUnfinishedPresentation: Bool { contains { $0.hasUnfinishedPresentation } }
+
+    /// Closes what every screen on the stack has presented (#691).
+    mutating func closePresentations() {
+        for id in ids { self[id: id]?.closePresentations() }
+    }
+}
 extension RideRoutePath.Action: Equatable {}
 
 /// The `destination:` of both tabs' stacks.
