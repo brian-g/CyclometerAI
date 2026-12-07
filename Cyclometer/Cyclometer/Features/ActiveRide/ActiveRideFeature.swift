@@ -563,6 +563,10 @@ struct ActiveRideFeature {
             isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented
         }
         @Presents var finishAlert: AlertState<Action.FinishAlert>?
+        /// The rider could swipe the dashboard down now: it isn't in edit mode, and neither the
+        /// Finish alert nor one of its sheets is over it. A Spotlight result minimizes it only then
+        /// (#696): a Finish alert minimized out of sight would hold the ride paused.
+        var isMinimizable: Bool { !isEditingDashboard && !isShowingSheet && finishAlert == nil }
         var isPaused: Bool { recordingState == .paused }
         /// The page the rider is on, an index into `dashboardLayout.pages`. Held here, not in
         /// the view, because minimising the dashboard tears its view down: reopening lands on

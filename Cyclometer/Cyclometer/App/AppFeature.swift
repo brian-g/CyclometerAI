@@ -910,11 +910,12 @@ struct AppFeature {
     }
 
     /// Brings a tab forward for a Spotlight result (#529). A dashboard that is up is minimized to the
-    /// accessory, as the rider's own swipe leaves it, and the ride keeps recording. Anything else
-    /// over the tabs (S10, the Start Sheet, a tab's own sheet) stays, and the pushed screen waits
-    /// beneath it.
+    /// accessory, as the rider's own swipe leaves it, and the ride keeps recording. Not when the
+    /// swipe couldn't: over the Finish alert, one of the dashboard's sheets or edit mode, it stays
+    /// up (#696). It, and anything else over the tabs (S10, the Start Sheet, a tab's own sheet),
+    /// stays, and the pushed screen waits beneath it.
     private static func revealTab(_ tab: Tab, _ state: inout State) {
-        state.isDashboardPresented = false
+        if state.activeRide?.isMinimizable ?? true { state.isDashboardPresented = false }
         state.selectedTab = tab
     }
 

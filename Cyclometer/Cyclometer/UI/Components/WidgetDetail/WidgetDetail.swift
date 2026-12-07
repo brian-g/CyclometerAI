@@ -34,9 +34,10 @@ private struct WidgetDetailModifier<Detail: View>: ViewModifier {
             .onTapGesture { present() }
             .sheet(isPresented: $isPresented) { WidgetDetailContent(detail: detail) }
             .onChange(of: isPresented) { _, isPresented in reportPresentation(isPresented) }
-            // A widget goes with its sheet up when the dashboard is minimized under it (a Spotlight
-            // result does that). Unreported, the dashboard would go on thinking a sheet is up and
-            // ignore End Ride's intent while it's open, for the rest of the ride.
+            // A widget torn down with its sheet up must still report (a Spotlight result did that
+            // before #696, which now leaves the dashboard up over a sheet). Unreported, the dashboard
+            // would go on thinking a sheet is up and ignore End Ride's intent while it's open, for
+            // the rest of the ride.
             .onDisappear { if isPresented { reportPresentation(false) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)

@@ -4,8 +4,9 @@ import Testing
 @testable import Cyclometer
 
 /// `IntentCommand.openRide` / `openRoute` (#529): what Spotlight runs when a result is tapped. S15 or
-/// S20 pushed on its tab's stack. A dashboard that is up is minimized; S10, the Start Sheet and a
-/// tab's own sheets stay, with the screen waiting beneath them.
+/// S20 pushed on its tab's stack. A dashboard that is up is minimized, unless the Finish alert, one of
+/// its sheets or edit mode holds it (#696); it, S10, the Start Sheet and a tab's own sheets stay, with
+/// the screen waiting beneath them.
 @MainActor
 @Suite("Open Ride and Open Route intents")
 struct AppOpenEntityTests {
@@ -119,6 +120,45 @@ struct AppOpenEntityTests {
 
         #expect(store.state.isDashboardPresented == false)
         #expect(store.state.activeRide?.recordingState == .active)
+        #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
+    }
+
+    /// What the rider's own swipe can't get past on the dashboard (#696).
+    enum DashboardHold: CaseIterable, CustomTestStringConvertible {
+        case finishAlert, sensorsSheet, addWidgetSheet, widgetDetail, editMode
+
+        var testDescription: String { "\(self)" }
+
+        func apply(to ride: inout ActiveRideFeature.State) {
+            switch self {
+            case .finishAlert: ride.finishAlert = AlertState { TextState("Finish Ride") }
+            case .sensorsSheet: ride.isSensorsSheetPresented = true
+            case .addWidgetSheet: ride.isEditingDashboard = true; ride.isAddWidgetPresented = true
+            case .widgetDetail: ride.isWidgetDetailPresented = true
+            case .editMode: ride.isEditingDashboard = true
+            }
+        }
+    }
+
+    @Test(
+        "Over the Finish alert, a dashboard sheet or edit mode, the dashboard stays up and the screen waits beneath it",
+        arguments: DashboardHold.allCases
+    )
+    func dashboardStaysUpOverWhatHoldsIt(_ hold: DashboardHold) async {
+        let store = makeStore {
+            var ride = ActiveRideFeature.State(recordingState: .paused)
+            hold.apply(to: &ride)
+            var state = AppFeature.State(activeRide: ride, isDashboardPresented: true)
+            state.selectedTab = .settings
+            return state
+        }
+
+        await store.send(.intent(.openRide(Self.ride.id)))
+        await store.receive(\.intentOpenRideResolved, Self.ride)
+
+        #expect(store.state.isDashboardPresented)
+        #expect(store.state.activeRide?.isMinimizable == false)
+        #expect(store.state.selectedTab == .rides)
         #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
     }
 
