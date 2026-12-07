@@ -148,7 +148,9 @@ struct AppOpenEntityTests {
         let store = makeStore {
             var ride = ActiveRideFeature.State(recordingState: .paused)
             hold.apply(to: &ride)
-            return AppFeature.State(activeRide: ride, isDashboardPresented: true)
+            var state = AppFeature.State(activeRide: ride, isDashboardPresented: true)
+            state.selectedTab = .settings
+            return state
         }
 
         await store.send(.intent(.openRide(Self.ride.id)))
@@ -156,6 +158,7 @@ struct AppOpenEntityTests {
 
         #expect(store.state.isDashboardPresented)
         #expect(store.state.activeRide?.isMinimizable == false)
+        #expect(store.state.selectedTab == .rides)
         #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
     }
 

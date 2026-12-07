@@ -333,7 +333,8 @@ struct TabPresentationIntentTests {
         #expect(store.state.activeRide?.isShowingSheet == true)
     }
 
-    /// A Spotlight result minimizes the dashboard with a sheet up, and the sheet goes with the cover.
+    /// A sheet that went with the cover can leave its flag behind (a Spotlight result minimized the
+    /// dashboard over one before #696).
     @Test("With the dashboard minimized, a sheet flag it kept doesn't stop End Ride",
           arguments: DashboardSheet.allCases)
     func endOpensAMinimizedDashboardWhateverItsSheetFlags(_ sheet: DashboardSheet) async {
