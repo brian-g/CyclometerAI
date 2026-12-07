@@ -23,6 +23,7 @@ struct RideDashboardView: View {
             }
         }
         .environment(\.isEditingDashboard, store.isEditingDashboard)
+        .environment(\.widgetDetailPresentation, WidgetDetailPresentationReporter(store: store))
         .background(Color.cyBgSecondary)
         .tabViewStyle(.page(indexDisplayMode: .never))
         .ignoresSafeArea(.all)

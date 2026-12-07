@@ -555,6 +555,13 @@ struct ActiveRideFeature {
         /// The Sensors sheet (#466), from the toolbar's Sensors button. Its rows read
         /// `sensorHealth` live, so this is the only state the sheet needs here.
         var isSensorsSheetPresented = false
+        /// A widget's detail sheet is up (UX.md §S05). The sheet is the widget's own (`WidgetDetail`),
+        /// which reports it here so End Ride's intent can tell (#691).
+        var isWidgetDetailPresented = false
+        /// Any of the dashboard's sheets is up. The Finish alert can't show over one (#691).
+        var isShowingSheet: Bool {
+            isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented
+        }
         @Presents var finishAlert: AlertState<Action.FinishAlert>?
         var isPaused: Bool { recordingState == .paused }
         /// The page the rider is on, an index into `dashboardLayout.pages`. Held here, not in
@@ -601,6 +608,8 @@ struct ActiveRideFeature {
         /// The toolbar's Sensors button (#464, #466), shown while a paired sensor is missing or low.
         case sensorsButtonTapped
         case sensorsSheetPresentationChanged(Bool)
+        /// A widget's detail sheet opened or closed (#691).
+        case widgetDetailPresentationChanged(Bool)
         /// The toolbar's Bell button (#492).
         case bellTapped
         case autoEndTriggered
@@ -836,6 +845,9 @@ struct ActiveRideFeature {
                 return .none
             case .sensorsSheetPresentationChanged(let isPresented):
                 state.isSensorsSheetPresented = isPresented
+                return .none
+            case .widgetDetailPresentationChanged(let isPresented):
+                state.isWidgetDetailPresented = isPresented
                 return .none
             case .bellTapped:
                 // Straight to the speaker, not through AlertOrchestratorFeature: the bell is the

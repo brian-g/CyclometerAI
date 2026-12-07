@@ -106,6 +106,20 @@ struct RoutesFeature {
         /// doesn't read it again.
         var strava = StravaRoutesFeature.State()
 
+        /// See `AppFeature.State.closeTabPresentations()` (#691).
+        var hasUnfinishedPresentation: Bool { path.hasUnfinishedPresentation }
+
+        /// Closes S19's picker, filter sheet and alert, the Strava tab's, and those of the screens
+        /// pushed on the stack (#691).
+        mutating func closePresentations() {
+            isImporterPresented = false
+            isFilterSheetPresented = false
+            alert = nil
+            strava.isFilterSheetPresented = false
+            strava.alert = nil
+            path.closePresentations()
+        }
+
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
         /// One tab per connected service; with none, no tabs (UX.md §S19).

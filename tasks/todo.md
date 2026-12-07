@@ -4033,3 +4033,38 @@ Plan: static `UIApplicationShortcutItems` entry → first `AppDelegate` + `Scene
 - Device: verified by Brian (AC1–5, plus GPX open, Strava OAuth, Spotlight tap with the scene delegate installed).
 - Full `CyclometerTests`: 3610 passed, 3 failed: #665 (known), `RideDashboardSnapshotTests.testRideDashboardBanner` and
   `LocationOneShotTests/concurrentRequestsAllResolve`. Both of the last two pass when rerun alone (load).
+
+---
+
+## #691 Start Ride / End Ride from an intent over a tab's sheet (2026-12-04)
+
+Finding: every presentation inside the three tabs is reducer state, so AppFeature can close them itself. Inventory:
+- Rides and Routes stacks (`RideRoutePath`): S15 `destination` (map, passes, Edit + its discard dialog), S15
+  `segments.isSheetPresented`, S20 `mapSheet`, S20 `alert`
+- Routes root: `isImporterPresented`, `isFilterSheetPresented`, `alert`; Strava: `isFilterSheetPresented`, `alert`
+- Settings: `deviceManagement.roleDialog`, `.collisionAlert`; stack `AccountsFeature.alert`
+- Not reducer state: S15's `ShareLink` (system share sheet) — can't be closed; noted, not fixed
+
+Plan (closes the tab's presentations first, in the same action that opens the sheet or the cover):
+- [x] `closePresentations()` on RidesFeature / RoutesFeature / SettingsFeature state (+ RideDetail, RouteDetail,
+      the `RideRoutePath` stack); `AppFeature.State.closeTabPresentations()` calls the three
+- [x] Called in `presentStartSheet` (after its guards) and wherever an intent sets `isDashboardPresented = true`
+      (`startRideFromIntent` with a ride, `.endRide`): `openDashboardFromOutside`
+- [x] Edit sheet with unsaved changes: refused, nothing held (Brian: 1.b). Same for an open sensor prompt (role
+      dialog, collision alert): only its own `.dismiss` releases a half-paired sensor, so the parent can't close it
+- [x] TestStore tests (`TabPresentationIntentTests`, compiled, not yet run): map sheet open → control / quick action / Siri → sheet shows, map sheet nil, one scan; then
+      dismiss → toolbar Start Ride works; End Ride over S15 Edit → cover up, Edit nil
+- [ ] Sim drive: S20 map sheet → Start Ride quick action → Start Sheet appears (dismiss + present in one update)
+- [x] Dashboard's own sheets (Brian: ignore the action): End Ride does nothing while Add Widget, Sensors or a widget's
+      detail sheet is up. `WidgetDetail` reports its `@State` sheet through `\.widgetDetailPresentation` (a store-holding
+      struct, not a closure: Apple's environment guidance) → `ActiveRideFeature.isWidgetDetailPresented`
+- [x] Build + build-for-testing clean; hand over for device repro (fix first, per Brian)
+- [x] Device check (Brian): steps 1–5 pass. Siri step needs the phrase with "Acme Ride" (lessons.md)
+- [x] PRD §8.11 End Ride / Start Ride rows + changelog 0.6.40
+
+### Review
+- `TabPresentationIntentTests`: 56/56; with StartRide, RideControlCommand, StartSheetPresentation, AppOpenEntity and
+  QuickAction suites: 110 passed.
+- Full `CyclometerTests`: 3668 passed, 9 skipped, 2 failed: #665 (`finishStatsNeverStored`) and
+  `LocationOneShotTests/concurrentRequestsAllResolve`, both known under load; both pass rerun alone.
+- Gap left: S15's `ShareLink` (system share sheet) can't be closed from the reducer.

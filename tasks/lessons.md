@@ -1144,3 +1144,14 @@ the original action changed in one step, and ask what they render in the gap. Pi
 comment where it matters (the alert-finish test in `ActiveRideFeatureTests` now says why it's one action). And when
 the issue's proposed shape ("the alert sends the new action") conflicts with an invariant like this, keep the
 invariant and say so.
+
+---
+
+## A Siri check names the phrase Siri knows (2026-12-06, #691)
+
+**What happened.** My device steps for #691 said "say 'End Ride' to Siri". No App Shortcut phrase is that: each one
+carries the app's name ("End my ride in Acme Ride", "End Acme Ride"). Brian couldn't end a ride by voice and couldn't
+tell whether the fix or Siri was at fault. The fix was fine; the instruction was wrong.
+
+**Rule.** When a device step goes through Siri, copy the phrase from `CyclometerShortcuts.swift`, with "Acme Ride" in
+it, and give the Shortcuts app tile or Spotlight as the fallback that runs the same intent without voice routing.
