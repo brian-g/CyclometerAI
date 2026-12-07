@@ -20,6 +20,8 @@ struct CyclometerApp: App {
         // unregistered dependency traps.
         let commandCenter: any IntentCommandCenterProtocol = IntentCommandCenter(store: store)
         AppDependencyManager.shared.add(dependency: commandCenter)
+        // The scene delegate's quick actions take the same one (#692, #697).
+        SceneDelegate.commandCenter = commandCenter
         // The route names "Start a ride on <route>" hears, as the library stands (#525).
         CyclometerShortcuts.routeLibraryChanged()
         // Spotlight's rides and routes, as the stores hold them (#529). Each write keeps the index

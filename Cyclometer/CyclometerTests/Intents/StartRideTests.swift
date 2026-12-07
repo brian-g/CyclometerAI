@@ -29,7 +29,10 @@ struct StartRideTests {
             // the intent opens the sheet for; `onboardingNotCompleted` covers the rest.
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.hasCompletedOnboarding = hasCompletedOnboarding }
-            return initialState()
+            // Past the launch's resume check, which holds a command that arrives before it (#697).
+            var state = initialState()
+            state.hasCheckedForResumableRide = true
+            return state
         }
         store.dependencies.persistenceClient = .mock(
             routes: RouteSummary.previewRoutes, routeDetails: RouteDetail.previewRouteDetails

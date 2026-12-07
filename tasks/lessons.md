@@ -1155,3 +1155,17 @@ tell whether the fix or Siri was at fault. The fix was fine; the instruction was
 
 **Rule.** When a device step goes through Siri, copy the phrase from `CyclometerShortcuts.swift`, with "Acme Ride" in
 it, and give the Shortcuts app tile or Spotlight as the fallback that runs the same intent without voice routing.
+
+---
+
+## "Device-verified" covers only the path that ran (2026-12-07, #697)
+
+**What happened.** #692's `SceneDelegate` read the command center with `@AppDependency`, and I recorded that as
+device-verified "on a cold launch too". In #697's device check the Start Ride quick action crashed on every cold
+launch: AppIntents' getter trapped in `scene(_:willConnectTo:)`. Apple's guidance says `@AppDependency` resolves only
+on intents and queries; anywhere else a read works by luck. The warm path had worked, and that is all the earlier
+check proved.
+
+**Rule.** Before relying on a framework API outside the types it documents, read Apple's reference for it (the
+`app-intents-specialist` skill and its siblings). When writing "verified", name the path that actually ran (warm,
+cold, killed mid-ride). A cold launch is a separate device step: kill the app in the switcher first.

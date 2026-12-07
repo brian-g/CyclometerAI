@@ -4068,3 +4068,40 @@ Plan (closes the tab's presentations first, in the same action that opens the sh
 - Full `CyclometerTests`: 3668 passed, 9 skipped, 2 failed: #665 (`finishStatsNeverStored`) and
   `LocationOneShotTests/concurrentRequestsAllResolve`, both known under load; both pass rerun alone.
 - Gap left: S15's `ShareLink` (system share sheet) can't be closed from the reducer.
+
+---
+
+## #697 Cold launch mid-ride from Spotlight or Start Ride leaves the wrong screen up (2026-12-07)
+
+Finding: the only commands that present anything are `startRide`, `openStartSheet`, `openRide`, `openRoute`. The ride
+controls (`pause`/`resume`/`toggle`/`endRide`) already refuse before the resume check (`RideControl` throws `noRide`
+while `store.activeRide` is nil), and `routeLibraryChanged` needs no ride. Both races come from a presenting command
+being decided before the launch knows about the recovered ride.
+
+Plan:
+- [x] `AppFeature.State.heldLaunchIntent` + a pending/done flag for the launch resume check. A presenting command that
+      arrives while pending is held (latest wins: the launch came from one command), and sent once the check is done
+- [x] Launch effect: `fetchResumableRide` first, no longer behind `requestAuthorization` (AC3). Then
+      `.launchResumeCheckFinished(resumed:)` decides the rest in the reducer:
+      - replays the held command against the recovered ride → Start Ride / control / quick action opens the
+        dashboard, never the sheet (AC2)
+      - asks HealthKit only when nothing is about to present (no resumed ride, no held command), then backfills;
+        otherwise backfills without asking (the prompt waits for the next launch, as #250 intends anyway)
+- [x] Resumed ride + held `openRide`/`openRoute`: present the ride minimized (`isDashboardPresented = false`) so the
+      cover never goes up only to be dismissed mid-animation (AC1). The pushed screen shows; ride in the accessory
+- [x] Tests (AppFeature launch suite): held Spotlight open → ride resumed minimized, S15 pushed; held quick action /
+      control / Siri start → dashboard up, `startSheet` nil, no scan taken; HealthKit request that never returns →
+      resume still lands; no held command + no ride → HealthKit asked, then backfill; existing test helpers start
+      with the check done
+- [x] Build, run the affected suites; hand over for the device repro (fix first)
+- [x] Device check (Brian): 1, 3, 4 pass. 2 (quick action, cold) crashed: `SceneDelegate`'s `@AppDependency` read trapped
+      in AppIntents (crash logs). Fixed: `CyclometerApp.init` hands the command center over (`SceneDelegate.commandCenter`)
+      → re-run 2 and 2b (no ride): verified
+- [x] PRD §8.11 Cold launch bullet + changelog 0.6.42
+
+### Review
+- New `AppLaunchIntentTests` (9 tests, 13 cases); `AppOnboardingTests`' HealthKit-order test now expects fetch → request;
+  exhaustive launch tests receive `resumableRideCheckFinished`; intent suites' stores start past the check.
+- Full `CyclometerTests`: 3693 passed, 2 failed: #665 (`finishStatsNeverStored`) and
+  `LocationOneShotTests/concurrentRequestsAllResolve`, both known under load; both pass rerun alone.
+- Gap left: a Spotlight ride deleted since indexing still resumes the ride minimized (the app opens on Rides).
