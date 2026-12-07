@@ -193,6 +193,8 @@ struct AppLaunchIntentTests {
         await store.send(.task)
         await store.receive(\.resumableRideCheckFinished)
         #expect(store.state.hasCheckedForResumableRide)
+        // The request runs in an effect off the main actor: give it time to have started.
+        await allowStrayCallsToLand()
         #expect(requests.value == 1)
 
         // Its answer is in, so a command now is carried out at once.
@@ -213,6 +215,9 @@ struct AppLaunchIntentTests {
         await store.receive(\.resumableRideFetched)
         await store.receive(\.resumableRideCheckFinished)
         #expect(store.state.isDashboardPresented)
+        // Time for a stray request to land before the effects are dropped, or this passes on a
+        // launch that asks.
+        await allowStrayCallsToLand()
         await store.skipInFlightEffects(strict: false)
         #expect(requests.value == 0)
     }

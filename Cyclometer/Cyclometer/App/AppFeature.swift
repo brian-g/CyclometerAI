@@ -228,20 +228,28 @@ struct AppFeature {
                     // Nothing awaited ahead of the fetch: a command the launch holds waits on
                     // its answer (#697). HealthKit is asked after it, in
                     // `resumableRideCheckFinished`.
-                    .run { [persistenceClient] send in
+                    //
+                    // On the main actor, so the two sends run back to back. A command landing
+                    // between them would be held, then replayed over the cover
+                    // `resumableRideFetched` had just put up, closing it mid-animation (#697).
+                    .run { @MainActor [persistenceClient] send in
                         let resumable: RideSummaryUpdate?
+                        let didFetch: Bool
                         do {
                             resumable = try await persistenceClient.fetchResumableRide()
-                            // Only once the fetch has said there is no unfinished ride: one
-                            // mid-close-out has an export its row doesn't name yet (#346).
-                            if resumable == nil { await Self.sweepOrphanedRideExports() }
+                            didFetch = true
                         } catch {
                             resumable = nil // Logged in RidePersistenceActor.
+                            didFetch = false
                         }
                         if let resumable {
-                            await send(.resumableRideFetched(resumable))
+                            send(.resumableRideFetched(resumable))
                         }
-                        await send(.resumableRideCheckFinished(foundResumableRide: resumable != nil))
+                        send(.resumableRideCheckFinished(foundResumableRide: resumable != nil))
+                        // Only once the fetch has said there is no unfinished ride: one
+                        // mid-close-out has an export its row doesn't name yet (#346). After the
+                        // answer, which a held command doesn't need: the sweep reads every ride.
+                        if didFetch, resumable == nil { await Self.sweepOrphanedRideExports() }
                     },
                     // Route thumbnails (#273): routes imported before them, and any render
                     // that failed. At launch rather than only on the Routes tab, because S05.2's
@@ -1189,7 +1197,8 @@ private extension IntentCommand {
     var revealsTab: Bool {
         switch self {
         case .openRide, .openRoute: true
-        default: false
+        case .startRide, .openStartSheet, .pauseRide, .resumeRide, .toggleRidePause, .endRide,
+             .routeLibraryChanged: false
         }
     }
 }
