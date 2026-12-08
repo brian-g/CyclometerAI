@@ -34,7 +34,10 @@ struct AppOpenEntityTests {
             // Seeded in the store's own storage, which this closure runs in.
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.hasCompletedOnboarding = hasCompletedOnboarding }
-            return TestStore(initialState: initialState()) {
+            // Past the launch's resume check, which holds a command that arrives before it (#697).
+            var state = initialState()
+            state.hasCheckedForResumableRide = true
+            return TestStore(initialState: state) {
                 AppFeature()
             } withDependencies: {
                 $0.persistenceClient = persistenceClient ?? .mock(rides: [Self.ride], routes: RouteSummary.previewRoutes)

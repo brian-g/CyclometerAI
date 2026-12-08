@@ -61,6 +61,16 @@ struct AppFeature {
             activeRide != nil || startSheet?.pendingRideId != nil
         }
 
+        // ── Launch (#697) ────────────────────────────────────────────────────────
+        /// Whether the launch's look for a ride a kill left behind (#175) has answered. Until it
+        /// has, the store can't know a ride is in progress.
+        var hasCheckedForResumableRide = false
+        /// A command that would present something, arrived before that answer: the Spotlight
+        /// result, quick action, control or Siri request the app was launched with. Held, and sent
+        /// once the answer is in, so it's decided against the recovered ride rather than racing
+        /// the dashboard's cover onto the screen. The latest wins: a launch comes from one.
+        var heldLaunchIntent: IntentCommand? = nil
+
         // ── Tab presentations (#691) ─────────────────────────────────────────────
         /// A tab presentation that something opening from outside the tabs waits on rather than
         /// close: S15's Edit sheet holding changes, or a sensor prompt.
@@ -136,6 +146,9 @@ struct AppFeature {
         /// Sent from `.task` when a kill mid-ride left a non-`.ended` Ride behind
         /// (#175).
         case resumableRideFetched(RideSummaryUpdate)
+        /// The launch's look for a ride a kill left behind has answered, after any
+        /// `resumableRideFetched` (#697).
+        case resumableRideCheckFinished(foundResumableRide: Bool)
         case storeReset(PresentationAction<StoreReset>)
         case storeResetFinished(Result<PersistentStoreReset, PersistenceFailure>)
 
@@ -212,39 +225,31 @@ struct AppFeature {
                     },
                     // #175: at most one non-ended Ride can exist; if a kill left one
                     // behind, resume it instead of leaving it permanently orphaned.
-                    .run { [
-                        persistenceClient, healthKitClient,
-                        hasCompletedOnboarding = state.preferences.hasCompletedOnboarding
-                    ] send in
-                        // Asks only for HealthKit types the rider hasn't been asked about
-                        // yet (a no-op otherwise): an install onboarded before a type was
-                        // added is prompted here, since S01 won't run again (#250). At
-                        // launch and ahead of the resume below, because the system sheet is
-                        // refused — silently, leaving the request pending — when it lands
-                        // while the dashboard is being presented, as it did from the ride's
-                        // own `.task`. A fresh install is asked by S01 instead.
-                        if hasCompletedOnboarding {
-                            try? await healthKitClient.requestAuthorization()
-                        }
+                    // Nothing awaited ahead of the fetch: a command the launch holds waits on
+                    // its answer (#697). HealthKit is asked after it, in
+                    // `resumableRideCheckFinished`.
+                    //
+                    // On the main actor, so the two sends run back to back. A command landing
+                    // between them would be held, then replayed over the cover
+                    // `resumableRideFetched` had just put up, closing it mid-animation (#697).
+                    .run { @MainActor [persistenceClient] send in
                         let resumable: RideSummaryUpdate?
+                        let didFetch: Bool
                         do {
                             resumable = try await persistenceClient.fetchResumableRide()
-                            // Only once the fetch has said there is no unfinished ride: one
-                            // mid-close-out has an export its row doesn't name yet (#346).
-                            if resumable == nil { await Self.sweepOrphanedRideExports() }
+                            didFetch = true
                         } catch {
                             resumable = nil // Logged in RidePersistenceActor.
+                            didFetch = false
                         }
                         if let resumable {
-                            await send(.resumableRideFetched(resumable))
-                        } else {
-                            // Retries any thumbnail a past Finish failed to capture (#177), and
-                            // any Apple Health workout that didn't land (#277). Only here: a
-                            // ride closed out by `resumableRideFetched` runs the backfills
-                            // itself once its finalize lands, so the two never race over the
-                            // same ride.
-                            await Self.backfillFinishedRides(send: send)
+                            send(.resumableRideFetched(resumable))
                         }
+                        send(.resumableRideCheckFinished(foundResumableRide: resumable != nil))
+                        // Only once the fetch has said there is no unfinished ride: one
+                        // mid-close-out has an export its row doesn't name yet (#346). After the
+                        // answer, which a held command doesn't need: the sweep reads every ride.
+                        if didFetch, resumable == nil { await Self.sweepOrphanedRideExports() }
                     },
                     // Route thumbnails (#273): routes imported before them, and any render
                     // that failed. At launch rather than only on the Routes tab, because S05.2's
@@ -338,6 +343,13 @@ struct AppFeature {
 
             case .dashboardOpened:
                 if state.activeRide != nil { state.isDashboardPresented = true }
+                return .none
+
+            case .intent(let command) where command.presents && !state.hasCheckedForResumableRide:
+                // A cold launch mid-ride: decided now, Start Ride would open the sheet over a ride
+                // about to be resumed, and a Spotlight result would close the dashboard's cover
+                // while it is still coming up, which UIKit ignores (#697).
+                state.heldLaunchIntent = command
                 return .none
 
             case .intent(.startRide(let routeID)):
@@ -618,12 +630,42 @@ struct AppFeature {
                 let releasingStartSheetScan = state.startSheet != nil
                 state.startSheet = nil
                 Self.presentActiveRide(ActiveRideFeature.State(resuming: summary), in: &state)
+                // A Spotlight result the app was launched with shows its screen, and the ride
+                // resumes in the accessory, where `revealTab` would leave it. Never put up the
+                // cover here for that to close a moment later, mid-animation (#697).
+                if state.heldLaunchIntent?.revealsTab == true { state.isDashboardPresented = false }
                 return .merge(
                     Self.handOffToRide(
                         releasingStartSheetScan: releasingStartSheetScan,
                         bleCSCClient, variaRadarClient, bleHRClient
                     ),
                     .send(.activeRide(.task))
+                )
+
+            case .resumableRideCheckFinished(let foundResumableRide):
+                state.hasCheckedForResumableRide = true
+                let held = state.heldLaunchIntent
+                state.heldLaunchIntent = nil
+                let replay: Effect<Action> = held.map { .send(.intent($0)) } ?? .none
+                // A ride resumed or closed out runs the backfills itself once its finalize lands, so
+                // the two never race over the same ride.
+                guard !foundResumableRide else { return replay }
+                // Asks only for HealthKit types the rider hasn't been asked about yet (a no-op
+                // otherwise): an install onboarded before a type was added is prompted here, since
+                // S01 won't run again (#250). A fresh install is asked by S01 instead. Only when
+                // nothing is about to be presented: the system sheet is refused, silently and leaving
+                // the request pending, when it lands during a presentation. A launch with a ride
+                // to resume or a command to carry out asks at the next launch instead.
+                let asksForHealth = held == nil && state.preferences.hasCompletedOnboarding
+                return .merge(
+                    replay,
+                    .run { [healthKitClient] send in
+                        if asksForHealth { try? await healthKitClient.requestAuthorization() }
+                        // Retries any thumbnail a past Finish failed to capture (#177), and any Apple
+                        // Health workout that didn't land (#277). After the request, so a workout
+                        // of a type just granted lands now.
+                        await Self.backfillFinishedRides(send: send)
+                    }
                 )
 
             case .scenePhaseChanged(let phase):
@@ -1137,5 +1179,26 @@ struct AppFeature {
             await send(.dimTimerFired)
         }
         .cancellable(id: CancelID.dimTimer, cancelInFlight: true)
+    }
+}
+
+private extension IntentCommand {
+    /// Puts something on screen: the sheet, the dashboard or a pushed screen. A launch holds these
+    /// until it knows whether a ride is in progress (#697). The ride controls need no holding: they
+    /// refuse while the store has no ride (`RideControl`), so they never send before the answer.
+    var presents: Bool {
+        switch self {
+        case .startRide, .openStartSheet, .openRide, .openRoute: true
+        case .pauseRide, .resumeRide, .toggleRidePause, .endRide, .routeLibraryChanged: false
+        }
+    }
+
+    /// A Spotlight result, which brings a tab forward (`revealTab`).
+    var revealsTab: Bool {
+        switch self {
+        case .openRide, .openRoute: true
+        case .startRide, .openStartSheet, .pauseRide, .resumeRide, .toggleRidePause, .endRide,
+             .routeLibraryChanged: false
+        }
     }
 }

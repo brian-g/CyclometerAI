@@ -1,4 +1,3 @@
-import AppIntents
 import UIKit
 
 /// Installs `SceneDelegate` (#692). It exists only for that; prefer SwiftUI's own lifecycle
@@ -21,9 +20,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 /// other callback; this implements nothing more, so `onOpenURL` (GPX, Strava's OAuth return) and
 /// Spotlight's continuation stay SwiftUI's.
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
-    /// The one `CyclometerApp.init` registers for the intents. `init` runs before any scene
-    /// connects, so it is there on a cold launch.
-    @AppDependency private var commandCenter: any IntentCommandCenterProtocol
+    /// The one `CyclometerApp.init` registers for the intents, handed over by `init` too. It runs
+    /// before any scene connects, so it is set on a cold launch.
+    ///
+    /// Not `@AppDependency`: AppIntents resolves that only on the types it prepares (intents,
+    /// queries), so anywhere else a read is luck. Here it trapped on every cold launch from a
+    /// quick action (#697).
+    static var commandCenter: (any IntentCommandCenterProtocol)?
 
     /// A cold launch from a quick action. UIKit doesn't call `performActionFor` for it.
     func scene(
@@ -32,7 +35,7 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let shortcutItem = connectionOptions.shortcutItem else { return }
-        _ = QuickAction.perform(shortcutItem, with: commandCenter)
+        _ = perform(shortcutItem)
     }
 
     /// A quick action with the app already running, foreground or background. The completion-handler
@@ -42,6 +45,13 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         performActionFor shortcutItem: UIApplicationShortcutItem,
         completionHandler: @escaping (Bool) -> Void
     ) {
-        completionHandler(QuickAction.perform(shortcutItem, with: commandCenter))
+        completionHandler(perform(shortcutItem))
+    }
+
+    /// False, sending nothing, if `init` never handed the command center over: a quick action
+    /// lost, never a crash.
+    private func perform(_ shortcutItem: UIApplicationShortcutItem) -> Bool {
+        guard let commandCenter = Self.commandCenter else { return false }
+        return QuickAction.perform(shortcutItem, with: commandCenter)
     }
 }
