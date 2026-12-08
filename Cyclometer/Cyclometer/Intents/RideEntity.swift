@@ -56,9 +56,17 @@ struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery, IndexedEntityQue
     @Dependencies.Dependency(\.persistenceClient) private var persistenceClient
     @Dependencies.Dependency(\.calendar) private var calendar
 
+    // One row per id, not the whole history: this runs on every Spotlight tap. An unknown id or a
+    // ride still in progress is dropped, as `fetchRides` would.
     func entities(for identifiers: [UUID]) async throws -> [RideEntity] {
-        let wanted = Set(identifiers)
-        return try await rides().filter { wanted.contains($0.id) }
+        let unitSystem = Self.unitSystem()
+        var found: [RideEntity] = []
+        for id in Set(identifiers) {
+            if let ride = try await persistenceClient.fetchRideSummary(id) {
+                found.append(RideEntity(ride, unitSystem: unitSystem))
+            }
+        }
+        return found
     }
 
     func suggestedEntities() async throws -> [RideEntity] {
@@ -127,9 +135,13 @@ struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery, IndexedEntityQue
     }
 
     private func rides() async throws -> [RideEntity] {
-        @SharedReader(.appPreferences) var preferences
-        let unitSystem = preferences.preferredUnit
+        let unitSystem = Self.unitSystem()
         return try await persistenceClient.fetchRides().map { RideEntity($0, unitSystem: unitSystem) }
+    }
+
+    private static func unitSystem() -> UnitSystem {
+        @SharedReader(.appPreferences) var preferences
+        return preferences.preferredUnit
     }
 }
 

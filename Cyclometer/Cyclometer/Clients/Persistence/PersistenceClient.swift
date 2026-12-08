@@ -160,9 +160,12 @@ struct PersistenceClient: Sendable {
     /// The rider's reset (#206): moves each failed store aside and opens a fresh one where it
     /// was. A no-op when both opened.
     var resetUnavailableStores: @Sendable () async throws -> PersistentStoreReset
-    /// Queues a rebuild of Spotlight's index of rides and routes from the stores (#529): at launch,
-    /// and when the system asks for a reindex. Every write here keeps the index current on its own.
+    /// Queues a rebuild of Spotlight's index of rides and routes from the stores (#529), when the
+    /// system asks for a reindex. Every write here keeps the index current on its own.
     var rebuildSearchIndex: @Sendable () async -> Void
+    /// Queues a rebuild only when the index is stale: written by another build, in other units or
+    /// locale, or left behind by a failed write or a kill. At launch and on a units change.
+    var refreshSearchIndex: @Sendable () async -> Void
     /// Returns once every Spotlight update queued so far has landed. The writes above queue theirs
     /// and return without waiting.
     var waitForSearchIndex: @Sendable () async -> Void
@@ -189,7 +192,11 @@ extension PersistenceClient: DependencyKey {
     /// Spotlight is kept here, after each write, rather than by the features that write (#529):
     /// rides finish, are renamed and are deleted from several places, and a writer added later is
     /// covered without knowing the index exists.
-    static func live(stores: PersistentStores, searchIndexSink: any SearchIndexSink) -> PersistenceClient {
+    static func live(
+        stores: PersistentStores,
+        searchIndexSink: any SearchIndexSink,
+        searchIndexStamps: SearchIndexStampStore = .inMemory()
+    ) -> PersistenceClient {
         // Readers, not data: the index reads each row itself, from the stores as they are then.
         let searchIndex = EntitySearchIndex(
             readers: EntitySearchIndex.Readers(
@@ -202,7 +209,8 @@ extension PersistenceClient: DependencyKey {
                 },
                 routes: { try await stores.routeActor.fetchRoutes() }
             ),
-            sink: searchIndexSink
+            sink: searchIndexSink,
+            stamps: searchIndexStamps
         )
         return PersistenceClient(
             flushTrackPoints: { try await batchInsertTrackPoints($0, container: stores.trackContainer) },
@@ -324,6 +332,7 @@ extension PersistenceClient: DependencyKey {
                 return try reset.get()
             },
             rebuildSearchIndex: { await searchIndex.rebuild() },
+            refreshSearchIndex: { await searchIndex.refresh() },
             waitForSearchIndex: { await searchIndex.drain() }
         )
     }
@@ -361,7 +370,8 @@ extension PersistenceClient: DependencyKey {
             supportDirectory: .applicationSupportDirectory,
             documentsDirectory: .documentsDirectory
         ),
-        searchIndexSink: SpotlightSearchIndexSink()
+        searchIndexSink: SpotlightSearchIndexSink(),
+        searchIndexStamps: .userDefaults
     )
 
     static let testValue = PersistenceClient(
@@ -419,6 +429,7 @@ extension PersistenceClient: DependencyKey {
         storeStatus: { .available },
         resetUnavailableStores: { PersistentStoreReset(preservedStores: [], status: .available) },
         rebuildSearchIndex: {},
+        refreshSearchIndex: {},
         waitForSearchIndex: {}
     )
 }

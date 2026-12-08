@@ -21,6 +21,7 @@ struct SettingsFeature {
     @Dependency(\.date) var date
     @Dependency(\.screenClient) var screenClient
     @Dependency(\.stravaAuth) var stravaAuth
+    @Dependency(\.persistenceClient) var persistenceClient
 
     private enum CancelID { case dimPreview }
 
@@ -289,7 +290,9 @@ struct SettingsFeature {
                 return .none
             case .unitSelected(let unit):
                 state.$preferences.withLock { $0.preferredUnit = unit }
-                return .none
+                // Spotlight's subtitles carry the units (#529). A refresh, not a rebuild:
+                // picking the units already shown leaves the index alone.
+                return .run { [persistenceClient] _ in await persistenceClient.refreshSearchIndex() }
             case .wheelSelectionChanged(let selection):
                 switch selection {
                 case .preset(let preset):

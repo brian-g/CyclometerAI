@@ -175,10 +175,104 @@ struct SpotlightIndexingTests {
         #expect(await sink.rides == [held.id: "Held"])
     }
 
+    // MARK: Launch refresh: rebuild only when stale
+
+    /// The stamp an index written now, in metric, carries.
+    private static var metricStamp: SearchIndexStamp { .current(unitSystem: .metric) }
+
+    private static func emptyIndex(
+        _ sink: RecordingSearchIndexSink,
+        stamps: SearchIndexStampStore,
+        rideRead: @escaping @Sendable (UUID) async throws -> RideListSummary? = { _ in nil }
+    ) -> EntitySearchIndex {
+        EntitySearchIndex(
+            readers: EntitySearchIndex.Readers(ride: rideRead, rides: { [] }, route: { _ in nil }, routes: { [] }),
+            sink: sink,
+            stamps: stamps
+        )
+    }
+
+    @Test("A refresh leaves an index stamped with this build, units and locale alone")
+    func refreshSkipsCurrentIndex() async throws {
+        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let index = Self.emptyIndex(sink, stamps: .inMemory(Self.metricStamp))
+
+            await index.refresh()
+            await index.drain()
+
+            #expect(await sink.deleteAllCount == 0)
+        }
+    }
+
+    @Test("A refresh rebuilds an unstamped index, or one in other units, and stamps it")
+    func refreshRebuildsStaleIndex() async throws {
+        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            for stale in [nil, SearchIndexStamp.current(unitSystem: .imperial)] {
+                let sink = RecordingSearchIndexSink()
+                let stamps = SearchIndexStampStore.inMemory(stale)
+                let index = Self.emptyIndex(sink, stamps: stamps)
+
+                await index.refresh()
+                await index.drain()
+
+                #expect(await sink.deleteAllCount == 1)
+                #expect(stamps.load() == Self.metricStamp)
+            }
+        }
+    }
+
+    @Test("A queued write clears the stamp before it runs, so a kill mid-write rebuilds next launch")
+    func writeClearsStampUntilIdle() async throws {
+        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let stamps = SearchIndexStampStore.inMemory(Self.metricStamp)
+            let held = Self.heldRide(sink, stamps: stamps)
+
+            await held.index.rideChanged(held.id)
+            for await _ in held.entered { break }
+            // Killed here, the next launch finds no stamp.
+            #expect(stamps.load() == nil)
+
+            held.release()
+            await held.index.drain()
+            #expect(stamps.load() == Self.metricStamp)
+        }
+    }
+
+    @Test("A failed write leaves the index unstamped until a rebuild succeeds")
+    func failedWriteLeavesIndexUnstamped() async throws {
+        struct ReadFailed: Error {}
+        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let stamps = SearchIndexStampStore.inMemory(Self.metricStamp)
+            let index = Self.emptyIndex(sink, stamps: stamps, rideRead: { _ in throw ReadFailed() })
+
+            await index.rideChanged(UUID())
+            await index.rideDeleted(UUID())
+            await index.drain()
+            #expect(stamps.load() == nil)
+
+            await index.refresh()
+            await index.drain()
+            #expect(await sink.deleteAllCount == 1)
+            #expect(stamps.load() == Self.metricStamp)
+        }
+    }
+
     /// An index whose ride read holds until `release()`, reporting through `entered` once it has
     /// started.
     private static func heldRide(
-        _ sink: RecordingSearchIndexSink
+        _ sink: RecordingSearchIndexSink,
+        stamps: SearchIndexStampStore = .inMemory()
     ) -> (index: EntitySearchIndex, id: UUID, entered: AsyncStream<Void>, release: @Sendable () -> Void) {
         let id = UUID()
         let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
@@ -195,7 +289,8 @@ struct SpotlightIndexingTests {
                 route: { _ in nil },
                 routes: { [] }
             ),
-            sink: sink
+            sink: sink,
+            stamps: stamps
         )
         return (index, id, entered, { releaseContinuation.yield() })
     }
