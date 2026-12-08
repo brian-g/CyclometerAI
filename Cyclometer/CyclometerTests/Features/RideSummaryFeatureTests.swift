@@ -197,27 +197,40 @@ struct RideSummaryFeatureTests {
         await store.finish()
     }
 
-    /// An immediate clock, so all the reads run before `finish` returns: chaining them through
-    /// one `TestClock.advance` depends on each sleep being registered in time.
+    /// Waits on the wait loop's own task, never on time (#665). `ImmediateClock` can't drive it:
+    /// each of its sleeps is a `megaYield`, 20 detached `.background` tasks, which a full run's busy
+    /// pool starved to 15 reads a minute. `NonYieldingClock` returns at once, so the loop runs
+    /// without suspending. `.loaded` is sent rather than received so the loop's task is in hand:
+    /// `finish` on a `TestStoreTask` awaits that task, where `store.finish()` polls a wall-clock
+    /// deadline. A read past the last cancels the loop, so one that reads forever fails here
+    /// rather than hanging; the timeout only bounds a hang.
     @Test("a backfill that never stores them leaves the Summary as loaded, and the reads stop")
     func finishStatsNeverStored() async {
         let owed = Self.owedStats
         let reads = LockIsolated(0)
         var client = PersistenceClient.mock(trackPoints: [Self.summary.id: Self.track()], rides: [Self.summary])
         client.fetchRideStats = { _ in
-            reads.withValue { $0 += 1 }
+            let count = reads.withValue { $0 += 1; return $0 }
+            if count > RideSummaryFeature.finishStatsWaitSeconds {
+                // The loop's next sleep throws, which ends it.
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
             return owed
         }
-        let store = makeStore(persistenceClient: client, clock: ImmediateClock())
+        let store = makeStore(persistenceClient: client, clock: NonYieldingClock())
         store.exhaustivity = .off
 
-        await store.send(.task)
-        await store.receive(\.loaded)
-        await store.finish()
+        let waiting = await store.send(.loaded(RideSummaryFeature.Loaded(
+            summary: Self.summary,
+            stats: owed,
+            trackSegments: RideMapThumbnail.drawableSegments(Self.track()),
+            defaultTitle: "Morning Ride"
+        )))
+        await waiting.finish(timeout: .seconds(60))
 
         #expect(store.state.load == .loaded)
         #expect(store.state.stats == owed)
-        #expect(reads.value == 1 + RideSummaryFeature.finishStatsWaitSeconds)
+        #expect(reads.value == RideSummaryFeature.finishStatsWaitSeconds)
     }
 
     /// An immediate clock, so reads set off by mistake would all land before `finish` returns.
@@ -1035,5 +1048,21 @@ struct RideSummaryFlaggedSensorsTests {
             return RideSummaryFeature.State(rideId: UUID(8))
         }
         #expect(state.flaggedSensors.isEmpty)
+    }
+}
+
+/// An immediate clock that never yields: a sleep moves `now` on and returns, or throws if the task
+/// is cancelled. For a loop of sleeps that must finish however busy the pool is (#665):
+/// `ImmediateClock` yields through `.background` tasks on every sleep.
+private final class NonYieldingClock: Clock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = ContinuousClock.now
+
+    var now: ContinuousClock.Instant { lock.withLock { current } }
+    var minimumResolution: Duration { .zero }
+
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration? = nil) async throws {
+        try Task.checkCancellation()
+        lock.withLock { current = max(current, deadline) }
     }
 }
