@@ -18,8 +18,13 @@ private let logger = Logger.cyclometer(.persistence)
 /// launch rebuild queued ahead of it. The queue order is set as the call enters the actor, and
 /// `drain()` waits for everything queued so far.
 ///
-/// An index failure is logged and dropped: the store write it follows has already succeeded, and
-/// the next launch's rebuild repairs the index.
+/// An index failure is logged and dropped: the store write it follows has already succeeded. It
+/// leaves the index unstamped, so the next launch's `refresh()` rebuilds it.
+///
+/// The stamp is what lets a launch skip the rebuild. It records the build, units and locale the
+/// index was written in, and is cleared the moment an operation is queued, before it runs, and
+/// written again only once the queue is idle with nothing failed. A kill mid-write, a failed write,
+/// an update or a units change therefore all leave a stamp that doesn't match, and nothing else does.
 actor EntitySearchIndex {
     /// The store reads the index runs. `ride` is nil for an unknown id and for a ride still in
     /// progress, which is never indexed.
@@ -32,13 +37,19 @@ actor EntitySearchIndex {
 
     private let readers: Readers
     private let sink: any SearchIndexSink
+    private let stamps: SearchIndexStampStore
     /// The last operation queued. Each new one waits for it, so operations run one at a time in
     /// the order they were asked for, as Core Spotlight requires of an index.
     private var tail: Task<Void, Never>?
+    /// Operations queued and not yet finished.
+    private var pending = 0
+    /// An operation failed since the last rebuild that succeeded: the index can't be stamped.
+    private var failedSinceRebuild = false
 
-    init(readers: Readers, sink: any SearchIndexSink) {
+    init(readers: Readers, sink: any SearchIndexSink, stamps: SearchIndexStampStore = .inMemory()) {
         self.readers = readers
         self.sink = sink
+        self.stamps = stamps
     }
 
     func rideChanged(_ id: UUID) {
@@ -70,8 +81,15 @@ actor EntitySearchIndex {
         enqueue("routeDeleted") { _, sink in try await sink.deleteRoutes([id]) }
     }
 
-    /// Clears both entity types and indexes everything the stores hold: at launch, after a store
-    /// reset (#206), and when the system asks for a reindex.
+    /// Rebuilds only when the index's stamp doesn't match the build, units and locale it would be
+    /// written in now: at launch, and when the rider changes units.
+    func refresh() {
+        guard stamps.load() != .current(unitSystem: Self.unitSystem()) else { return }
+        rebuild()
+    }
+
+    /// Clears both entity types and indexes everything the stores hold: after a store reset
+    /// (#206), when the system asks for a reindex, and from `refresh()`.
     ///
     /// Both lists are read before anything is cleared: a read that throws leaves the index as it
     /// was, rather than empty until the next rebuild.
@@ -83,6 +101,7 @@ actor EntitySearchIndex {
             try await sink.deleteAll()
             try await sink.index(rides: rides)
             try await sink.index(routes: routes)
+            await self.rebuildSucceeded()
         }
     }
 
@@ -95,6 +114,10 @@ actor EntitySearchIndex {
         _ name: String,
         _ operation: @escaping @Sendable (Readers, any SearchIndexSink) async throws -> Void
     ) {
+        // Cleared here, not when the operation runs: the store write this follows has already
+        // landed, and a kill before the index catches up must leave the stamp gone.
+        if pending == 0 { stamps.save(nil) }
+        pending += 1
         let previous = tail
         let task = Task { [readers, sink] in
             await previous?.value
@@ -102,9 +125,26 @@ actor EntitySearchIndex {
                 try await operation(readers, sink)
             } catch {
                 logger.error("search index \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                await self.operationFailed()
             }
+            await self.operationFinished()
         }
         tail = task
+    }
+
+    private func rebuildSucceeded() {
+        failedSinceRebuild = false
+    }
+
+    private func operationFailed() {
+        failedSinceRebuild = true
+    }
+
+    /// Stamps the index once the queue is idle and everything since the last rebuild landed.
+    private func operationFinished() {
+        pending -= 1
+        guard pending == 0, !failedSinceRebuild else { return }
+        stamps.save(.current(unitSystem: Self.unitSystem()))
     }
 
     /// The rider's units at indexing time, which the entities' subtitles are written in.
@@ -112,6 +152,55 @@ actor EntitySearchIndex {
         @SharedReader(.appPreferences) var preferences
         return preferences.preferredUnit
     }
+}
+
+/// What an index was last written in. An entity's subtitle carries the rider's units and the
+/// locale's date format, and a new build can change how either is written.
+struct SearchIndexStamp: Codable, Equatable, Sendable {
+    var build: String
+    var unitSystem: UnitSystem
+    var locale: String
+
+    static func current(unitSystem: UnitSystem) -> Self {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? ""
+        let build = info?["CFBundleVersion"] as? String ?? ""
+        return SearchIndexStamp(
+            build: "\(version) (\(build))",
+            unitSystem: unitSystem,
+            locale: Locale.current.identifier
+        )
+    }
+}
+
+/// Where `EntitySearchIndex` keeps its stamp. Synchronous, so it is cleared before a queued
+/// operation can be killed.
+struct SearchIndexStampStore: Sendable {
+    var load: @Sendable () -> SearchIndexStamp?
+    var save: @Sendable (SearchIndexStamp?) -> Void
+
+    /// The app's: it lasts across launches and kills.
+    static let userDefaults = SearchIndexStampStore(
+        load: {
+            UserDefaults.standard.data(forKey: key)
+                .flatMap { try? JSONDecoder().decode(SearchIndexStamp.self, from: $0) }
+        },
+        save: { stamp in
+            if let stamp, let data = try? JSONEncoder().encode(stamp) {
+                UserDefaults.standard.set(data, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+    )
+
+    /// The tests'. Starts unstamped unless given one.
+    static func inMemory(_ initial: SearchIndexStamp? = nil) -> SearchIndexStampStore {
+        let stamp = LockIsolated(initial)
+        return SearchIndexStampStore(load: { stamp.value }, save: { stamp.setValue($0) })
+    }
+
+    private static let key = "xyz.acmeapps.ride.searchIndexStamp"
 }
 
 /// Where `EntitySearchIndex` writes. Core Spotlight in the app; a recording sink in tests, and

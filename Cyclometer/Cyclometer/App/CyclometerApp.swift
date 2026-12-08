@@ -25,11 +25,12 @@ struct CyclometerApp: App {
         // The route names "Start a ride on <route>" hears, as the library stands (#525).
         CyclometerShortcuts.routeLibraryChanged()
         // Spotlight's rides and routes, as the stores hold them (#529). Each write keeps the index
-        // current after this; the rebuild repairs whatever a failed index write or a kill left.
+        // current after this. Rebuilt only when stale (an update, a units or locale change, a
+        // failed index write or a kill mid-write): this runs on every background intent launch.
         Task {
             // AppIntents declares a `@Dependency` too; this is swift-dependencies'.
             @Dependencies.Dependency(\.persistenceClient) var persistenceClient
-            await persistenceClient.rebuildSearchIndex()
+            await persistenceClient.refreshSearchIndex()
         }
     }
 

@@ -4105,3 +4105,17 @@ Plan:
 - Full `CyclometerTests`: 3693 passed, 2 failed: #665 (`finishStatsNeverStored`) and
   `LocationOneShotTests/concurrentRequestsAllResolve`, both known under load; both pass rerun alone.
 - Gap left: a Spotlight ride deleted since indexing still resumes the ride minimized (the app opens on Rides).
+
+---
+
+## #703 ultrareview fixes 1–4 (branch `feature/search-index-launch-cost` → `feature/app-intents`)
+
+- [x] 1. Launch Spotlight rebuild only when stale: `EntitySearchIndex` stamp (build, units, locale), cleared on enqueue, written when the queue is idle with no failures; `refreshSearchIndex` at launch.
+- [x] 2. Orphaned-export sweep off the main actor (`@concurrent` helper).
+- [x] 3. Units change in S12 calls `refreshSearchIndex`.
+- [x] 4. `RideEntityQuery.entities(for:)` fetches each id with `fetchRideSummary`.
+
+### Review
+- Affected suites (Spotlight, Ride/Route entity queries, Settings, store recovery, launch intents): 93 passed.
+- Full `CyclometerTests`: 3699 passed, 9 skipped, 1 failed: #665 `finishStatsNeverStored` (known under load); passes rerun alone.
+- Skipped review items 5–7 (End Ride silent refusal, stand-in store Spotlight wipe, HealthKit re-ask) by decision.

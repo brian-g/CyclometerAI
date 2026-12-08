@@ -134,6 +134,7 @@ extension PersistenceClient {
             storeStatus: { storeStatus },
             resetUnavailableStores: { storeReset },
             rebuildSearchIndex: {},
+            refreshSearchIndex: {},
             waitForSearchIndex: {}
         )
     }

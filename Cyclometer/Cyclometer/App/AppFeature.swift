@@ -1141,7 +1141,10 @@ struct AppFeature {
     /// Ride-end markers' files count as referenced too. Each names an export whose finalize
     /// failed, which a launch's close-out writes into the row (#188). Those rides are normally
     /// resumable and so never reach here; the markers are kept as a second guard.
-    private static func sweepOrphanedRideExports() async {
+    ///
+    /// `@concurrent`: the launch effect that calls it is main-actor, and the sweep lists and
+    /// removes files, one per ride ever recorded.
+    @concurrent private static func sweepOrphanedRideExports() async {
         @Dependency(\.persistenceClient) var persistenceClient
         @Dependency(\.rideEndIntentClient) var rideEndIntentClient
         @Dependency(\.gpxDocumentsDirectory) var documentsDirectory
