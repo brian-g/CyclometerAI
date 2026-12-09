@@ -345,6 +345,26 @@ struct GPXRouteImporterTests {
         }
     }
 
+    @Test("A file's bytes and name: a nameless GPX takes the file's name, a named one keeps its own (#527)")
+    func dataPathNaming() throws {
+        let nameless = Self.stravaBareTrack.replacingOccurrences(of: "<name>Afternoon Ride</name>", with: "")
+        #expect(try GPXRouteImporter.route(from: Data(nameless.utf8), fileName: "Morning Loop.gpx").name == "Morning Loop")
+        #expect(try GPXRouteImporter.route(from: Data(Self.stravaBareTrack.utf8), fileName: "x.gpx").name == "Afternoon Ride")
+        // Nothing to name it after leaves it to `Route.defaultName`.
+        #expect(try GPXRouteImporter.route(from: Data(nameless.utf8), fileName: "").name == nil)
+    }
+
+    @Test("A file's bytes over the cap are refused (#527)")
+    func dataPathSizeCap() {
+        let data = Data(Self.stravaBareTrack.utf8)
+        #expect(throws: GPXImportError.fileTooLarge) {
+            try GPXRouteImporter.route(from: data, fileName: "a.gpx", maximumFileSizeBytes: 32)
+        }
+        #expect(throws: Never.self) {
+            try GPXRouteImporter.route(from: data, fileName: "a.gpx")
+        }
+    }
+
     @Test("A URL that cannot be read throws rather than trapping")
     func unreadableURLThrows() {
         let missing = FileManager.default.temporaryDirectory

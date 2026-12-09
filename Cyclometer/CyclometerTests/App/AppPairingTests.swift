@@ -115,6 +115,7 @@ struct AppPairingTests {
         )
 
         await store.send(.task).finish()
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
 
         #expect(log.value == [
             .csc([comboID: [.speed, .cadence]]),
@@ -131,6 +132,7 @@ struct AppPairingTests {
         let store = Self.makeStore(pairedSensors: [], into: log)
 
         await store.send(.task).finish()
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
 
         #expect(log.value == [.csc([:]), .radar(nil), .hr(nil)])
     }
@@ -152,6 +154,7 @@ struct AppPairingTests {
         )
 
         await store.send(.task).finish()
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
 
         #expect(log.value == [.csc([:]), .radar(radarID), .hr(nil)])
     }

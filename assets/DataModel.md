@@ -650,8 +650,8 @@ consumers do, so wheel circumference and paired sensors are present:
 ```swift
 struct AppPreferences: Codable, Equatable, Sendable {
     /// OQDM9 noted: one global value for MVP — the app assumes a single bike.
-    /// Phase 2 moves this onto the speed-role PairedSensor, since a hub-mounted
-    /// CSC sensor is already bound to one wheel and bikes own their sensors. See §3.9.
+    /// Phase 2 moves this onto the speed-role PairedSensor, since a CSC speed sensor
+    /// reads one wheel at a time and bikes own their sensors. See §3.9.
     var wheelCircumferenceMM: Int = WheelPreset.default.circumferenceMM   // 2096
     /// §3.7. The source of truth for which peripherals the app connects to —
     /// BLECSCClient adopts nothing on its own and is told via setPairedSensors.
@@ -981,7 +981,7 @@ made with the destination in view, not discovered as a rewrite in Phase 2.
 
 | Today (MVP) | Phase 2 |
 |---|---|
-| `AppPreferences.wheelCircumferenceMM` — one global value | Moves to the speed-role `PairedSensor`. A BLE CSC speed sensor mounts on the wheel hub, so the sensor is already bound to exactly one wheel — it *is* the wheel's identity, and no separate wheelset entity is needed |
+| `AppPreferences.wheelCircumferenceMM` — one global value | Moves to the speed-role `PairedSensor`. A BLE CSC speed sensor reads one wheel at a time: a speed-only sensor mounts on that wheel's hub, and a combined speed and cadence sensor mounts on the rear chainstay and reads a spoke magnet on whichever rear wheel is fitted. The circumference belongs to the sensor, and no separate wheelset entity is needed (PRD §8.9.1) |
 | `PairedSensor` keyed by `SensorRole` alone — one sensor per role, app-wide | Sensors belong to a bike. Each bike has its own speed, cadence, radar and (Phase 3) power sensors. The same physical HR strap follows the *rider* across bikes, so heart rate stays rider-scoped, not bike-scoped |
 | Ride has no bike association | `Ride.bike: Bike?` **plus a denormalized `bikeName` snapshot.** Ride history must be able to tell the rider which bike they rode, and that must survive deleting or renaming the bike — the same pattern §3.1 already uses for `routeName` |
 
@@ -1006,11 +1006,12 @@ final class Bike {
 //     var isAutoCalibrated: Bool     // whether §8.9 has adjusted the value
 ```
 
-**Why there is no Wheelset entity.** A rider with two wheelsets is already served: a hub-mounted
-speed sensor travels with its wheel, so each wheelset that has a sensor carries its own
-circumference and its own calibration history for free. A rider who owns two wheelsets but only one
-sensor moves the sensor between them and re-enters the circumference — which is exactly what a
-Garmin Edge does today, and is not a gap worth an entity. If per-wheelset naming and swap-without-
+**Why there is no Wheelset entity.** A rider with two wheelsets, each with its own hub-mounted
+speed sensor, is already served: the sensor travels with its wheel, so each wheelset carries its
+own circumference and its own calibration history for free. A rider with two wheelsets and one
+sensor re-enters the circumference when swapping wheels of different sizes: a hub-mounted sensor
+moves across with it, and a chainstay-mounted combined sensor stays put, since each wheel carries
+its own spoke magnet. That is exactly what a Garmin Edge does today, and is not a gap worth an entity. If per-wheelset naming and swap-without-
 re-entry ever justify themselves, that is a **third major release** conversation at the earliest;
 it is explicitly out of scope for both MVP and Phase 2. Evidence and target-audience reasoning:
 PRD §8.9.1.
@@ -1446,7 +1447,7 @@ enum CyclometerMigrationPlan: SchemaMigrationPlan {
 | OQDM6 | Sensor storage limited to fixed fields | Resolved. One `PairedSensor` record per sensor, with `role: SensorRole`, replaces the fixed fields. Since #67 it is a nested `Codable` value in the AppPreferences document, not a `@Model`, and since 2026-08-14 there is one record per role, enforced by S11's replace prompt (§3.7). The original answer, a `@Model` holding any number of sensors of any role, is superseded |
 | OQDM7 | Connected services list is fixed | Resolved. One `ConnectedService` record per service, with `serviceType: ExternalService`; new services add an enum case. Where it is stored was reopened when #69 took AppPreferences out of SwiftData, and Strava settled it: a `Codable` value in the AppPreferences document, built in #628 (§1, §3.8) |
 | OQDM8 | What is mapOrientation for? | Resolved — it is real. PRD section 8.6 specifies heading-up vs north-up as a user-toggleable setting; stored in AppPreferences to persist across sessions. Landed at #199, governing the full-screen map sheet only; the W8 widget is always heading-up |
-| OQDM9 | Store bike information | Deferred to Phase 2, shape recorded in §3.9. A rider owns several bikes; each bike owns its speed/cadence/radar/power sensors and maps to a Strava gear id. Wheel circumference lives on the speed sensor, not on the bike and not on a wheelset entity — a hub-mounted CSC sensor is already bound to one wheel (research: PRD §8.9.1). Heart rate stays rider-scoped. Ride gains `bike` + a `bikeName` snapshot so history always names the bike ridden |
+| OQDM9 | Store bike information | Deferred to Phase 2, shape recorded in §3.9. A rider owns several bikes; each bike owns its speed/cadence/radar/power sensors and maps to a Strava gear id. Wheel circumference lives on the speed sensor, not on the bike and not on a wheelset entity — a CSC speed sensor reads one wheel at a time, on the hub or from a chainstay with a spoke magnet (research: PRD §8.9.1). Heart rate stays rider-scoped. Ride gains `bike` + a `bikeName` snapshot so history always names the bike ridden |
 | OQDM10 | Capture weather conditions for a ride | Resolved. A list of `RideWeatherSample`s stored as JSON on Ride, one per forecast fetched during the ride (#151). Fields: observation time, temperature, humidity, wind speed, wind direction, condition |
 | OQDM11 | A ride on a Strava route stores the route's name (`Ride.routeName`, and the default ride title) | Open. The name comes from Strava, so it may be Strava data that can't outlive the seven-day cache. The reading here: the title is the rider's, accepted or edited in S10 and uploaded as their own, and `routeName` is part of the ride Cyclometer recorded. Confirm in Strava's app review (#288, PRD OQ-S6); if Strava disagrees, a Strava route's `routeName` is cleared with the route |
 

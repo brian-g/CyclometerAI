@@ -59,6 +59,15 @@
 | 0.6.32 | 2026-11-29 | Brian / Claude | Strava scopes are checked at sign-in (#669). §8.12: the rider is told then what an unticked scope turns off, with Sign In Again; a sign-in without `activity:write` is not saved, so a connected account can always upload. |
 | 0.6.33 | 2026-11-30 | Brian / Claude | Only Finish Ride sends (#670). §8.12 Uploading: Strava and Apple Health go when the rider presses Finish Ride; S10 can't be swiped away, so a gesture never sends a ride or throws it away. UX.md §S10. |
 | 0.6.34 | 2026-11-30 | Brian / Claude | The share sheet as a Strava route source (#678). §8.12 Routes and §8.6's Strava row: a route shared to Acme Ride from the Strava app opens its S20 as the Strava tab does, still a cache and never imported. The share extension hands the route's id to the app through an App Group, which the app takes when it next becomes active. UX.md §S19, §S20, §S12.1. |
+| 0.6.34 | 2026-12-01 | Brian / Claude | M10.8 review (#523–#529). §8.11: phrases say "Acme Ride", the display name `\(.applicationName)` resolves to. `ExportRideIntent` drops its `date` parameter: a ride from a given day comes from Shortcuts' "Find Rides" on start date. End finishes from a moving, paused or minimized ride and lands on S10, which is where the ride is sent (#670), not the finish. Only finished rides are indexed, and a store reset rebuilds the index. A background launch has the app's store but not crash recovery (#175), so a ride killed mid-ride answers "No ride in progress." until the app is opened. |
+| 0.6.35 | 2026-12-01 | Brian / Claude | §8.9.1 correction: not every speed sensor is hub-mounted. A combined speed and cadence sensor mounts on the rear chainstay, with magnets on the rear wheel's spokes (speed) and on the crank (cadence), and stays with the frame. Either way a speed sensor reads one wheel at a time, so circumference still belongs to the sensor and no wheelset entity is needed; with a combined sensor, swapping wheels of a different size means re-entering the value. DataModel.md §3.9 and OQDM9 follow. |
+| 0.6.36 | 2026-12-02 | Brian / Claude | Controls (#528). §8.11: the Start Ride control runs `OpenStartSheetIntent`, a route-less `StartRideIntent` that isn't discoverable, because `RouteEntity` is app-only and the control runs from the widget extension. It opens the Start Sheet on a free ride, and a sheet already up keeps its route. The second control is Pause or Resume Ride, as its intent is titled. |
+| 0.6.37 | 2026-12-03 | Brian / Claude | Ride queries (#526). §8.11: the current-stats example writes its speed in full, as the rule below the table requires. Times are spoken in hours and minutes, rounded down as the dashboard reads; a last ride is dated "today", "yesterday", by weekday within six days, then by date; a period counts the finished rides that started in it, its week starting on the device calendar's first weekday. `RidePeriod` gains last week, month and year (Brian, on device: "last month" is the natural ask), so the totals phrase names the whole period. The last-ride intent gains two phrases that don't read as a file request. The last-ride and totals examples follow the dialogs, and the Architecture bullet names `openStartSheet` and End's `endRequested` (#524, #528). |
+| 0.6.38 | 2026-12-04 | Brian / Claude | Spotlight (#529). §8.11: the index is kept from `PersistenceClient`'s live layer, after each write that finishes, renames or deletes a ride or imports or deletes a route, so every writer is covered; each update reads the row again, one at a time, so the index ends on what the store holds. It is rebuilt at launch, after a store reset and when the system asks; a launch on history's stand-in (#206) therefore drops the old rides until the store opens again, keeping Spotlight to what the app can open. A tapped result minimizes a dashboard that is up (Brian: the ride keeps recording) and pushes S15 / S20 beneath S10, the Start Sheet or a tab's own sheet, which stay; before onboarding it opens nothing, and a ride or route that no longer exists opens nothing. Subtitles keep the units they were indexed in until the next launch. |
+| 0.6.39 | 2026-12-04 | Brian / Claude | Home Screen quick action (#692). §8.11: a static Start Ride quick action on the app icon sends `openStartSheet`, so it decides as the Start Ride control does. It isn't an intent: a quick action is a `UIApplicationShortcutItem`, received by the app's scene delegate. No dynamic quick actions: one needs the app in the foreground, which the controls and the Action Button avoid. |
+| 0.6.40 | 2026-12-06 | Brian / Claude | Intents over a tab's sheet (#691). §8.11: Start Ride (Siri, the control, the quick action) and End Ride close a tab's own sheet, alert or picker before opening the Start Sheet or the dashboard, which can't present over one; before, the sheet or Finish alert never showed and later starts were refused. S20's "Route Not on Strava" alert closes with S20, as its OK does, since S20 can't show a route that's gone. S15's Edit sheet holding changes and a sensor pairing prompt stay, and the intent does nothing (Brian: unfinished work isn't thrown away). End Ride does nothing while one of the dashboard's own sheets is up (Brian: the rider can't reach Finish there either). |
+| 0.6.41 | 2026-12-07 | Brian / Claude | Spotlight over the Finish alert (#696). §8.11: a tapped result minimizes the dashboard only where the rider's own swipe could. Over the Finish alert, one of the dashboard's own sheets or edit mode, the dashboard stays up and S15 / S20 is pushed beneath it, as beneath S10. Before, a Finish alert raised by End Ride or auto-end went out of sight with the dashboard and held the ride paused, or SwiftUI cleared it as a Cancel the rider never chose. |
+| 0.6.42 | 2026-12-07 | Brian / Claude | Cold launch mid-ride (#697). §8.11: a Start Ride or Spotlight command that arrives before the launch has looked for a killed ride is held and decided once it has: Start Ride (Siri, the control, the quick action) opens the resumed ride's dashboard rather than a Start Sheet UIKit never showed, and a Spotlight result shows its screen with the ride resumed in the accessory (Brian), rather than a cover closed while it animated in, which UIKit ignored. The launch's HealthKit request no longer runs ahead of the resume check, and is skipped on a launch that resumes a ride or carries a command (Brian), whose presentation would refuse the prompt. |
 
 ---
 
@@ -731,10 +740,14 @@ audience, or invented complexity?
 **Finding: it is invented complexity, and the entity is not needed — but for a more interesting
 reason than "riders only own one wheelset."**
 
-**1. Circumference is a property of the sensor, not of the bike.** Every BLE CSC speed sensor this
-app targets is hub-mounted, so the sensor is physically bound to exactly one wheel. It already *is*
-the wheel's identity. Garmin — the incumbent this app is measured against — models it exactly this
-way: wheel size is configured per speed sensor, not per bike or activity profile.
+**1. Circumference is a property of the sensor, not of the bike.** A BLE CSC speed sensor is
+mounted one of two ways. A speed-only sensor straps to the wheel's hub and travels with that wheel.
+A combined speed and cadence sensor (BLE.md §1) mounts on the rear chainstay and reads two magnets:
+one on the rear wheel's spokes for speed, one on the crank arm for cadence. It stays with the frame
+and reads whichever rear wheel is fitted. Either way a speed sensor reads exactly one wheel at a
+time, so the circumference it measures belongs to the sensor. Garmin — the incumbent this app is
+measured against — models it exactly this way: wheel size is configured per speed sensor, not per
+bike or activity profile.
 
 > "Wheel size does not matter unless you have a speed sensor, and if you have one (or more), then
 > wheel size setting is per sensor and not per profile."
@@ -745,11 +758,14 @@ way: wheel size is configured per speed sensor, not per bike or activity profile
 > conjunction with each other, they are completely separate."
 > — [mtbr forums, Edge 520/820](https://www.mtbr.com/gps-hrm-bike-computer/garmin-520-820-multiple-wheel-bike-profiles-1019414.html)
 
-**2. That makes the two-wheelset rider fall out for free.** A rider with a race wheelset and a
-training wheelset, each carrying its own sensor, gets two circumferences and two calibration
-histories without any wheelset concept existing. The remaining case — two wheelsets, one sensor —
-means moving the sensor and re-entering the value, which is the behaviour a Garmin Edge has today
-and which the same forums treat as normal ("most people only have one and will swap it between
+**2. That serves the two-wheelset rider without a wheelset entity.** A rider with a race wheelset
+and a training wheelset, each carrying its own hub-mounted sensor, gets two circumferences and two
+calibration histories without any wheelset concept existing. The remaining case — two wheelsets,
+one sensor — means re-entering the value when the wheels are swapped. With a hub-mounted sensor
+the rider also moves the sensor; with a chainstay-mounted combined sensor both wheels already pass
+the same sensor (each with its own spoke magnet), so only the value changes, and only if the two
+wheels' sizes differ. That is the behaviour a Garmin Edge has today, and the same forums treat it
+as normal ("most people only have one and will swap it between
 wheels/bikes"; the advice for multi-bike setups is simply to buy a sensor per wheel).
 
 **3. Target audience.** Cyclometer is a $10 one-time-purchase app for riders who want a legible
@@ -940,9 +956,10 @@ Riding controls come first. Queries, export and Spotlight are built on the same 
 | Decision | Detail |
 |---|---|
 | Ride controls are the priority | Pause, resume and end ride, reachable from Siri, the Action Button and Control Center. These are the only intents usable during a ride without touching the screen |
+| Home Screen quick action: Start Ride only | Holding the app icon offers Start Ride, which decides exactly as the Start Ride control does. It is a static `UIApplicationShortcutItem`, not an intent, and reaches the store through the same command center. No dynamic quick actions (recent routes, Pause / Resume): a quick action needs the app in the foreground, which the controls and the Action Button already avoid |
 | Live Activity stays display only | §8.10's "No controls" decision stands. No `LiveActivityIntent` buttons on the Lock Screen or Dynamic Island (OQ17) |
 | Start opens the Start Sheet | Starting a ride opens the app on the S05.1 Start Sheet, with the route preselected if one was named. The rider taps Start. No ride starts without the sheet's sensor check, and the sheet stays the only writer of the Ride row (#344) (OQ18) |
-| End asks first | Ending a ride asks for confirmation (`requestConfirmation`), matching the dashboard's finish alert. End is never a Control Center control: one stray tap must not end a ride |
+| End stops at the Finish alert | End Ride opens the dashboard on its Finish alert (Finish / Cancel) and leaves the rider there; the alert is the confirmation, and finishing is the dashboard's own Finish. End is never a Control Center control: one stray tap must not end a ride |
 | Dialogs, no custom snippets | Intents answer with spoken/printed `IntentDialog` text only. No custom snippet views in this milestone, so there is no new design work |
 | GPX import is not an intent | Opening a `.gpx` from Files, Mail or AirDrop already works through `CFBundleDocumentTypes` and `onOpenURL`. An `ImportRouteIntent` exists only so Shortcuts can pass a file in (for example, a Mail attachment) |
 | No Watch, CarPlay or Mac surfaces | Phone only, as §8.10 |
@@ -953,12 +970,14 @@ Riding controls come first. Queries, export and Spotlight are built on the same 
 
 | Entity | Display | Query |
 |---|---|---|
-| `RideEntity` | Title, date, distance, duration (from `RideListSummary`) | By id; suggested = 10 most recent; string search on title; `EntityPropertyQuery` on start date for Shortcuts' "Find Rides" |
+| `RideEntity` | Title, date, distance, duration (from `RideListSummary`) | By id; suggested = 10 most recent; string search on title; `EntityPropertyQuery` on start date for Shortcuts' "Find Rides", which is also how a shortcut picks a ride by day to export |
 | `RouteEntity` | Name, distance, elevation gain (from `RouteSummary`) | By id; suggested = all routes, most recently imported first; string search on name |
 
 Both read through `PersistenceClient` (`fetchRides`, `fetchRoutes`, `fetchRouteSummary`). Neither copies data out of the store: an entity is a view of a row, resolved by id each time.
 
-Both conform to `IndexedEntity` so iOS can index them in Spotlight. A deleted ride or route is removed from the index in the same step that deletes it.
+Both conform to `IndexedEntity` so iOS can index them in Spotlight. Only finished rides are indexed; a ride in progress is not. A deleted ride or route is removed from the index in the same step that deletes it, and a store reset (#206) rebuilds the index from the new stores.
+
+The index is the app's own named one, kept from `PersistenceClient`'s live layer rather than by the screens that write: a ride is finished, renamed and deleted from several places, and a writer added later is covered without knowing the index exists. Each update reads its row again and writes what it read, one update at a time, so the index always ends on what the store holds. It is rebuilt at launch, after a store reset, and when the system asks for a reindex. A launch with history on its stand-in (#206) indexes what the stand-in holds, so earlier rides leave Spotlight until the store opens again: Spotlight lists only what the app can open. A result's subtitle keeps the units it was indexed in until the next launch.
 
 Strava routes are not entities. Strava's API Policy forbids putting its data in a search index (§8.12), so `RouteEntity` covers library routes only.
 
@@ -969,14 +988,14 @@ Strava routes are not entities. Strava's API Policy forbids putting its data in 
 | `PauseRideIntent` | — | Same as the dashboard's Pause. No ride in progress → error dialog "No ride in progress." Already paused → "Your ride is already paused." | Dialog: "Ride paused." |
 | `ResumeRideIntent` | — | Same as Resume, after a manual or auto pause. Not paused → "Your ride isn't paused." | Dialog: "Ride resumed." |
 | `ToggleRidePauseIntent` | — | Pauses a moving ride, resumes a paused one. This is the intent for the Action Button and the Control Center control, since one press must do the right thing | Dialog naming the new state |
-| `EndRideIntent` | — | Asks "End your ride?" first, then opens the app and runs the same finish as the dashboard (summary, GPX export, Health write), landing on S10. It runs in the foreground on purpose: the rider has stopped by then, and Health refuses writes while the phone is locked | Opens S10 |
-| `StartRideIntent` | `route: RouteEntity?` | Opens the app on the Start Sheet with the route preselected. A ride already in progress → opens the dashboard instead | Opens the app |
-| `GetCurrentRideStatsIntent` | — | Distance, elapsed time and average speed of the ride in progress, in the rider's units. No ride → "No ride in progress." | Dialog, e.g. "18.4 kilometres in 52 minutes, averaging 21.2 km/h." |
-| `GetLastRideIntent` | — | The most recent finished ride | `RideEntity` + dialog: "Your last ride was 42.3 kilometres in 1 hour 52 minutes, on Saturday." |
-| `GetRideTotalsIntent` | `period: RidePeriod` (this week / month / year) | Count, total distance and total time of finished rides in that calendar period | Dialog: "This week: 3 rides, 96 kilometres, 4 hours 10 minutes." |
-| `ExportRideIntent` | `ride: RideEntity?` (default: last ride), `date: Date?` | Returns the ride's existing GPX file from `Documents/Rides`; never re-exports. With `date`, the ride on that day; more than one asks the rider to pick | `IntentFile` (`.gpx`) for Shortcuts to save, share or send |
+| `EndRideIntent` | — | Opens the app on the dashboard's Finish alert, from the dashboard or a ride minimized to the accessory, pausing a moving ride first (as auto-end does). Finish there is the dashboard's own finish, landing on S10; Cancel leaves the ride paused. It runs in the foreground on purpose: S10's Finish Ride is what sends the ride (#670), and Health refuses writes while the phone is locked. Where the app can't come forward (voice only), it answers "Open the app to end your ride." A tab's own sheet, alert or picker closes first, as the dashboard can't present over it; S15's Edit sheet holding changes, or a sensor pairing prompt, stays, and the ride carries on. With one of the dashboard's own sheets up (Add Widget, Sensors, a widget's detail), nothing happens: the rider can't reach Finish there either (#691) | Opens the Finish alert |
+| `StartRideIntent` | `route: RouteEntity?` | Opens the app on the Start Sheet with the route preselected, as choosing it in S05.2. A ride already in progress (or the sheet writing its ride's row, #344) → opens the dashboard instead. The sheet already open → its route becomes the one asked for, and no route or one that no longer exists sets None. Over S10 or onboarding, the app opens on them and no sheet appears (S10's Finish Ride sends the ride, #670). A tab's own sheet, alert or picker closes first, as the Start Sheet can't present over it; S15's Edit sheet holding changes, or a sensor pairing prompt, stays, and no sheet appears (#691). The Start Ride control and the quick action follow the same rules. Siri hears route names through `updateAppShortcutParameters()`, called at launch and whenever the route library changes | Opens the app |
+| `GetCurrentRideStatsIntent` | — | Distance, elapsed time and average speed of the ride in progress, in the rider's units. No ride → "No ride in progress." | Dialog, e.g. "18.4 kilometres in 52 minutes, averaging 21.2 kilometres per hour." |
+| `GetLastRideIntent` | — | The most recent finished ride | `RideEntity` + dialog: "Your last ride was 42.3 kilometres in 1 hour, 52 minutes, on Saturday." |
+| `GetRideTotalsIntent` | `period: RidePeriod` (this or last week / month / year) | Count, total distance and total time of finished rides in that calendar period | Dialog: "This week: 3 rides, 96.0 kilometres in 4 hours, 10 minutes." |
+| `ExportRideIntent` | `ride: RideEntity?` (default: last ride) | Returns the ride's existing GPX file from `Documents/Rides`; never re-exports. A ride from a given day comes from "Find Rides" on start date, passed in as `ride`. No finished ride, or a missing file, answers with a dialog | `IntentFile` (`.gpx`) for Shortcuts to save, share or send |
 | `ImportRouteIntent` | `file: IntentFile` | Runs the file through `GPXRouteImporter`, the same path as opening it from Files | `RouteEntity` |
-| `OpenRideIntent` / `OpenRouteIntent` | the entity | Opens S15 / S20 for it. Spotlight uses these when a result is tapped | Opens the app |
+| `OpenRideIntent` / `OpenRouteIntent` | the entity | Opens S15 / S20 for it, pushed on the Rides / Routes stack. Spotlight uses these when a result is tapped. A dashboard that is up is minimized to the accessory, and the ride keeps recording. Not where the rider's own swipe couldn't minimize it: over the Finish alert, one of its own sheets (Add Widget, Sensors, a widget's detail) or edit mode, the dashboard stays up, so a Spotlight result never hides the Finish alert and leaves the ride paused behind it (#696). It, S10, the Start Sheet and a tab's own sheet stay, with the screen beneath them. Before onboarding, or for a ride or route that no longer exists, nothing opens | Opens the app |
 
 Spoken numbers use `Measurement` formatting in the rider's `UnitSystem`, written out in full (no "km/h" abbreviations read letter by letter).
 
@@ -984,40 +1003,43 @@ Spoken numbers use `Measurement` formatting in the rider's `UnitSystem`, written
 
 `CyclometerShortcuts: AppShortcutsProvider`, every phrase including `\(.applicationName)`:
 
-- "Pause my ride in Cyclometer", "Resume my ride in Cyclometer"
-- "Start a ride in Cyclometer", "Start a ride on `\(\.$route)` in Cyclometer"
-- "End my ride in Cyclometer"
-- "How's my ride in Cyclometer" (current stats)
-- "What was my last ride in Cyclometer"
-- "How far have I ridden this `\(\.$period)` in Cyclometer"
-- "Export my last ride from Cyclometer"
+- "Pause my ride in Acme Ride", "Resume my ride in Acme Ride", and the short forms "Pause Acme Ride", "Resume Acme Ride"
+- "Start a ride in Acme Ride", "Start a ride on `\(\.$route)` in Acme Ride"
+- "End my ride in Acme Ride", and "End Acme Ride"
+- "How's my ride in Acme Ride" (current stats)
+- "What was my last ride in Acme Ride", "Tell me about my last ride in Acme Ride", "How was my last ride in Acme Ride" (on device, Siri answered the first with the ride's GPX from Files, whose folder carries the app's name)
+- "How far have I ridden `\(\.$period)` in Acme Ride" ("this week", "last month")
+- "Export my last ride from Acme Ride"
+
+"Acme Ride" is what `\(.applicationName)` resolves to (the display name). Siri must recognise it in each phrase, checked on device; if it doesn't, the app adds `INAlternativeAppNames`.
 
 #### Controls
 
 In `CyclometerWidgets`, as `ControlWidget`s usable in Control Center, on the Lock Screen and on the Action Button:
 
-- **Start Ride**: `ControlWidgetButton` running `StartRideIntent`.
-- **Pause / Resume Ride**: `ControlWidgetButton` running `ToggleRidePauseIntent`. A button rather than a toggle, because a toggle's value provider runs in the extension and can't see the app's ride state. Revisit if ride state is ever shared through an App Group.
+- **Start Ride**: `ControlWidgetButton` running `OpenStartSheetIntent`, `StartRideIntent` with no route. The extension can't compile `StartRideIntent`: its `RouteEntity` resolves through `PersistenceClient`, which is app-only. The control opens the Start Sheet on a free ride and decides as `StartRideIntent` with no route does, with one difference: a sheet already up keeps the route the rider chose. Siri asked for no route; a press asks for nothing. It isn't discoverable, so Shortcuts and Spotlight list only `StartRideIntent`.
+- **Pause or Resume Ride**: `ControlWidgetButton` running `ToggleRidePauseIntent`. A button rather than a toggle, because a toggle's value provider runs in the extension and can't see the app's ride state. Revisit if ride state is ever shared through an App Group.
 
 #### Architecture
 
 - Intents live in the app target, under `Cyclometer/Intents/` (TCA.md §8), and run in the app's process.
-- **Controls.** A `ControlWidget` names its intent type, so the two intents the controls run (`StartRideIntent`, `ToggleRidePauseIntent`) are also compiled into the extension through target membership, like the Live Activity set. They must still *perform* in the app's process, where the store is: `ToggleRidePauseIntent` conforms to `LiveActivityIntent` for that reason alone (it adds no Live Activity button), and `StartRideIntent` opens the app. Their files reach the command center only through a protocol in a shared file, keeping app-only types out of the extension build. Confirm the process each runs in on device before building on it.
-- **One way into the store.** Ride commands reach `AppFeature` as a single action, `AppFeature.Action.intent(IntentCommand)` with `IntentCommand` = `pauseRide`, `resumeRide`, `toggleRidePause`, `endRide`, `startRide(routeID: UUID?)`, `openRide(UUID)`, `openRoute(UUID)`. The reducer maps each to the existing action (`pauseTapped`, `resumeTapped`, `finishTapped`'s confirmed path, `startRideButtonTapped`, the Rides and Routes stacks), so `TestStore` covers intent behaviour exactly as it covers taps. Intents never duplicate ride logic.
+- **Controls.** A `ControlWidget` names its intent type, so the files holding the two intents the controls run (`OpenStartSheetIntent`, and `ToggleRidePauseIntent` in `RideControlIntents`, which brings Pause, Resume and End with it) are also compiled into the extension through target membership, like the Live Activity set. They must still *perform* in the app's process, where the store is and the only place `IntentCommandCenter` is registered: each shared intent declares `allowedExecutionTargets` `.main`, since the default lets the system choose the extension. `ToggleRidePauseIntent` also conforms to `LiveActivityIntent` (it adds no Live Activity button), and `OpenStartSheetIntent` opens the app. Their files reach the command center only through a protocol in a shared file, keeping app-only types out of the extension build. Confirm the process each runs in on device before building on it.
+- **One way into the store.** Ride commands reach `AppFeature` as a single action, `AppFeature.Action.intent(IntentCommand)` with `IntentCommand` = `pauseRide`, `resumeRide`, `toggleRidePause`, `endRide`, `startRide(routeID: UUID?)`, `openStartSheet`, `openRide(UUID)`, `openRoute(UUID)`. The reducer maps each to what the same tap does (`pauseTapped`, `resumeTapped`, `endRequested`, which raises the dashboard's Finish alert as auto-end does so that finishing stays the alert's own Finish, `presentStartSheet` as the toolbar's Start Ride opens the sheet, the Rides and Routes stacks), so `TestStore` covers intent behaviour exactly as it covers taps. Intents never duplicate ride logic. The Home Screen quick action (#692) isn't an intent but sends `openStartSheet` through the same command center, from the app's scene delegate, so it too carries no logic of its own.
 - **Bridge.** `CyclometerApp` registers a small main-actor `IntentCommandCenter` with `AppDependencyManager`. It holds the app's store, sends `.intent(...)`, and exposes a read-only snapshot of the ride (status, distance, elapsed, average speed) for `GetCurrentRideStatsIntent` and for the error dialogs. Intents depend on the command center, never on `AppFeature.Action`'s shape.
 - **Query intents** read `PersistenceClient` directly; they change nothing in the store.
 - **Name clash.** AppIntents and swift-dependencies both declare `@Dependency`. Intent files qualify the one they use.
-- **Background launch.** A query or export intent can launch the app in the background with no scene. Whatever those intents need (the SwiftData container, `PersistenceClient`) must be available without the scene's `.task` having run. Verified in the first issue before anything is built on it.
+- **Background launch.** A query or export intent can launch the app in the background with no scene. Whatever those intents need (the SwiftData container, `PersistenceClient`) must be available without the scene's `.task` having run. The app's store is created outside the scene, so the command center has it on a background launch. Crash recovery (#175) still runs from the scene's `.task`: until the rider opens the app, a ride killed mid-ride answers "No ride in progress." Verified in the first issue before anything is built on it.
+- **Cold launch (#697).** A command that presents something (`startRide`, `openStartSheet`, `openRide`, `openRoute`) can reach the store before the scene's `.task` has looked for a ride a kill left behind. `AppFeature` holds it (the latest only) and sends it once that check has answered, so it's decided against the recovered ride: Start Ride opens the resumed ride's dashboard, never the Start Sheet, and a Spotlight result shows S15 / S20 with the resumed ride in the accessory, the cover never put up only to be closed while it animates in. The ride controls aren't held: they refuse while the store has no ride. The launch's HealthKit request (#250) comes after the check, never ahead of it, and only on a launch with nothing to present; one that resumes a ride or carries a command asks at the next launch.
 
 #### Acceptance criteria
 
-- [ ] "Pause my ride in Cyclometer" pauses a moving ride with the phone locked, and the dashboard shows paused on unlock
-- [ ] The Action Button, set to Pause / Resume Ride, pauses and resumes a ride with the phone locked
-- [ ] End ride asks for confirmation; declining leaves the ride running
+- [ ] "Pause my ride in Acme Ride" pauses a moving ride with the phone locked, and the dashboard shows paused on unlock
+- [ ] The Action Button, set to Pause or Resume Ride, pauses and resumes a ride with the phone locked
+- [ ] End Ride opens the dashboard's Finish alert; Cancel leaves the ride paused, Finish finishes as the dashboard does
 - [ ] Start Ride opens the Start Sheet, with the named route preselected; it never starts a ride on its own
 - [ ] Every ride-control intent with no ride in progress answers with a dialog and changes nothing
 - [ ] Spoken stats use the rider's units and match the dashboard
-- [ ] Export returns the same GPX file as Files, for the last ride and for a ride picked by date
+- [ ] Export returns the same GPX file as Files, for the last ride and for a ride found by date in "Find Rides"
 - [ ] Rides and routes appear in Spotlight; tapping one opens S15 / S20; a deleted ride or route disappears from Spotlight
 - [ ] Query and export intents work when the app was not running
 - [ ] Every `IntentCommand` is covered by an `AppFeature` `TestStore` test

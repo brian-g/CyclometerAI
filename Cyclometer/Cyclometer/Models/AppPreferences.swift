@@ -20,9 +20,9 @@ struct AppPreferences: Codable, Equatable, Sendable {
     ///
     /// One global value, which assumes the rider has a single bike. That is an MVP
     /// scoping decision, not the end state — Phase 2 moves this onto the speed-role
-    /// PairedSensor, because a hub-mounted CSC sensor is already bound to exactly
-    /// one wheel, and bikes own their sensors. See DataModel.md §3.9 and the
-    /// research note in PRD §8.9.1.
+    /// PairedSensor, because a CSC speed sensor reads one wheel at a time (on the
+    /// hub, or on the chainstay with a spoke magnet), and bikes own their sensors.
+    /// See DataModel.md §3.9 and the research note in PRD §8.9.1.
     var wheelCircumferenceMM: Int = WheelPreset.default.circumferenceMM
 
     /// Every pairing decision the rider has made, one record per sensor per role

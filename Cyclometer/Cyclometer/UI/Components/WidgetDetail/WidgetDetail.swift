@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import SwiftUI
 
 /// Tap anywhere on a widget to open its detail sheet (UX.md §S05: "Tapping any widget opens a
@@ -24,6 +25,7 @@ private struct WidgetDetailModifier<Detail: View>: ViewModifier {
     @State private var isPresented = false
 
     @Environment(\.isEditingDashboard) private var isEditingDashboard
+    @Environment(\.widgetDetailPresentation) private var reportPresentation
 
     func body(content: Content) -> some View {
         content
@@ -31,6 +33,12 @@ private struct WidgetDetailModifier<Detail: View>: ViewModifier {
             // S07: in edit mode a tap belongs to the edit controls, never the detail sheet.
             .onTapGesture { present() }
             .sheet(isPresented: $isPresented) { WidgetDetailContent(detail: detail) }
+            .onChange(of: isPresented) { _, isPresented in reportPresentation(isPresented) }
+            // A widget torn down with its sheet up must still report (a Spotlight result did that
+            // before #696, which now leaves the dashboard up over a sheet). Unreported, the dashboard
+            // would go on thinking a sheet is up and ignore End Ride's intent while it's open, for
+            // the rest of the ride.
+            .onDisappear { if isPresented { reportPresentation(false) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityValue(value)
@@ -53,9 +61,23 @@ private struct WidgetDetailContent<Detail: View>: View {
     var body: some View { detail() }
 }
 
+/// Tells the dashboard a widget's detail sheet opened or closed (#691). The sheet is the widget's
+/// own state, but the dashboard needs to know it's up: End Ride's Finish alert can't show over it.
+/// Holds the store rather than a closure, so the environment compares it by identity and the
+/// widgets reading it don't redraw on every dashboard update.
+struct WidgetDetailPresentationReporter {
+    var store: StoreOf<ActiveRideFeature>?
+
+    @MainActor func callAsFunction(_ isPresented: Bool) {
+        store?.send(.widgetDetailPresentationChanged(isPresented))
+    }
+}
+
 extension EnvironmentValues {
     /// Whether the dashboard is in S07 edit mode (#141). Set by `RideDashboardView`.
     @Entry var isEditingDashboard = false
+    /// Set by `RideDashboardView` (#691). Elsewhere a detail sheet tells no one.
+    @Entry var widgetDetailPresentation = WidgetDetailPresentationReporter()
 }
 
 extension View {

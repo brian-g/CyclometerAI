@@ -106,6 +106,20 @@ struct RoutesFeature {
         /// doesn't read it again.
         var strava = StravaRoutesFeature.State()
 
+        /// See `AppFeature.State.closeTabPresentations()` (#691).
+        var hasUnfinishedPresentation: Bool { path.hasUnfinishedPresentation }
+
+        /// Closes S19's picker, filter sheet and alert, the Strava tab's, and those of the screens
+        /// pushed on the stack (#691).
+        mutating func closePresentations() {
+            isImporterPresented = false
+            isFilterSheetPresented = false
+            alert = nil
+            strava.isFilterSheetPresented = false
+            strava.alert = nil
+            path.closePresentations()
+        }
+
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
         /// One tab per connected service; with none, no tabs (UX.md §S19).
@@ -456,7 +470,7 @@ struct RoutesFeature {
                     let didAccess = url.startAccessingSecurityScopedResource()
                     defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
 
-                    // What `RoutesView.gpxContentTypes` has to admit. This is the line that
+                    // What `GPXRouteImporter.contentTypes` has to admit. This is the line that
                     // found the bug: on iOS 27.0 a `.gpx` came through as `public.gpx`, not
                     // the `com.topografix.gpx` the filter named and the simulator resolves.
                     // Kept rather than deleted now it has answered once — it costs a line and
@@ -470,12 +484,8 @@ struct RoutesFeature {
                     logger.notice("importing a file typed \(resolved?.identifier ?? "unresolved", privacy: .public)")
 
                     do {
-                        var imported = try GPXRouteImporter.route(contentsOf: url)
-                        // The filename is a better name than "Imported Route", and
-                        // `ImportedRoute.name` is a `var` for exactly this (Route.swift:24-26).
-                        if imported.name?.isEmpty ?? true {
-                            imported.name = url.deletingPathExtension().lastPathComponent
-                        }
+                        // Named after the file when the GPX names itself nowhere.
+                        let imported = try GPXRouteImporter.route(contentsOf: url)
                         let summary = try await persistenceClient.importRoute(imported)
                         await send(.importResponse(.success(summary)))
                     } catch {

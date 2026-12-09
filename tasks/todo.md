@@ -3763,3 +3763,380 @@ Review: Brian ran it on device: works. Full CyclometerTests 3541/3542: `RideSumm
 (#665) passes alone and doesn't touch this change. The share sheet's snapshots draw in the key window (the close
 button is glass) on a sheet-sized canvas: on a full-screen one, under a status bar, the glass differed run to run.
 Follow-up filed: #680 (open the app straight from the extension via the responder chain).
+## #523 — App Intents foundation: entities, intent command bridge (M10.8)
+
+Branch: `523-intents-foundation` from `feature/app-intents`; the PR targets `feature/app-intents`, not `main`.
+M10.8 merges to `main` once, as a whole.
+
+Reconciliation: the issue and PRD §8.11 agree. Nothing exists yet: no `import AppIntents` anywhere.
+- `fetchRides` already returns finished rides only, newest first; `fetchRoutes` already excludes Strava routes (§8.12). No persistence changes.
+- `PersistenceClient.liveValue` is a `static let` opened on first use, not in the scene's `.task`, so entity queries should work on a background launch as-is. The only launch work in `.task` is `storeStatus`, BLE pairings, HealthKit auth, crash recovery and backfills, and none of it is needed by a query.
+- The store is built inside the `WindowGroup` closure today. It moves to `CyclometerApp`.
+- Files the widget extension shares are listed in `project.xcproj` (`RideActivityAttributes.swift`). #528 adds the intent files there; #523 only adds the shared protocol file.
+
+Plan:
+- [x] `Intents/IntentCommandCenterProtocol.swift` (shared with the extension through `project.xcproj`; Foundation-only): `IntentCommand`, `IntentRideSnapshot` (status, distance, elapsed, average speed), and `protocol IntentCommandCenterProtocol: Sendable` with `@MainActor send(_:)` and `@MainActor rideSnapshot`
+- [x] `Intents/IntentCommandCenter.swift`: a `@MainActor final class` holding `StoreOf<AppFeature>`, conforming to the protocol
+- [x] `AppFeature.Action.intent(IntentCommand)` and its reducer case
+- [x] `CyclometerApp`: `let store` built in `init`, the center registered with `AppDependencyManager.shared` in `init`, and `AppView(store: store)`
+- [x] `Intents/RideEntity.swift`: display = title, date, distance, duration (rider's units); `RideEntityQuery` with by id (filtered from `fetchRides`), suggested = 10 most recent, string search on title, and `EntityPropertyQuery` on `startedAt`
+- [x] `Intents/RouteEntity.swift`: display = name, distance, elevation gain; `RouteEntityQuery` with by id (`fetchRouteSummary`), suggested = all routes newest first, string search on name
+- [x] Every `@Dependency` in Intents/ qualified (`Dependencies.Dependency` / `AppIntents.Dependency`)
+- [x] Tests: entity queries against `PersistenceClient` mocks (by id, missing id, suggested order and limit, string search, date comparators); `IntentCommandCenter` sends `.intent` to a `TestStore`; snapshot from a seeded active and paused ride, and nil with no ride
+- [ ] Device: force-quit the app, run Shortcuts' "Find Rides" (generated from the `EntityPropertyQuery`) with a date filter, then "Find Routes", and get results with no scene ever created
+
+Decided (Brian, option 1): `IntentCommand` starts with one case, `pauseRide`, mapped to the dashboard's existing pause, with no intent or dialog yet (#524 adds those). Each later issue adds its own case, and the exhaustive switch makes the reducer handle it.
+
+Progress: built (app and extension; the extension compiles the shared protocol file). The built app's `Metadata.appintents`
+lists `RideEntity`/`RideEntityQuery`/`RouteEntity`/`RouteEntityQuery` and `startDate`. 18/18 new tests pass
+(RideEntityQuery, RouteEntityQuery, IntentCommandCenter). `EntityQuerySort` has no public init, so the date-query tests drive
+an `oldestFirst:` overload, and the one-line `sortedBy` mapping onto it is covered by the device check only.
+By id for routes filters `fetchRoutes` (one fetch, can't return a Strava route) rather than calling `fetchRouteSummary` per id.
+`RouteEntityQuery` is also `EnumerableEntityQuery`: without a property or enumerable query Shortcuts generates no
+"Find Routes". 19/19 tests pass with its `allEntities()` test.
+- [x] Device: Brian verified Find Rides (date filters, sort order) and Find Routes after a force-quit, and launch is unchanged
+
+Review: Brian verified on device. Full CyclometerTests 3520/3521: `RideSummaryFeatureTests/finishStatsNeverStored` failed at
+75 s under load and passes alone (0.08 s), as in the #670 run; it doesn't touch this change. PR into `feature/app-intents`.
+
+Review (#685): untitled rides read "Ride"; fixture date fixed; TCA.md §8 lists the shared file. Brian chose whole-day date bounds
+(option 4): before = before that day starts, after = after it ends, between = both days included, either order.
+RideEntityQueryTests 11/11 (adds `boundsAreDays`, which fails on the instant bounds). Device: a ride on the end day of "between".
+
+---
+
+## #524 — Ride control intents: pause, resume, toggle, end (M10.8)
+
+Branch: `524-ride-control-intents` from `feature/app-intents` (after #685); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `ActiveRideFeature.Action.finishConfirmed`: the confirmed finish, moved out of `.finishAlert(.presented(.confirmFinish))`, which now sends it. A moving ride is marked paused inline first (pause bookkeeping only: no `.trackRecorder` send, no checkpoint write, since either could land after the ride is gone)
+- [x] `LiveActivityFeature` ends the activity on `finishConfirmed`
+- [x] `AppFeature` keys S10 on `.activeRide(.finishConfirmed)`. Dashboard presented → `pendingRideSummary` (#365); minimized → `rideSummary` directly
+- [x] `IntentCommand`: add `resumeRide`, `toggleRidePause`, `endRide`. No ride → nothing
+- [x] Intents: Pause / Resume / Toggle (toggle is `LiveActivityIntent`) / End (`[.background, .foreground(.dynamic)]`: `requestConfirmation`, then `continueInForeground`, then send). Dialogs and errors per PRD §8.11, decided and sent in one main-actor step; logic in helpers tested with a fake command center
+- [x] `AppShortcutsProvider` with the pause, resume and end phrases
+- [x] Tests: update the 29 `confirmFinish` uses; `TestStore` for each command with and without a ride; End from a moving, paused and minimized ride; the alert's Finish unchanged
+- [ ] Device (Brian): pause while locked; Siri recognises "Acme Ride" in each phrase; declining End keeps the ride
+
+Progress: the ride's `.onChange(of: \.isCalibrationSuspended)` also sent an action after the finish (moving → ended
+flips the suspension). It now skips `.ended`, since the ride is dropped on that same action. Found by
+`RideControlCommandTests/endWhileMinimized`. 9 existing tests now receive `finishConfirmed` after the alert's confirm.
+New: `RideControlTests` (decisions + dialogs, fake command center), `RideControlCommandTests` (each command, no ride,
+End from a moving, paused and minimized ride), `FinishFromMovingRideTests`. Intents and phrases are in `Metadata.appintents`.
+`CyclometerShortcuts` is in its own file so #528 can share `RideControlIntents.swift` without it.
+Brian: works but "quirky" (unspecified); asked to drop "Acme Ride". Phrases must name the app, so each control also gets
+a short form: "Pause Acme Ride", "Resume Acme Ride", "End Acme Ride" (PRD §8.11 updated). All six are in `Metadata.appintents`.
+
+Regression (Brian, on device): after a Finish, the Rides list ignored the top safe area again (#365). Cause: the alert's
+confirm sent `finishConfirmed` as a second action. `DashboardFinishTransition` keeps the slide only while it sees the
+alert or `.ended`; between the two actions it saw neither and put the zoom back, and the ride was ended and removed
+in one action, so the view never saw `.ended`. End from Siri hit the same thing.
+Brian's direction for End: open the ride on the dashboard's Finish / Cancel alert and leave the rider there.
+- `finishConfirmed` removed; the alert's Finish is one action again (all its original tests unchanged). End sends
+  `ActiveRideFeature.endRequested`: pause if moving + the Finish alert (shared `presentFinishAlert`), dashboard presented.
+- `EndRideIntent`: no `requestConfirmation` (the alert is the confirmation); still checks for a ride before opening the app.
+- Kept from the review: Resume closes a Finish alert left up (now also End's), foreground check before anything.
+- PRD §8.11 scope row, intent row and AC updated. Finish and intent suites 380/380.
+- [x] Device (Brian): verified — dashboard Finish slides away with the Rides list below the status bar; End from the dashboard and the accessory opens the Finish alert; Cancel/Finish; Resume from the alert
+
+Review: Brian verified on device. Full CyclometerTests 3540/3542: `RideDashboardSnapshotTests.testRideDashboardBanner` (#666) and
+`finishStatsNeverStored` (#665) pass alone. Auto-resume behind the Finish alert filed as #686 (pre-existing). PR into `feature/app-intents`.
+
+---
+
+## #525 — Start Ride intent (M10.8)
+
+Branch: `525-start-ride-intent` from `feature/app-intents` (after #687); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `IntentCommand.startRide(routeID: UUID?)`
+- [x] `StartRideIntent(route: RouteEntity?)`, foreground; phrases "Start a ride in / on \(\.$route) in Acme Ride"
+- [x] `updateAppShortcutParameters()` at launch and after route import / delete / store reset (live `PersistenceClient`)
+- [x] AppFeature: resolve the id (`fetchRouteSummary`), then one decision: ride → dashboard; sheet writing → nothing;
+      sheet up → `routeRequested(route)` (nil clears to None, Brian's call); else `presentStartSheet(route:)`
+- [x] `presentStartSheet` refuses while S10 (or a pending S10) or onboarding is up
+- [x] StartSheetFeature `routeRequested`: pops S05.2, same selection as the picker (shared `selectRoute`)
+- [x] Tests: StartRideTests (TestStore), StartSheetFeatureTests, #683 name test
+- [x] PRD §8.11 row
+- [ ] Note on #528 (RouteEntity is app-only), with the PR
+- [x] Device (Brian): verified 1–5 (no route, named route, mid-ride, sheet open, deleted route)
+
+Progress: built clean; `StartRideIntent` and all three phrase forms are in `Metadata.appintents`. New `StartRideTests`
+(14 cases: free ride, preselected, unknown id, unreadable route, ride active/paused × dashboard/accessory, sheet writing,
+sheet up takes the route and closes S05.2, sheet up cleared by nil / unknown id, S10 / pending S10 / onboarding) and
+`StartSheetFeatureTests` `routeRequested` + same-route. Targeted suites 88/88. `RouteEntity` reads `PersistenceClient`,
+so #528's extension build needs a route-less control intent or a split entity: flagged there.
+Full CyclometerTests 3557/3558: `RideSummaryFeatureTests/finishStatsNeverStored` (#665) timed out at 61 s under load and
+passes alone (0.06 s), as in #524's run; it doesn't touch this change.
+
+Review (/code-review --fix): fixed — `presentStartSheet` also refuses over the store-reset alert; the intent opens no
+sheet before onboarding is finished (the preference, since the scene's `.task` can lose the race on a cold launch);
+`routeLibraryChanged` deferred so a reset that throws part-way still refreshes Siri; `pause`'s doc comment back on
+`pause`. Tests: `blockedByWhatIsUp` + storeReset, `onboardingNotCompleted`. Full CyclometerTests 3560/3561:
+`finishStatsNeverStored` (#665) again timed out under load and passes alone. Left open (outside this diff, offered to
+Brian): End Ride's alert can't show over a dashboard widget detail sheet (view-local `@State`); Start/End can't
+present over a sheet inside a tab. Auto-resume behind End's alert is #686.
+
+---
+
+## #528 — Control Center, Lock Screen and Action Button controls
+
+Branch: `528-ride-controls` from `feature/app-intents` (after #688); the PR targets `feature/app-intents`.
+
+Plan (approved by Brian):
+- [x] `OpenStartSheetIntent`: route-less, foreground, not discoverable, sends `.startRide(routeID: nil)` (`RouteEntity` is app-only)
+- [x] Extension inclusions: `Intents/RideControlIntents.swift`, `Intents/OpenStartSheetIntent.swift`
+- [x] `CyclometerWidgets/RideControls.swift`: `StartRideControl`, `PauseResumeRideControl` (kinds never change once shipped)
+- [x] `CyclometerWidgetsBundle`: both controls; doc comment
+- [x] TCA.md §8 extension paragraph; PRD §8.11 Controls + changelog 0.6.35
+- [x] Build; no "Cyclometer" in control text
+- [x] Full CyclometerTests
+- [x] Device (Brian, verified after the process pinning and `openStartSheet`): gallery + Lock Screen; Action Button locked pause/resume (also app killed); no ride; Start control; app's process
+
+Progress: built clean. Both bundles' `Metadata.appintents` carry the five shared intents; the app's alone has
+`StartRideIntent`. `OpenStartSheetIntent` is `isDiscoverable: false`, `openAppWhenRun: true`. Both kind strings are in
+the extension binary, and its only "Cyclometer" strings are module and file names. PRD row is 0.6.36 (0.6.35 was taken).
+
+Start Ride control's symbol is `cyclometer.rider` (Brian asked for the app's icon; a control draws one monochrome
+symbol, so the app's own symbol, as on the Rides tab and the Live Activity). Apple's docs confirm both intents perform in
+the app's process (`openAppWhenRun` / `LiveActivityIntent`). Full CyclometerTests 3560/3561:
+`RideSummaryFeatureTests/finishStatsNeverStored` (#665) failed under load, as in #524's and #525's runs, and passes
+alone (0.08 s). Home Screen quick action for Start Ride: a new M10.8 issue (Brian's choice), drafted.
+
+Review (/code-review --fix): fixed — all five intents the extension compiles pin `allowedExecutionTargets` to `.main`
+(left to choose, the system could run one in the extension, where `commandCenter` traps); #683 test covers
+`OpenStartSheetIntent`; PRD §8.11 Architecture bullet and TCA.md §8 (`project.xcproj`, Typography) corrected.
+RideControlTests + StartRideTests pass. Left for Brian: the control clears a route already on an open sheet (follows
+#525's nil → None); Start Ride dead after presenting over a tab's sheet (pre-existing, #525); "Pause / Resume" read
+as "slash" by VoiceOver.
+Brian's calls on the review's leftovers: (1) fixed — the control sends its own `IntentCommand.openStartSheet`: as
+`startRide(nil)`, except a sheet already up keeps its route (4 new `StartRideTests`); (3) fixed — the control is "Pause or
+Resume Ride" (kind unchanged); (2) filed as #691 (bug). Home Screen quick action filed as #692, sending `openStartSheet`.
+Intent suites on a fresh `-derivedDataPath` (the shared one ran a stale test bundle with Xcode open).
+Full CyclometerTests (fresh derived data) 3562/3564: `finishStatsNeverStored` (#665) and
+`RideDashboardSnapshotTests.testRideDashboardPausedSensorMissing` failed under load; both pass alone, twice. Neither
+touches this change.
+Device: verified by Brian on 2026-12-03, after the process pinning and `openStartSheet`. All acceptance criteria met.
+
+---
+
+## #526 — Ride query intents: current ride, last ride, period totals (2026-12-03)
+
+Plan (approved): `RideQueryIntents.swift` (pure `RideQueryDialog`, `RidePeriod` AppEnum, `RideTotals`, three intents),
+three App Shortcuts, PRD §8.11 example fixed (speed in full) + changelog 0.6.37, `RideQueryTests`.
+
+- [x] `RideQueryIntents.swift`: dialogs, `RidePeriod`, `RideTotals`, `RideQueryError`, three intents
+- [x] `CyclometerShortcuts`: three phrases
+- [x] PRD §8.11 example + changelog 0.6.37
+- [x] `RideQueryTests`: dialogs (metric/imperial, rounding, no abbreviations, no "Cyclometer"), day phrases, period boundaries (Sunday/Monday week start), totals, no ride / no rides
+- [x] Build
+- [x] Device (Brian)
+- [x] Tests when asked; full CyclometerTests (shared `CyclometerShortcuts`)
+
+Progress: app builds clean; `Metadata.appintents` lists the three intents, `RidePeriod`, and the three phrases with
+`${applicationName}`. Test target compiles (fresh `-derivedDataPath`: the shared one ran a stale module with Xcode
+open). Tests not run yet: device first. `RideQuery.currentRide` is split out so the no-ride path is tested against
+`RecordingCommandCenter`.
+
+Device round 1 (Brian): without "in Acme Ride" Siri searched Files and returned ride GPX files (no app phrase can
+match without the app name). With it: current stats and this-period totals correct. "What was my last ride in Acme
+Ride" still returns the GPX, but the Shortcuts tile "Get Last Ride" answers correctly, so it's Siri's routing, not
+the intent. Changes: `RidePeriod` gains last week / month / year (phrase "How far have I ridden \(period)",
+empty past period "You didn't ride last month."); last ride gains "Tell me about…" / "How was my last ride…".
+PRD §8.11 + changelog, issue #526 scope updated. App and tests compile (fresh derived data); metadata carries the
+six periods and three last-ride phrases.
+- [x] Device round 2: Brian signed off without it ("mostly to fill a checkbox for Apple"); the new last-ride phrases are untested by voice
+
+Tests: RideQueryTests + RideControlTests + RideEntityQueryTests 32/32. Full CyclometerTests (fresh derived data):
+3137 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load
+from #524/#525/#528; passes alone (0.06 s).
+
+---
+
+## #527 — GPX through Shortcuts: export a ride, import a route (2026-12-03)
+
+Plan (approved): shared `GPXRouteImporter.route(from:fileName:)` for Files + Shortcuts; `GPXIntents.swift`
+(`RideExport`, `RouteImport`, `ExportRideIntent`, `ImportRouteIntent`); `IntentCommand.routeLibraryChanged` →
+reload an already-loaded Routes list; export phrase; `GPXIntentTests`.
+
+- [x] `GPXRouteImporter.route(from:fileName:)`; drop the inline name fallback in `RoutesFeature.fileSelected`
+- [x] GPX `UTType` list out of `RoutesView`
+- [x] `GPXIntents.swift`: export + import intents, errors
+- [x] `IntentCommand.routeLibraryChanged` → `AppFeature`
+- [x] `CyclometerShortcuts`: export phrase
+- [x] Tests: `GPXIntentTests`, importer data path, `AppFeature` reload
+- [x] Build
+- [x] Device (Brian): "works well enough"
+- [x] Tests when asked; full CyclometerTests (shared import path)
+
+Progress: app builds clean. `Metadata.appintents` lists `ExportRideIntent`, `ImportRouteIntent` and the phrase "Export my
+last ride from ${applicationName}". The test target compiles (fresh `-derivedDataPath`). No tests run yet: device
+first. The content types move from `RoutesView` to `GPXRouteImporter.contentTypes`. PRD §8.11 is unchanged: its
+table already says "answers with a dialog", and `routeLibraryChanged` is internal.
+
+Tests: the first targeted run failed on `dataPathNaming`. With an empty file name, `URL(filePath: "")` resolved to the
+working directory and the route took a folder's name. Fixed with string path operations. Targeted suites (GPX intents,
+importer, Routes, GPX types, Start Ride, ride controls) 99/99. Full CyclometerTests: 3592 passed, 9 skipped, 1 failed:
+`RideSummaryFeatureTests/finishStatsNeverStored` (#665), the known flake under load; it passes alone (0.09 s).
+
+Review (/code-review --fix): fixed — a route imported through Shortcuts into a loaded Routes list now gets its map
+thumbnail (`.intent(.routeLibraryChanged)` runs `RouteMapThumbnail.backfill()` with the reload, as Routes' own import
+does; a re-read renders none); `ImportRouteIntent` refuses a file too large to import from its URL's size before
+`IntentFile.data` reads it into memory (`RouteImport.importRoute` takes the bytes as an autoclosure). Tests:
+`routeLibraryChanged` asserts the thumbnail, `importRefusesOversizedUnread`, `declaredSize`. GPXIntentTests +
+GPXRouteImporterTests 28/28 (fresh derived data). Left for Brian: `ImportRouteIntent`'s `supportedContentTypes`
+doesn't reach `Metadata.appintents` (the extractor can't evaluate `GPXRouteImporter.contentTypes`, so the file
+parameter's `typeSpecificMetadata` is empty and Shortcuts filters nothing); naming literal types needs a device check
+that `public.gpx` files still pass. S05.2's picker, if open, doesn't show a Shortcuts-imported route until reopened.
+
+Review fixes, full CyclometerTests: 3592 passed, 9 skipped. The run lost its host several times ("Simulator device
+failed to launch"): `RideDashboardSnapshotTests` Riding and PausedSensorMissing failed, as did #665's flake. Rerun on
+a fresh "Cyclometer Tests" sim, those plus GPX intents, importer and Routes: 73/73.
+
+---
+
+## #529 — Spotlight for rides and routes (2026-12-04)
+
+Plan (approved): `EntitySearchIndex` actor (named `CSSearchableIndex`, serial, reads the store per operation) driven from
+`PersistenceClient`'s live layer (finalize ×2, rename, delete, route import/delete, reset rebuild); launch +
+`IndexedEntityQuery` rebuild; `RideEntity` / `RouteEntity`: `IndexedEntity`; `OpenRideIntent` / `OpenRouteIntent` →
+`IntentCommand.openRide` / `openRoute` → push S15 / S20 (dashboard minimizes; S10, Start Sheet, tab sheets stay; nothing
+before onboarding).
+
+- [x] `RidePersistenceActor.fetchRideSummary(id:)`; `PersistenceClient.fetchRideSummary`, `rebuildSearchIndex`
+- [x] `EntitySearchIndex` + `SearchIndexSink`
+- [x] Live-layer hooks; reset rebuild; launch rebuild in `CyclometerApp.init`
+- [x] `IndexedEntity` / `IndexedEntityQuery` conformances
+- [x] `OpenRideIntent` / `OpenRouteIntent`; `IntentCommand.openRide` / `openRoute`
+- [x] `AppFeature` open handling
+- [x] Tests: `SpotlightIndexingTests`, `AppOpenEntityTests`
+- [x] PRD §8.11 + changelog 0.6.38
+- [x] Build
+- [x] Device (Brian): verified 2026-12-04
+- [x] Tests when asked; full CyclometerTests
+
+Progress: the app and test target build clean on a fresh `-derivedDataPath`, with no new warnings. `Metadata.appintents`
+lists `OpenRideIntent` / `OpenRouteIntent` with the OpenEntity system protocol. The reset test lives in
+`StoreLoadRecoveryTests` (its helpers are private there). The tests haven't run yet: device first.
+
+Tests: the first targeted run failed 6 of 9 `AppOpenEntityTests`. The pushes were right, but the expected screen states
+were built outside the store's storage, so their `@Shared` preferences compared unequal. The tests now compare screens by
+ride and route id: 9/9. SpotlightIndexingTests 6/6; StoreLoadRecoveryTests 14/14 (with the reset rebuild); entity
+query, Start Ride, ride control and GPX intent suites all green. `serialized()` fails with the chain's
+`await previous?.value` removed (checked, then restored).
+Full CyclometerTests (fresh derived data): 3610 passed, 9 skipped, 1 failed: `RideSummaryFeatureTests/finishStatsNeverStored`
+(#665), the known flake under load; it passes alone (0.07 s).
+
+### #529 review (`/code-review --fix`, 2026-12-04)
+- [x] Rebuild reads before clearing; per-id route reader drops Strava routes; doc comments split (`2a216d1`)
+- [x] Store writes queue their Spotlight update instead of awaiting the chain; `waitForSearchIndex` for reindex hooks and tests; test `callsDoNotWait` (`804e41e`)
+- Filed low priority: #696 (Spotlight tap over the Finish alert), #697 (cold-launch minimize dropped). End Ride over a tab sheet added to #691.
+- Full suite: all pass apart from flake #665, and 14 snapshots that failed on one simulator clone and pass when rerun alone
+
+---
+
+## #692 Home Screen quick action: Start Ride (2026-12-04)
+
+Plan: static `UIApplicationShortcutItems` entry → first `AppDelegate` + `SceneDelegate` → `QuickAction.perform` sends
+`IntentCommand.openStartSheet` through the command center. No reducer change: `startRideFromIntent` already decides.
+
+- [x] Info.plist: `xyz.acmeapps.ride.start-ride`, "Start Ride", icon file `cyclometer.rider`
+- [x] `App/QuickAction.swift`: type → command, `perform(_:with:)`
+- [x] `App/AppDelegate.swift`: scene configuration + `SceneDelegate` (cold launch and running)
+- [x] `CyclometerApp`: `@UIApplicationDelegateAdaptor`
+- [x] `QuickActionTests`: start-ride sends `openStartSheet`; unknown sends nothing; Info.plist entry (no "Cyclometer")
+- [x] PRD §8.11 scope row + Architecture bullet + changelog 0.6.39; TCA.md §8 App/ line
+- [x] Build (app + build-for-testing clean); hand over for device run (AC1–5 + GPX open, Strava OAuth, Spotlight tap)
+- Note: `performActionFor` uses the completion-handler form; the `async` one warns (non-Sendable item crosses isolation).
+
+### Review
+- Device: verified by Brian (AC1–5, plus GPX open, Strava OAuth, Spotlight tap with the scene delegate installed).
+- Full `CyclometerTests`: 3610 passed, 3 failed: #665 (known), `RideDashboardSnapshotTests.testRideDashboardBanner` and
+  `LocationOneShotTests/concurrentRequestsAllResolve`. Both of the last two pass when rerun alone (load).
+
+---
+
+## #691 Start Ride / End Ride from an intent over a tab's sheet (2026-12-04)
+
+Finding: every presentation inside the three tabs is reducer state, so AppFeature can close them itself. Inventory:
+- Rides and Routes stacks (`RideRoutePath`): S15 `destination` (map, passes, Edit + its discard dialog), S15
+  `segments.isSheetPresented`, S20 `mapSheet`, S20 `alert`
+- Routes root: `isImporterPresented`, `isFilterSheetPresented`, `alert`; Strava: `isFilterSheetPresented`, `alert`
+- Settings: `deviceManagement.roleDialog`, `.collisionAlert`; stack `AccountsFeature.alert`
+- Not reducer state: S15's `ShareLink` (system share sheet) — can't be closed; noted, not fixed
+
+Plan (closes the tab's presentations first, in the same action that opens the sheet or the cover):
+- [x] `closePresentations()` on RidesFeature / RoutesFeature / SettingsFeature state (+ RideDetail, RouteDetail,
+      the `RideRoutePath` stack); `AppFeature.State.closeTabPresentations()` calls the three
+- [x] Called in `presentStartSheet` (after its guards) and wherever an intent sets `isDashboardPresented = true`
+      (`startRideFromIntent` with a ride, `.endRide`): `openDashboardFromOutside`
+- [x] Edit sheet with unsaved changes: refused, nothing held (Brian: 1.b). Same for an open sensor prompt (role
+      dialog, collision alert): only its own `.dismiss` releases a half-paired sensor, so the parent can't close it
+- [x] TestStore tests (`TabPresentationIntentTests`, compiled, not yet run): map sheet open → control / quick action / Siri → sheet shows, map sheet nil, one scan; then
+      dismiss → toolbar Start Ride works; End Ride over S15 Edit → cover up, Edit nil
+- [ ] Sim drive: S20 map sheet → Start Ride quick action → Start Sheet appears (dismiss + present in one update)
+- [x] Dashboard's own sheets (Brian: ignore the action): End Ride does nothing while Add Widget, Sensors or a widget's
+      detail sheet is up. `WidgetDetail` reports its `@State` sheet through `\.widgetDetailPresentation` (a store-holding
+      struct, not a closure: Apple's environment guidance) → `ActiveRideFeature.isWidgetDetailPresented`
+- [x] Build + build-for-testing clean; hand over for device repro (fix first, per Brian)
+- [x] Device check (Brian): steps 1–5 pass. Siri step needs the phrase with "Acme Ride" (lessons.md)
+- [x] PRD §8.11 End Ride / Start Ride rows + changelog 0.6.40
+
+### Review
+- `TabPresentationIntentTests`: 56/56; with StartRide, RideControlCommand, StartSheetPresentation, AppOpenEntity and
+  QuickAction suites: 110 passed.
+- Full `CyclometerTests`: 3668 passed, 9 skipped, 2 failed: #665 (`finishStatsNeverStored`) and
+  `LocationOneShotTests/concurrentRequestsAllResolve`, both known under load; both pass rerun alone.
+- Gap left: S15's `ShareLink` (system share sheet) can't be closed from the reducer.
+
+---
+
+## #697 Cold launch mid-ride from Spotlight or Start Ride leaves the wrong screen up (2026-12-07)
+
+Finding: the only commands that present anything are `startRide`, `openStartSheet`, `openRide`, `openRoute`. The ride
+controls (`pause`/`resume`/`toggle`/`endRide`) already refuse before the resume check (`RideControl` throws `noRide`
+while `store.activeRide` is nil), and `routeLibraryChanged` needs no ride. Both races come from a presenting command
+being decided before the launch knows about the recovered ride.
+
+Plan:
+- [x] `AppFeature.State.heldLaunchIntent` + a pending/done flag for the launch resume check. A presenting command that
+      arrives while pending is held (latest wins: the launch came from one command), and sent once the check is done
+- [x] Launch effect: `fetchResumableRide` first, no longer behind `requestAuthorization` (AC3). Then
+      `.launchResumeCheckFinished(resumed:)` decides the rest in the reducer:
+      - replays the held command against the recovered ride → Start Ride / control / quick action opens the
+        dashboard, never the sheet (AC2)
+      - asks HealthKit only when nothing is about to present (no resumed ride, no held command), then backfills;
+        otherwise backfills without asking (the prompt waits for the next launch, as #250 intends anyway)
+- [x] Resumed ride + held `openRide`/`openRoute`: present the ride minimized (`isDashboardPresented = false`) so the
+      cover never goes up only to be dismissed mid-animation (AC1). The pushed screen shows; ride in the accessory
+- [x] Tests (AppFeature launch suite): held Spotlight open → ride resumed minimized, S15 pushed; held quick action /
+      control / Siri start → dashboard up, `startSheet` nil, no scan taken; HealthKit request that never returns →
+      resume still lands; no held command + no ride → HealthKit asked, then backfill; existing test helpers start
+      with the check done
+- [x] Build, run the affected suites; hand over for the device repro (fix first)
+- [x] Device check (Brian): 1, 3, 4 pass. 2 (quick action, cold) crashed: `SceneDelegate`'s `@AppDependency` read trapped
+      in AppIntents (crash logs). Fixed: `CyclometerApp.init` hands the command center over (`SceneDelegate.commandCenter`)
+      → re-run 2 and 2b (no ride): verified
+- [x] PRD §8.11 Cold launch bullet + changelog 0.6.42
+
+### Review
+- New `AppLaunchIntentTests` (9 tests, 13 cases); `AppOnboardingTests`' HealthKit-order test now expects fetch → request;
+  exhaustive launch tests receive `resumableRideCheckFinished`; intent suites' stores start past the check.
+- Full `CyclometerTests`: 3693 passed, 2 failed: #665 (`finishStatsNeverStored`) and
+  `LocationOneShotTests/concurrentRequestsAllResolve`, both known under load; both pass rerun alone.
+- Gap left: a Spotlight ride deleted since indexing still resumes the ride minimized (the app opens on Rides).
+
+---
+
+## #703 ultrareview fixes 1–4 (branch `feature/search-index-launch-cost` → `feature/app-intents`)
+
+- [x] 1. Launch Spotlight rebuild only when stale: `EntitySearchIndex` stamp (build, units, locale), cleared on enqueue, written when the queue is idle with no failures; `refreshSearchIndex` at launch.
+- [x] 2. Orphaned-export sweep off the main actor (`@concurrent` helper).
+- [x] 3. Units change in S12 calls `refreshSearchIndex`.
+- [x] 4. `RideEntityQuery.entities(for:)` fetches each id with `fetchRideSummary`.
+
+### Review
+- Affected suites (Spotlight, Ride/Route entity queries, Settings, store recovery, launch intents): 93 passed.
+- Full `CyclometerTests`: 3699 passed, 9 skipped, 1 failed: #665 `finishStatsNeverStored` (known under load); passes rerun alone.
+- Skipped review items 5–7 (End Ride silent refusal, stand-in store Spotlight wipe, HealthKit re-ask) by decision.

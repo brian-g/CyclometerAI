@@ -555,7 +555,18 @@ struct ActiveRideFeature {
         /// The Sensors sheet (#466), from the toolbar's Sensors button. Its rows read
         /// `sensorHealth` live, so this is the only state the sheet needs here.
         var isSensorsSheetPresented = false
+        /// A widget's detail sheet is up (UX.md §S05). The sheet is the widget's own (`WidgetDetail`),
+        /// which reports it here so End Ride's intent can tell (#691).
+        var isWidgetDetailPresented = false
+        /// Any of the dashboard's sheets is up. The Finish alert can't show over one (#691).
+        var isShowingSheet: Bool {
+            isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented
+        }
         @Presents var finishAlert: AlertState<Action.FinishAlert>?
+        /// The rider could swipe the dashboard down now: it isn't in edit mode, and neither the
+        /// Finish alert nor one of its sheets is over it. A Spotlight result minimizes it only then
+        /// (#696): a Finish alert minimized out of sight would hold the ride paused.
+        var isMinimizable: Bool { !isEditingDashboard && !isShowingSheet && finishAlert == nil }
         var isPaused: Bool { recordingState == .paused }
         /// The page the rider is on, an index into `dashboardLayout.pages`. Held here, not in
         /// the view, because minimising the dashboard tears its view down: reopening lands on
@@ -574,6 +585,9 @@ struct ActiveRideFeature {
         case resumeTapped
         case finishTapped
         case finishAlert(PresentationAction<FinishAlert>)
+        /// End Ride from Siri (#524): pauses a moving ride and raises the Finish alert, as
+        /// auto-end does. The rider finishes or cancels there, as after their own Finish tap.
+        case endRequested
         /// The map sheet's orientation button (#199). Flips the saved `mapOrientation`,
         /// which the sheet's camera follows.
         case mapOrientationToggled
@@ -598,6 +612,8 @@ struct ActiveRideFeature {
         /// The toolbar's Sensors button (#464, #466), shown while a paired sensor is missing or low.
         case sensorsButtonTapped
         case sensorsSheetPresentationChanged(Bool)
+        /// A widget's detail sheet opened or closed (#691).
+        case widgetDetailPresentationChanged(Bool)
         /// The toolbar's Bell button (#492).
         case bellTapped
         case autoEndTriggered
@@ -834,6 +850,9 @@ struct ActiveRideFeature {
             case .sensorsSheetPresentationChanged(let isPresented):
                 state.isSensorsSheetPresented = isPresented
                 return .none
+            case .widgetDetailPresentationChanged(let isPresented):
+                state.isWidgetDetailPresented = isPresented
+                return .none
             case .bellTapped:
                 // Straight to the speaker, not through AlertOrchestratorFeature: the bell is the
                 // rider's, not an alert. A sounding radar tone still keeps the speaker — the engine
@@ -892,24 +911,29 @@ struct ActiveRideFeature {
                 return pause(&state)
             case .resumeTapped:
                 guard state.recordingState == .paused else { return .none }
+                // Resume from Siri or the Action Button (#524) can arrive with the Finish alert still
+                // up, as auto-end and End Ride leave it with no tap at the screen. The rider chose to
+                // ride on, so the alert goes: left up, it would stand over a moving ride and hold off
+                // Resume When Moving and the GPS resume, which both wait for it to close. A tap can't
+                // get here with the alert up.
+                state.finishAlert = nil
                 return resume(&state)
             case .finishTapped:
                 guard state.recordingState == .paused else { return .none }
-                // Auto-end sends this with no rider at the screen. SwiftUI won't show an alert
-                // from a view already showing a sheet, so every dashboard sheet steps aside.
-                state.isAddWidgetPresented = false
-                state.isSensorsSheetPresented = false
-                state.finishAlert = AlertState {
-                    TextState("Finish Ride")
-                } actions: {
-                    ButtonState(role: .destructive, action: .confirmFinish) {
-                        TextState("Finish")
-                    }
-                    ButtonState(role: .cancel) {
-                        TextState("Cancel")
-                    }
-                }
+                Self.presentFinishAlert(&state)
                 return .none
+            case .endRequested:
+                switch state.recordingState {
+                case .active:
+                    let pausing = pause(&state)
+                    Self.presentFinishAlert(&state)
+                    return pausing
+                case .paused:
+                    Self.presentFinishAlert(&state)
+                    return .none
+                case .idle, .ended:
+                    return .none
+                }
             case .finishAlert(.presented(.confirmFinish)):
                 state.recordingState = .ended
                 let rideId = state.rideId
@@ -1885,6 +1909,24 @@ struct ActiveRideFeature {
             segmentIndex: state.trackSegmentIndex,
             isPositionTrusted: isTrusted
         )
+    }
+
+    /// The Finish alert, for the rider's Finish tap, auto-end and End Ride (#524). The last two
+    /// raise it with no rider at the screen. SwiftUI won't show an alert from a view already
+    /// showing a sheet, so every dashboard sheet steps aside.
+    private static func presentFinishAlert(_ state: inout State) {
+        state.isAddWidgetPresented = false
+        state.isSensorsSheetPresented = false
+        state.finishAlert = AlertState {
+            TextState("Finish Ride")
+        } actions: {
+            ButtonState(role: .destructive, action: .confirmFinish) {
+                TextState("Finish")
+            }
+            ButtonState(role: .cancel) {
+                TextState("Cancel")
+            }
+        }
     }
 
     /// Every pause, manual or auto. The checkpoint matters most for auto-pause: the 30 s periodic

@@ -77,6 +77,12 @@ struct RouteDetailFeature {
             self.summary = summary
         }
 
+        /// Closes S20's map sheet and alert, so a presentation from outside the tab can show (#691).
+        mutating func closePresentations() {
+            mapSheet = nil
+            alert = nil
+        }
+
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
         /// The strip's hours at `now`: the hour under way, then each that starts before a ride of

@@ -120,6 +120,14 @@ struct AppFeature {
         /// waiting on it (#365).
         case dashboardDismissalCompleted
         case dashboardOpened
+        /// A command from an App Intent (PRD §8.11), sent through `IntentCommandCenter`.
+        case intent(IntentCommand)
+        /// `IntentCommand.startRide`'s route, looked up by id: nil when it no longer resolves.
+        case intentStartRouteResolved(RouteReference?)
+        /// `IntentCommand.openRide`'s ride, read by id: nil when it no longer exists (#529).
+        case intentOpenRideResolved(RideListSummary?)
+        /// `IntentCommand.openRoute`'s route, read by id: nil when it no longer exists (#529).
+        case intentOpenRouteResolved(RouteSummary?)
         case rides(RidesFeature.Action)
         case routes(RoutesFeature.Action)
         case settings(SettingsFeature.Action)
@@ -128,6 +136,9 @@ struct AppFeature {
         /// Sent from `.task` when a kill mid-ride left a non-`.ended` Ride behind
         /// (#175).
         case resumableRideFetched(RideSummaryUpdate)
+        /// The launch's look for a ride a kill left behind has answered, after any
+        /// `resumableRideFetched` (#697).
+        case resumableRideCheckFinished(foundResumableRide: Bool)
         case storeReset(PresentationAction<StoreReset>)
         case storeResetFinished(Result<PersistentStoreReset, PersistenceFailure>)
 
@@ -204,39 +215,31 @@ struct AppFeature {
                     },
                     // #175: at most one non-ended Ride can exist; if a kill left one
                     // behind, resume it instead of leaving it permanently orphaned.
-                    .run { [
-                        persistenceClient, healthKitClient,
-                        hasCompletedOnboarding = state.preferences.hasCompletedOnboarding
-                    ] send in
-                        // Asks only for HealthKit types the rider hasn't been asked about
-                        // yet (a no-op otherwise): an install onboarded before a type was
-                        // added is prompted here, since S01 won't run again (#250). At
-                        // launch and ahead of the resume below, because the system sheet is
-                        // refused — silently, leaving the request pending — when it lands
-                        // while the dashboard is being presented, as it did from the ride's
-                        // own `.task`. A fresh install is asked by S01 instead.
-                        if hasCompletedOnboarding {
-                            try? await healthKitClient.requestAuthorization()
-                        }
+                    // Nothing awaited ahead of the fetch: a command the launch holds waits on
+                    // its answer (#697). HealthKit is asked after it, in
+                    // `resumableRideCheckFinished`.
+                    //
+                    // On the main actor, so the two sends run back to back. A command landing
+                    // between them would be held, then replayed over the cover
+                    // `resumableRideFetched` had just put up, closing it mid-animation (#697).
+                    .run { @MainActor [persistenceClient] send in
                         let resumable: RideSummaryUpdate?
+                        let didFetch: Bool
                         do {
                             resumable = try await persistenceClient.fetchResumableRide()
-                            // Only once the fetch has said there is no unfinished ride: one
-                            // mid-close-out has an export its row doesn't name yet (#346).
-                            if resumable == nil { await Self.sweepOrphanedRideExports() }
+                            didFetch = true
                         } catch {
                             resumable = nil // Logged in RidePersistenceActor.
+                            didFetch = false
                         }
                         if let resumable {
-                            await send(.resumableRideFetched(resumable))
-                        } else {
-                            // Retries any thumbnail a past Finish failed to capture (#177), and
-                            // any Apple Health workout that didn't land (#277). Only here: a
-                            // ride closed out by `resumableRideFetched` runs the backfills
-                            // itself once its finalize lands, so the two never race over the
-                            // same ride.
-                            await Self.backfillFinishedRides(send: send)
+                            send(.resumableRideFetched(resumable))
                         }
+                        send(.resumableRideCheckFinished(foundResumableRide: resumable != nil))
+                        // Only once the fetch has said there is no unfinished ride: one
+                        // mid-close-out has an export its row doesn't name yet (#346). After the
+                        // answer, which a held command doesn't need: the sweep reads every ride.
+                        if didFetch, resumable == nil { await Self.sweepOrphanedRideExports() }
                     },
                     // Route thumbnails (#273): routes imported before them, and any render
                     // that failed. At launch rather than only on the Routes tab, because S05.2's
@@ -346,6 +349,126 @@ struct AppFeature {
             case .dashboardOpened:
                 if state.activeRide != nil { state.isDashboardPresented = true }
                 return .none
+
+            case .intent(let command) where command.presents && !state.hasCheckedForResumableRide:
+                // A cold launch mid-ride: decided now, Start Ride would open the sheet over a ride
+                // about to be resumed, and a Spotlight result would close the dashboard's cover
+                // while it is still coming up, which UIKit ignores (#697).
+                state.heldLaunchIntent = command
+                return .none
+
+            case .intent(.startRide(let routeID)):
+                guard let routeID else { return startRideFromIntent(&state, route: nil) }
+                return .run { [persistenceClient] send in
+                    // The name as the library has it now, not as Siri resolved it.
+                    let route: RouteReference?
+                    do {
+                        route = try await persistenceClient.fetchRouteSummary(routeID)?.reference
+                    } catch {
+                        logger.error("Start Ride couldn't read its route: \(error.localizedDescription, privacy: .public)")
+                        route = nil
+                    }
+                    await send(.intentStartRouteResolved(route))
+                }
+
+            case .intentStartRouteResolved(let route):
+                return startRideFromIntent(&state, route: route)
+
+            case .intent(.openStartSheet):
+                // A press names no route, so a sheet already up keeps the one the rider chose.
+                guard state.activeRide != nil || state.startSheet == nil else { return .none }
+                return startRideFromIntent(&state, route: nil)
+
+            case .intent(.routeLibraryChanged):
+                // A list not yet read reads the new route when it first appears, and a background
+                // launch shouldn't start the surface lookups a read sets off.
+                guard state.routes.hasLoaded else { return .none }
+                return .merge(
+                    .send(.routes(.reloadRoutes)),
+                    // Its thumbnail, as Routes' own import renders one (#273): a re-read draws
+                    // none, so the new row would sit on the placeholder until the next launch.
+                    .run { send in
+                        if await RouteMapThumbnail.backfill() > 0 {
+                            await send(.routes(.mapThumbnailsCaptured))
+                        }
+                    }
+                )
+
+            case .intent(.openRide(let id)):
+                // Before onboarding there is nothing to open, and the tabs aren't up yet.
+                guard state.preferences.hasCompletedOnboarding else { return .none }
+                return .run { [persistenceClient] send in
+                    let ride: RideListSummary?
+                    do {
+                        ride = try await persistenceClient.fetchRideSummary(id)
+                    } catch {
+                        logger.error("Open Ride couldn't read its ride: \(error.localizedDescription, privacy: .public)")
+                        ride = nil
+                    }
+                    await send(.intentOpenRideResolved(ride))
+                }
+
+            case .intentOpenRideResolved(let ride):
+                // Gone since Spotlight indexed it: the app opens where it was.
+                guard let ride else { return .none }
+                Self.revealTab(.rides, &state)
+                if case .ride(let detail) = state.rides.path.last, detail.summary.id == ride.id { return .none }
+                state.rides.path.append(.ride(RideDetailFeature.State(summary: ride)))
+                return .none
+
+            case .intent(.openRoute(let id)):
+                guard state.preferences.hasCompletedOnboarding else { return .none }
+                return .run { [persistenceClient] send in
+                    let route: RouteSummary?
+                    do {
+                        route = try await persistenceClient.fetchRouteSummary(id)
+                    } catch {
+                        logger.error("Open Route couldn't read its route: \(error.localizedDescription, privacy: .public)")
+                        route = nil
+                    }
+                    await send(.intentOpenRouteResolved(route))
+                }
+
+            case .intentOpenRouteResolved(let route):
+                guard let route else { return .none }
+                Self.revealTab(.routes, &state)
+                if case .route(let detail) = state.routes.path.last, detail.summary.id == route.id { return .none }
+                state.routes.path.append(.route(RouteDetailFeature.State(summary: route)))
+                return .none
+
+            case .intent(let command):
+                // Each command sends what the same tap sends, so an intent can't behave
+                // differently from the screen (PRD §8.11).
+                // `ifLet` flags an action sent to a ride that isn't there, so each needs one.
+                guard let recordingState = state.activeRide?.recordingState else { return .none }
+                switch command {
+                case .pauseRide:
+                    return .send(.activeRide(.pauseTapped))
+                case .resumeRide:
+                    return .send(.activeRide(.resumeTapped))
+                case .toggleRidePause:
+                    switch recordingState {
+                    case .active: return .send(.activeRide(.pauseTapped))
+                    case .paused: return .send(.activeRide(.resumeTapped))
+                    case .idle, .ended: return .none
+                    }
+                case .startRide, .openStartSheet, .routeLibraryChanged, .openRide, .openRoute:
+                    return .none  // Handled above: they need no ride.
+                case .endRide:
+                    // On the dashboard's Finish alert, where the rider finishes or cancels (PRD
+                    // §8.11). Finishing there is the dashboard's own Finish, slide-away close and
+                    // S10 included (#365).
+                    //
+                    // Not over one of the dashboard's own sheets: the alert can't show over one, so
+                    // the ride would pause behind an alert nobody sees. The rider can't reach
+                    // Finish from there either (#691). Only while the dashboard is up: a minimized
+                    // one has no sheet on screen, whatever its flags kept, and the Finish alert
+                    // clears the flags it can.
+                    guard !(state.isDashboardPresented && state.activeRide?.isShowingSheet == true),
+                          Self.openDashboardFromOutside(&state)
+                    else { return .none }
+                    return .send(.activeRide(.endRequested))
+                }
 
             case .activeRide(.finishAlert(.presented(.confirmFinish))):
                 let finishedRideId = state.activeRide?.rideId
@@ -514,12 +637,42 @@ struct AppFeature {
                 let releasingStartSheetScan = state.startSheet != nil
                 state.startSheet = nil
                 Self.presentActiveRide(ActiveRideFeature.State(resuming: summary), in: &state)
+                // A Spotlight result the app was launched with shows its screen, and the ride
+                // resumes in the accessory, where `revealTab` would leave it. Never put up the
+                // cover here for that to close a moment later, mid-animation (#697).
+                if state.heldLaunchIntent?.revealsTab == true { state.isDashboardPresented = false }
                 return .merge(
                     Self.handOffToRide(
                         releasingStartSheetScan: releasingStartSheetScan,
                         bleCSCClient, variaRadarClient, bleHRClient
                     ),
                     .send(.activeRide(.task))
+                )
+
+            case .resumableRideCheckFinished(let foundResumableRide):
+                state.hasCheckedForResumableRide = true
+                let held = state.heldLaunchIntent
+                state.heldLaunchIntent = nil
+                let replay: Effect<Action> = held.map { .send(.intent($0)) } ?? .none
+                // A ride resumed or closed out runs the backfills itself once its finalize lands, so
+                // the two never race over the same ride.
+                guard !foundResumableRide else { return replay }
+                // Asks only for HealthKit types the rider hasn't been asked about yet (a no-op
+                // otherwise): an install onboarded before a type was added is prompted here, since
+                // S01 won't run again (#250). A fresh install is asked by S01 instead. Only when
+                // nothing is about to be presented: the system sheet is refused, silently and leaving
+                // the request pending, when it lands during a presentation. A launch with a ride
+                // to resume or a command to carry out asks at the next launch instead.
+                let asksForHealth = held == nil && state.preferences.hasCompletedOnboarding
+                return .merge(
+                    replay,
+                    .run { [healthKitClient] send in
+                        if asksForHealth { try? await healthKitClient.requestAuthorization() }
+                        // Retries any thumbnail a past Finish failed to capture (#177), and any Apple
+                        // Health workout that didn't land (#277). After the request, so a workout
+                        // of a type just granted lands now.
+                        await Self.backfillFinishedRides(send: send)
+                    }
                 )
 
             case .scenePhaseChanged(let phase):
@@ -759,6 +912,19 @@ struct AppFeature {
         dropPendingSharedRoute(&state)
     }
 
+    /// Opens the minimized dashboard for an intent, which can arrive over a tab's sheet (#691).
+    /// The sheet is closed first, as the cover can't present over it. A sheet holding the rider's
+    /// unfinished work keeps the dashboard down instead. Returns whether the dashboard is up.
+    @discardableResult
+    private static func openDashboardFromOutside(_ state: inout State) -> Bool {
+        // Already up: nothing in the tabs beneath it is in the way.
+        if state.isDashboardPresented { return true }
+        guard !state.hasUnfinishedTabPresentation else { return false }
+        state.closeTabPresentations()
+        state.isDashboardPresented = true
+        return true
+    }
+
     /// Presents S05.1. Shared by the toolbar's Start Ride and S20's "Use This Route" (#195), so
     /// the two ways in cannot drift apart.
     ///
@@ -790,13 +956,61 @@ struct AppFeature {
         // And a second tap before the sheet covers the button — or Use This Route with it already
         // up — must not replace the sheet, losing its route, or take a scan the one dismissal
         // cannot release.
-        guard state.activeRide == nil, state.startSheet == nil else { return .none }
+        //
+        // Nor over S10, a pending S10, onboarding or the store reset's alert (#206). No button
+        // reaches the sheet then, but Start Ride's intent can (#525): a sheet at S10's level never
+        // shows over another presentation there, leaving `startSheet` set with nothing on screen and
+        // the scan held. S10 isn't dismissed for it either, since its Finish Ride is what sends the
+        // ride (#670); the app opens on what is already up.
+        //
+        // A tab's own sheet, alert or picker is closed instead, for the same reason: the sheet
+        // can't show over it (#691). Not one holding the rider's unfinished work, which is refused
+        // like S10. No button reaches the sheet with any of them up, so this only acts for an intent.
+        guard state.activeRide == nil, state.startSheet == nil,
+              state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil,
+              state.storeReset == nil, !state.hasUnfinishedTabPresentation
+        else { return .none }
+        state.closeTabPresentations()
         state.startSheet = StartSheetFeature.State(route: route)
         return .run { [bleCSCClient, variaRadarClient, bleHRClient] _ in
             await bleCSCClient.beginPairingScan()
             await variaRadarClient.beginPairingScan()
             await bleHRClient.beginPairingScan()
         }
+    }
+
+    /// Brings a tab forward for a Spotlight result (#529). A dashboard that is up is minimized to the
+    /// accessory, as the rider's own swipe leaves it, and the ride keeps recording. Not when the
+    /// swipe couldn't: over the Finish alert, one of the dashboard's sheets or edit mode, it stays
+    /// up (#696). It, and anything else over the tabs (S10, the Start Sheet, a tab's own sheet),
+    /// stays, and the pushed screen waits beneath it.
+    private static func revealTab(_ tab: Tab, _ state: inout State) {
+        if state.activeRide?.isMinimizable ?? true { state.isDashboardPresented = false }
+        state.selectedTab = tab
+    }
+
+    /// Start Ride's intent, once its route is known (PRD §8.11, #525). Read here, after the lookup,
+    /// so a ride or a sheet that appeared while it ran is what decides.
+    ///
+    /// - A ride in progress opens the dashboard, never the sheet.
+    /// - A sheet writing its ride's row (#344) is left alone: the dashboard opens on its own.
+    /// - A sheet already up takes the route, nil included: it ends up as the rider asked, and no
+    ///   route (or one that no longer exists) is a free ride.
+    /// - A rider who hasn't finished onboarding gets no sheet: the app opens on onboarding.
+    /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
+    private func startRideFromIntent(_ state: inout State, route: RouteReference?) -> Effect<Action> {
+        if state.activeRide != nil {
+            Self.openDashboardFromOutside(&state)
+            return .none
+        }
+        if let startSheet = state.startSheet {
+            guard !startSheet.isStarting else { return .none }
+            return .send(.startSheet(.presented(.routeRequested(route))))
+        }
+        // The preference, not `onboarding`: the scene's `.task` puts onboarding up, and the launch
+        // this intent caused can reach here first (#105).
+        guard state.preferences.hasCompletedOnboarding else { return .none }
+        return presentStartSheet(&state, route: route)
     }
 
     /// Balance the scan `presentStartSheet` took. Shared by the two paths the sheet
@@ -1004,7 +1218,10 @@ struct AppFeature {
     /// Ride-end markers' files count as referenced too. Each names an export whose finalize
     /// failed, which a launch's close-out writes into the row (#188). Those rides are normally
     /// resumable and so never reach here; the markers are kept as a second guard.
-    private static func sweepOrphanedRideExports() async {
+    ///
+    /// `@concurrent`: the launch effect that calls it is main-actor, and the sweep lists and
+    /// removes files, one per ride ever recorded.
+    @concurrent private static func sweepOrphanedRideExports() async {
         @Dependency(\.persistenceClient) var persistenceClient
         @Dependency(\.rideEndIntentClient) var rideEndIntentClient
         @Dependency(\.gpxDocumentsDirectory) var documentsDirectory
@@ -1042,5 +1259,26 @@ struct AppFeature {
             await send(.dimTimerFired)
         }
         .cancellable(id: CancelID.dimTimer, cancelInFlight: true)
+    }
+}
+
+private extension IntentCommand {
+    /// Puts something on screen: the sheet, the dashboard or a pushed screen. A launch holds these
+    /// until it knows whether a ride is in progress (#697). The ride controls need no holding: they
+    /// refuse while the store has no ride (`RideControl`), so they never send before the answer.
+    var presents: Bool {
+        switch self {
+        case .startRide, .openStartSheet, .openRide, .openRoute: true
+        case .pauseRide, .resumeRide, .toggleRidePause, .endRide, .routeLibraryChanged: false
+        }
+    }
+
+    /// A Spotlight result, which brings a tab forward (`revealTab`).
+    var revealsTab: Bool {
+        switch self {
+        case .openRide, .openRoute: true
+        case .startRide, .openStartSheet, .pauseRide, .resumeRide, .toggleRidePause, .endRide,
+             .routeLibraryChanged: false
+        }
     }
 }

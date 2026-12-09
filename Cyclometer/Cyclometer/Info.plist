@@ -84,6 +84,17 @@
 		<key>UISceneConfigurations</key>
 		<dict/>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconFile</key>
+			<string>cyclometer.rider</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Start Ride</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>xyz.acmeapps.ride.start-ride</string>
+		</dict>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

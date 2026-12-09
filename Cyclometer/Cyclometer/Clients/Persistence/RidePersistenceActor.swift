@@ -562,20 +562,37 @@ actor RidePersistenceActor {
                 predicate: #Predicate { $0.endedAt != nil },
                 sortBy: [SortDescriptor(\.startedAt, order: .reverse)]
             )
-            return try modelContext.fetch(descriptor).map {
-                RideListSummary(
-                    id: $0.id,
-                    title: $0.title,
-                    startedAt: $0.startedAt,
-                    distanceMeters: $0.distanceMeters,
-                    durationSeconds: $0.durationSeconds,
-                    stravaSyncStatus: $0.syncRecord(for: .strava)?.status
-                )
-            }
+            return try modelContext.fetch(descriptor).map(Self.listSummary)
         } catch {
             logger.error("fetchRides failed: \(error.localizedDescription, privacy: .public)")
             throw error
         }
+    }
+
+    /// One finished ride as S14 lists it, or nil when the id is unknown or the ride is still in
+    /// progress: what a Spotlight result opens, and what the index reads before it writes (#529).
+    func fetchRideSummary(id: UUID) throws -> RideListSummary? {
+        do {
+            var descriptor = FetchDescriptor<Ride>(
+                predicate: #Predicate { $0.id == id && $0.endedAt != nil }
+            )
+            descriptor.fetchLimit = 1
+            return try modelContext.fetch(descriptor).first.map(Self.listSummary)
+        } catch {
+            logger.error("fetchRideSummary failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
+    private static func listSummary(_ ride: Ride) -> RideListSummary {
+        RideListSummary(
+            id: ride.id,
+            title: ride.title,
+            startedAt: ride.startedAt,
+            distanceMeters: ride.distanceMeters,
+            durationSeconds: ride.durationSeconds,
+            stravaSyncStatus: ride.syncRecord(for: .strava)?.status
+        )
     }
 
     /// Read path for `GPXExporter` (#173) — one `<wpt>` per event, oldest first.
