@@ -4156,3 +4156,4 @@ Plan:
 - Unchanged: End Ride's intent is still ignored over a detail sheet (#691).
 - Full `CyclometerTests`: 3745 test cases passed (3220 tests by the xcresult's count, which counts a parameterized test once), 9 skipped, 1 failed: the new test, which built its state outside `makeStore`'s quarantined preferences (auto-pause on); fixed, `ActiveRideFeatureStateMachineTests` passes.
 - Review (`/code-review --fix`): auto-end now fires only on a second that counted as stopped. A held count stays at or past 300, and a second GPS kept off it (frozen wheel, #623) would otherwise auto-end a rider pulling away just after closing the sheet. Test: `FrozenWheelAutoPauseTests.heldAutoEndWaitsOutTheVeto`.
+- After the review fix: full `CyclometerTests` 3748 test cases passed, 10 expected failures, 9 skipped, 0 failed. Filed #711 (auto-end with the dashboard minimized, pre-existing).
