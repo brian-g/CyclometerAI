@@ -1058,7 +1058,12 @@ struct ActiveRideFeature {
             case .finishAlert:
                 return .none
             case .autoEndTriggered:
-                guard state.recordingState == .active else { return .none }
+                // Held while a widget's detail sheet is up (#700): the sheet is the widget's own,
+                // so the Finish alert can't close it and can't show over it, and the ride would
+                // pause behind an alert nobody sees, which also holds off every auto-resume. The
+                // ride stays active and still stopped, so the next tick after the sheet closes
+                // tries again.
+                guard state.recordingState == .active, !state.isWidgetDetailPresented else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))
             case .autoPauseTriggered:
@@ -1159,6 +1164,7 @@ struct ActiveRideFeature {
                 // The displayed speed, so a wheel sensor's reading wins over GPS here too; GPS only
                 // keeps a frozen wheel's zero off the auto-pause count (#623).
                 let speedMPS = max(state.speed.speedMPS ?? 0, 0)
+                var isStoppedSecond = false
                 if speedMPS > Self.stationarySpeedMPS {
                     state.distanceMeters += speedMPS
                     state.speedSampleCount += 1
@@ -1176,6 +1182,7 @@ struct ActiveRideFeature {
                     state.gpsMovingVetoSeconds += 1
                 } else {
                     state.zeroSpeedSeconds += 1
+                    isStoppedSecond = true
                 }
                 // Here rather than on each reading: one sample a second whichever source is live,
                 // as the track point below records it.
@@ -1255,7 +1262,9 @@ struct ActiveRideFeature {
 
                 if state.preferences.isAutoPauseEnabled, state.zeroSpeedSeconds >= Self.autoPauseZeroSpeedSeconds {
                     effects.append(.send(.autoPauseTriggered))
-                } else if state.isAutoEndEnabled, state.zeroSpeedSeconds >= Self.autoEndZeroSpeedSeconds {
+                } else if state.isAutoEndEnabled, isStoppedSecond, state.zeroSpeedSeconds >= Self.autoEndZeroSpeedSeconds {
+                    // Only on a second that counted: a detail sheet holds auto-end past the threshold
+                    // (#700), and a second GPS keeps off the count is the rider pulling away (#623).
                     effects.append(.send(.autoEndTriggered))
                 }
 

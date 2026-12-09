@@ -4140,3 +4140,20 @@ Plan:
 - Affected suites (Spotlight, Ride/Route entity queries, Settings, store recovery, launch intents): 93 passed.
 - Full `CyclometerTests`: 3699 passed, 9 skipped, 1 failed: #665 `finishStatsNeverStored` (known under load); passes rerun alone.
 - Skipped review items 5–7 (End Ride silent refusal, stand-in store Spotlight wipe, HealthKit re-ask) by decision.
+
+---
+
+## #700 Auto-end over a widget's detail sheet (branch `fix/700-auto-end-over-detail-sheet`)
+
+- [x] 1. `.autoEndTriggered` returns `.none` while `isWidgetDetailPresented` (option 2: hold, fire on the next tick after the sheet closes).
+- [x] 2. `TestStore` test `autoEndWaitsForWidgetDetailSheet`: held with the sheet up; closing it lets the next tick auto-end and raise the Finish alert.
+- [x] 3. Brian ran the change; tests run.
+
+### Review
+- Not reproduced on device (decision): with the hold, auto-end never raises the alert while a sheet is up.
+- Auto-end only fires with auto-pause off (auto-pause's 10 s freezes the counter first), so the bug needed auto-pause off.
+- Accepted cost: a rider with auto-pause off who leaves a detail sheet open isn't auto-ended until it closes.
+- Unchanged: End Ride's intent is still ignored over a detail sheet (#691).
+- Full `CyclometerTests`: 3745 test cases passed (3220 tests by the xcresult's count, which counts a parameterized test once), 9 skipped, 1 failed: the new test, which built its state outside `makeStore`'s quarantined preferences (auto-pause on); fixed, `ActiveRideFeatureStateMachineTests` passes.
+- Review (`/code-review --fix`): auto-end now fires only on a second that counted as stopped. A held count stays at or past 300, and a second GPS kept off it (frozen wheel, #623) would otherwise auto-end a rider pulling away just after closing the sheet. Test: `FrozenWheelAutoPauseTests.heldAutoEndWaitsOutTheVeto`.
+- After the review fix: full `CyclometerTests` 3748 test cases passed, 10 expected failures, 9 skipped, 0 failed. Filed #711 (auto-end with the dashboard minimized, pre-existing).
