@@ -49,13 +49,14 @@ struct AppOnboardingTests {
         await store.send(.task) {
             $0.onboarding = OnboardingFeature.State(step: .welcome)
         }
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
         await store.finish()
     }
 
-    @Test("A completed rider's launch asks HealthKit for authorization before resuming a ride (#250)")
-    func completedLaunchRequestsHealthBeforeResume() async {
-        // Before the resume, because HealthKit's sheet is silently refused when it lands
-        // while the dashboard is being presented.
+    @Test("A completed rider's launch asks HealthKit for authorization once it has found no ride to resume (#250, #697)")
+    func completedLaunchRequestsHealthAfterResumeCheck() async {
+        // After the check, so a prompt the system leaves pending can't keep it from running (#697).
+        // With a ride to resume it isn't asked at all: `AppLaunchIntentTests`.
         let calls = LockIsolated<[String]>([])
         var persistence = PersistenceClient.testValue
         persistence.fetchResumableRide = {
@@ -71,7 +72,7 @@ struct AppOnboardingTests {
 
         await store.send(.task)
         await store.finish()
-        #expect(calls.value.prefix(2) == ["requestAuthorization", "fetchResumableRide"])
+        #expect(calls.value.prefix(2) == ["fetchResumableRide", "requestAuthorization"])
     }
 
     @Test("A fresh install's launch leaves HealthKit authorization to S01")
@@ -101,6 +102,7 @@ struct AppOnboardingTests {
         await store.send(.task) {
             $0.onboarding = OnboardingFeature.State(step: .sensorPairing)
         }
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
         await store.send(.onboarding(.task))
         await store.receive(\.onboarding.requiredPermissionsChecked)
         await store.finish()
@@ -111,6 +113,7 @@ struct AppOnboardingTests {
         let store = Self.makeStore(hasCompletedOnboarding: true)
 
         await store.send(.task)
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
         await store.finish()
 
         #expect(store.state.onboarding == nil)
@@ -124,6 +127,7 @@ struct AppOnboardingTests {
         )
 
         await store.send(.task)
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
         await store.finish()
 
         #expect(store.state.onboarding == nil)
@@ -139,6 +143,7 @@ struct AppOnboardingTests {
         await store.send(.task) {
             $0.onboarding = OnboardingFeature.State(step: .sensorPairing)
         }
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
         await store.send(.onboarding(.task))
         await store.receive(\.onboarding.requiredPermissionsChecked) {
             $0.onboarding?.step = .welcome
@@ -157,6 +162,7 @@ struct AppOnboardingTests {
         await store.send(.task) {
             $0.onboarding = OnboardingFeature.State(step: .welcome)
         }
+        await store.receive(\.resumableRideCheckFinished) { $0.hasCheckedForResumableRide = true }
         await store.send(.onboarding(.task))
 
         // Welcome's own `.task` populates its permission state — #106's Next button

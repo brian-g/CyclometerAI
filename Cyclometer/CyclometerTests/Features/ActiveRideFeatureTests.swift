@@ -811,6 +811,8 @@ struct ActiveRideFeatureLocationTests {
                 }
             }
         }
+        // One action: `DashboardFinishTransition` keeps the slide only while it sees the alert or
+        // `.ended`, so a step between them would put the zoom back (#365, #524).
         await store.send(.finishAlert(.presented(.confirmFinish))) {
             $0.recordingState = .ended
             $0.finishAlert = nil

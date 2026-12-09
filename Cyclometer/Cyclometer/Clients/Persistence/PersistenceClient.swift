@@ -98,6 +98,9 @@ struct PersistenceClient: Sendable {
     var fetchResumableRide: @Sendable () async throws -> RideSummaryUpdate?
     /// Every finished ride, newest first — the Rides tab's list (#247).
     var fetchRides: @Sendable () async throws -> [RideListSummary]
+    /// One finished ride as S14 lists it: what a Spotlight result opens (#529). Nil for an unknown
+    /// id and for a ride still in progress.
+    var fetchRideSummary: @Sendable (UUID) async throws -> RideListSummary?
     /// Persists a parsed `.gpx` (#191) and hands back the stored summary, whose id the
     /// importing screen needs to select what it just imported.
     var importRoute: @Sendable (ImportedRoute) async throws -> RouteSummary
@@ -157,6 +160,15 @@ struct PersistenceClient: Sendable {
     /// The rider's reset (#206): moves each failed store aside and opens a fresh one where it
     /// was. A no-op when both opened.
     var resetUnavailableStores: @Sendable () async throws -> PersistentStoreReset
+    /// Queues a rebuild of Spotlight's index of rides and routes from the stores (#529), when the
+    /// system asks for a reindex. Every write here keeps the index current on its own.
+    var rebuildSearchIndex: @Sendable () async -> Void
+    /// Queues a rebuild only when the index is stale: written by another build, in other units or
+    /// locale, or left behind by a failed write or a kill. At launch and on a units change.
+    var refreshSearchIndex: @Sendable () async -> Void
+    /// Returns once every Spotlight update queued so far has landed. The writes above queue theirs
+    /// and return without waiting.
+    var waitForSearchIndex: @Sendable () async -> Void
 }
 
 enum PersistenceError: Error, Equatable {
@@ -176,8 +188,31 @@ extension PersistenceClient: DependencyKey {
     ///
     /// Every call reads the current stores from `stores` once, rather than capturing them
     /// here, so a reset can replace them in place (#206).
-    static func live(stores: PersistentStores) -> PersistenceClient {
-        PersistenceClient(
+    ///
+    /// Spotlight is kept here, after each write, rather than by the features that write (#529):
+    /// rides finish, are renamed and are deleted from several places, and a writer added later is
+    /// covered without knowing the index exists.
+    static func live(
+        stores: PersistentStores,
+        searchIndexSink: any SearchIndexSink,
+        searchIndexStamps: SearchIndexStampStore = .inMemory()
+    ) -> PersistenceClient {
+        // Readers, not data: the index reads each row itself, from the stores as they are then.
+        let searchIndex = EntitySearchIndex(
+            readers: EntitySearchIndex.Readers(
+                ride: { try await stores.rideActor.fetchRideSummary(id: $0) },
+                rides: { try await stores.rideActor.fetchRides() },
+                // Library routes only, as `fetchRoutes`: a cached Strava route never goes into
+                // Spotlight (§8.12), whichever writer names it.
+                route: { id in
+                    try await stores.routeActor.fetchRouteSummary(id: id).flatMap { $0.isStravaRoute ? nil : $0 }
+                },
+                routes: { try await stores.routeActor.fetchRoutes() }
+            ),
+            sink: searchIndexSink,
+            stamps: searchIndexStamps
+        )
+        return PersistenceClient(
             flushTrackPoints: { try await batchInsertTrackPoints($0, container: stores.trackContainer) },
             // Interpolated here, the one read every consumer of a saved track shares, so the map,
             // GPX, Health route and energy all put a poor-GPS second in the same place.
@@ -195,13 +230,18 @@ extension PersistenceClient: DependencyKey {
                 try await stores.rideActor.finalizeRide(
                     id: id, endedAt: endedAt, summary: summary, gpxFileURL: gpxFileURL, owesHealthWorkout: owesHealthWorkout
                 )
+                await searchIndex.rideChanged(id)
             },
             finalizeRideWithoutWorkout: { id, endedAt, summary in
                 try await stores.rideActor.finalizeRide(
                     id: id, endedAt: endedAt, summary: summary, gpxFileURL: nil, owesHealthWorkout: false
                 )
+                await searchIndex.rideChanged(id)
             },
-            renameRide: { try await stores.rideActor.renameRide(id: $0, title: $1) },
+            renameRide: { id, title in
+                try await stores.rideActor.renameRide(id: id, title: title)
+                await searchIndex.rideChanged(id)
+            },
             updateRideNotes: { try await stores.rideActor.updateRideNotes(id: $0, notes: $1) },
             replaceRideGPX: { try await stores.rideActor.replaceGPXFile(id: $0, contents: $1) },
             saveRideMapThumbnail: { try await stores.rideActor.saveMapThumbnail(id: $0, light: $1, dark: $2) },
@@ -231,15 +271,28 @@ extension PersistenceClient: DependencyKey {
             fetchRidesWithStravaWork: { try await stores.rideActor.ridesWithStravaWork() },
             appendVehiclePassEvents: { try await stores.rideActor.appendVehiclePassEvents($0) },
             fetchVehiclePassEvents: { try await stores.rideActor.fetchVehiclePassEvents(rideId: $0) },
-            deleteRide: { try await deleteRideLive(id: $0, rideActor: stores.rideActor, container: stores.trackContainer) },
+            deleteRide: { id in
+                try await deleteRideLive(id: id, rideActor: stores.rideActor, container: stores.trackContainer)
+                await searchIndex.rideDeleted(id)
+            },
             fetchRideGPXFileNames: { try await stores.gpxFileNamesToKeep() },
             fetchResumableRide: { try await stores.rideActor.fetchResumableRide() },
             fetchRides: { try await stores.rideActor.fetchRides() },
-            importRoute: { try await stores.routeActor.importRoute($0) },
+            fetchRideSummary: { try await stores.rideActor.fetchRideSummary(id: $0) },
+            importRoute: {
+                let route = try await stores.routeActor.importRoute($0)
+                CyclometerShortcuts.routeLibraryChanged()
+                await searchIndex.routeChanged(route.id)
+                return route
+            },
             fetchRoutes: { try await stores.routeActor.fetchRoutes() },
             fetchRoute: { try await stores.routeActor.fetchRoute(id: $0) },
             fetchRouteSummary: { try await stores.routeActor.fetchRouteSummary(id: $0) },
-            deleteRoute: { try await stores.routeActor.deleteRoute(id: $0) },
+            deleteRoute: { id in
+                try await stores.routeActor.deleteRoute(id: id)
+                CyclometerShortcuts.routeLibraryChanged()
+                await searchIndex.routeDeleted(id)
+            },
             fetchRouteRides: { try await stores.rideActor.fetchRides(routeId: $0) },
             saveRouteSurface: { try await stores.routeActor.saveRouteSurface(id: $0, surface: $1) },
             saveRouteNarrative: { try await stores.routeActor.saveRouteNarrative(id: $0, narrative: $1) },
@@ -268,22 +321,40 @@ extension PersistenceClient: DependencyKey {
             storeStatus: { stores.status },
             resetUnavailableStores: {
                 @Dependency(\.date) var date
-                return try stores.resetUnavailableStores(now: date.now)
-            }
+                let reset: Result<PersistentStoreReset, any Error> = Result {
+                    try stores.resetUnavailableStores(now: date.now)
+                }
+                // A reset route store holds none of the routes Siri was told about, and Spotlight
+                // holds the old stores' rides and routes. Whether or not it threw: a reset that
+                // throws part-way can already have replaced a store (`storeResetFinished`).
+                CyclometerShortcuts.routeLibraryChanged()
+                await searchIndex.rebuild()
+                return try reset.get()
+            },
+            rebuildSearchIndex: { await searchIndex.rebuild() },
+            refreshSearchIndex: { await searchIndex.refresh() },
+            waitForSearchIndex: { await searchIndex.drain() }
         )
     }
 
     /// Already-open containers, as the tests build them. No store failed, so there is nothing
-    /// to reset.
-    static func live(coreDataContainer: NSPersistentContainer, modelContainer: ModelContainer) -> PersistenceClient {
+    /// to reset. Spotlight is left alone unless a test passes a sink to look at.
+    static func live(
+        coreDataContainer: NSPersistentContainer,
+        modelContainer: ModelContainer,
+        searchIndexSink: any SearchIndexSink = NoSearchIndexSink()
+    ) -> PersistenceClient {
         @Dependency(\.gpxDocumentsDirectory) var documentsDirectory
-        return live(stores: PersistentStores(
-            history: SwiftDataStack(container: modelContainer),
-            tracks: CoreDataStack(container: coreDataContainer),
-            supportDirectory: FileManager.default.temporaryDirectory
-                .appending(component: "PersistentStores-\(UUID().uuidString)", directoryHint: .isDirectory),
-            documentsDirectory: documentsDirectory
-        ))
+        return live(
+            stores: PersistentStores(
+                history: SwiftDataStack(container: modelContainer),
+                tracks: CoreDataStack(container: coreDataContainer),
+                supportDirectory: FileManager.default.temporaryDirectory
+                    .appending(component: "PersistentStores-\(UUID().uuidString)", directoryHint: .isDirectory),
+                documentsDirectory: documentsDirectory
+            ),
+            searchIndexSink: searchIndexSink
+        )
     }
 
     /// Tells the screens of a Strava record written or deleted (#632), once the store has it.
@@ -292,12 +363,16 @@ extension PersistenceClient: DependencyKey {
         $live.withLock { $0.set(record, for: rideId) }
     }
 
-    static let liveValue = PersistenceClient.live(stores: PersistentStores(
-        history: .shared,
-        tracks: .shared,
-        supportDirectory: .applicationSupportDirectory,
-        documentsDirectory: .documentsDirectory
-    ))
+    static let liveValue = PersistenceClient.live(
+        stores: PersistentStores(
+            history: .shared,
+            tracks: .shared,
+            supportDirectory: .applicationSupportDirectory,
+            documentsDirectory: .documentsDirectory
+        ),
+        searchIndexSink: SpotlightSearchIndexSink(),
+        searchIndexStamps: .userDefaults
+    )
 
     static let testValue = PersistenceClient(
         flushTrackPoints: { _ in },
@@ -330,6 +405,7 @@ extension PersistenceClient: DependencyKey {
         fetchRideGPXFileNames: { [] },
         fetchResumableRide: { nil },
         fetchRides: { [] },
+        fetchRideSummary: { _ in nil },
         importRoute: { _ in RouteSummary.empty },
         fetchRoutes: { [] },
         fetchRoute: { _ in nil },
@@ -351,7 +427,10 @@ extension PersistenceClient: DependencyKey {
         deleteStravaRoute: { _ in },
         deleteStravaRoutesNotIn: { _ in },
         storeStatus: { .available },
-        resetUnavailableStores: { PersistentStoreReset(preservedStores: [], status: .available) }
+        resetUnavailableStores: { PersistentStoreReset(preservedStores: [], status: .available) },
+        rebuildSearchIndex: {},
+        refreshSearchIndex: {},
+        waitForSearchIndex: {}
     )
 }
 

@@ -1,0 +1,172 @@
+import AppIntents
+import ComposableArchitecture
+import CoreSpotlight
+import Foundation
+
+/// A finished ride, as Shortcuts, Siri and Spotlight see it (PRD §8.11). A view of the row,
+/// never a copy: the system keeps only `id` and asks `RideEntityQuery` for the rest each time.
+/// Spotlight indexes its display representation, kept by `EntitySearchIndex` (#529).
+struct RideEntity: IndexedEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: "Ride",
+        numericFormat: "\(placeholder: .int) rides"
+    )
+    static let defaultQuery = RideEntityQuery()
+
+    let id: UUID
+    @Property(title: "Title") var title: String
+    @Property(title: "Start Date") var startDate: Date
+    @Property(title: "Distance") var distance: Measurement<UnitLength>
+    @Property(title: "Duration") var duration: Measurement<UnitDuration>
+    /// The rider's units when the ride was resolved, for `displayRepresentation` only.
+    let unitSystem: UnitSystem
+
+    init(_ ride: RideListSummary, unitSystem: UnitSystem) {
+        self.id = ride.id
+        self.unitSystem = unitSystem
+        // As S14's row names it: a ride recorded before S10, or closed out at launch, has a ""
+        // title, which would show blank and never match a search.
+        self.title = ride.title.isEmpty ? "Ride" : ride.title
+        self.startDate = ride.startedAt
+        self.distance = Measurement(value: ride.distanceMeters, unit: .meters)
+        self.duration = Measurement(value: ride.durationSeconds, unit: .seconds)
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        let date = startDate.formatted(date: .abbreviated, time: .omitted)
+        let distance = unitSystem.distance(fromMeters: self.distance.converted(to: .meters).value)
+            .formatted(.number.precision(.fractionLength(1)))
+        // As S14's row shows it.
+        let duration = Duration.seconds(self.duration.converted(to: .seconds).value)
+            .formatted(.time(pattern: .hourMinute(padHourToLength: 1, roundSeconds: .down)))
+        return DisplayRepresentation(
+            title: "\(title)",
+            subtitle: "\(date) · \(distance) \(unitSystem.distanceLabel) · \(duration)"
+        )
+    }
+}
+
+/// Finished rides, newest first, from `PersistenceClient.fetchRides`. Its `EntityPropertyQuery`
+/// on start date is Shortcuts' "Find Rides", which is also how a shortcut picks a ride by day.
+struct RideEntityQuery: EntityStringQuery, EntityPropertyQuery, IndexedEntityQuery {
+    /// How many of the newest rides a picker offers before the rider searches.
+    static let suggestedCount = 10
+
+    // AppIntents declares a `@Dependency` too; these are swift-dependencies'.
+    @Dependencies.Dependency(\.persistenceClient) private var persistenceClient
+    @Dependencies.Dependency(\.calendar) private var calendar
+
+    // One row per id, not the whole history: this runs on every Spotlight tap. An unknown id or a
+    // ride still in progress is dropped, as `fetchRides` would.
+    func entities(for identifiers: [UUID]) async throws -> [RideEntity] {
+        let unitSystem = Self.unitSystem()
+        var found: [RideEntity] = []
+        for id in Set(identifiers) {
+            if let ride = try await persistenceClient.fetchRideSummary(id) {
+                found.append(RideEntity(ride, unitSystem: unitSystem))
+            }
+        }
+        return found
+    }
+
+    func suggestedEntities() async throws -> [RideEntity] {
+        Array(try await rides().prefix(Self.suggestedCount))
+    }
+
+    func entities(matching string: String) async throws -> [RideEntity] {
+        try await rides().filter { $0.title.localizedStandardContains(string) }
+    }
+
+    // Stored with the builder as the initial value: the App Intents metadata extractor reads that
+    // expression at build time, and Xcode 27.1's rejects a computed property returning it.
+    static let properties = QueryProperties {
+        Property(\RideEntity.$startDate) {
+            EqualToComparator { RideDateComparator.onDay($0) }
+            LessThanComparator { RideDateComparator.before($0) }
+            GreaterThanComparator { RideDateComparator.after($0) }
+            IsBetweenComparator { RideDateComparator.between($0, $1) }
+        }
+    }
+
+    static let sortingOptions = SortingOptions {
+        SortableBy(\RideEntity.$startDate)
+    }
+
+    func entities(
+        matching comparators: [RideDateComparator],
+        mode: ComparatorMode,
+        sortedBy: [Sort<RideEntity>],
+        limit: Int?
+    ) async throws -> [RideEntity] {
+        // Start date is the only sort. `EntityQuerySort` has no public initializer, so the
+        // tests drive the overload below.
+        try await entities(
+            matching: comparators, mode: mode,
+            oldestFirst: sortedBy.first?.order == .ascending, limit: limit
+        )
+    }
+
+    func entities(
+        matching comparators: [RideDateComparator],
+        mode: ComparatorMode,
+        oldestFirst: Bool,
+        limit: Int?
+    ) async throws -> [RideEntity] {
+        var matches = try await rides().filter { ride in
+            let results = comparators.lazy.map { $0.matches(ride.startDate, in: calendar) }
+            // No filter at all finds every ride, in either mode.
+            return comparators.isEmpty || (mode == .or ? results.contains(true) : !results.contains(false))
+        }
+        // `fetchRides` is newest first already.
+        if oldestFirst { matches.reverse() }
+        return limit.map { Array(matches.prefix($0)) } ?? matches
+    }
+
+    // The system's reindex (#529). Both rebuild rides and routes: one path, and cheap at a
+    // library's size. Each returns once the rebuild has landed, not just been queued.
+    func reindexEntities(for identifiers: [UUID], indexDescription: CSSearchableIndexDescription) async throws {
+        await persistenceClient.rebuildSearchIndex()
+        await persistenceClient.waitForSearchIndex()
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        await persistenceClient.rebuildSearchIndex()
+        await persistenceClient.waitForSearchIndex()
+    }
+
+    private func rides() async throws -> [RideEntity] {
+        let unitSystem = Self.unitSystem()
+        return try await persistenceClient.fetchRides().map { RideEntity($0, unitSystem: unitSystem) }
+    }
+
+    private static func unitSystem() -> UnitSystem {
+        @SharedReader(.appPreferences) var preferences
+        return preferences.preferredUnit
+    }
+}
+
+/// One condition on a ride's start date, as Shortcuts' "Find Rides" builds it. Every bound is a
+/// calendar day, not an instant: a rider picks rides by day, and a date typed without a time
+/// could otherwise arrive as midnight and drop the end day's rides from "between".
+enum RideDateComparator: Equatable, Sendable {
+    /// Shortcuts' "is".
+    case onDay(Date)
+    /// Before that day starts.
+    case before(Date)
+    /// After that day ends.
+    case after(Date)
+    /// From the first day's start to the last day's end, both days included, in either order.
+    case between(Date, Date)
+
+    func matches(_ date: Date, in calendar: Calendar) -> Bool {
+        let start = { calendar.startOfDay(for: $0) }
+        let end = { (day: Date) in calendar.date(byAdding: .day, value: 1, to: start(day)) ?? day }
+        switch self {
+        case .onDay(let day): return calendar.isDate(date, inSameDayAs: day)
+        case .before(let day): return date < start(day)
+        case .after(let day): return date >= end(day)
+        case .between(let first, let last):
+            return start(min(first, last)) <= date && date < end(max(first, last))
+        }
+    }
+}

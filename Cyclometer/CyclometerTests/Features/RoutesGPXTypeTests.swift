@@ -40,14 +40,14 @@ struct RoutesGPXTypeTests {
     @Test("The filter admits whatever this install binds .gpx to")
     func filterAdmitsTheExtensionBinding() throws {
         let bound = try #require(UTType(filenameExtension: "gpx"))
-        #expect(bound.conforms(toAnyOf: RoutesView.gpxContentTypes),
+        #expect(bound.conforms(toAnyOf: GPXRouteImporter.contentTypes),
                 "a .gpx typed \(bound.identifier) would be greyed out")
     }
 
     /// For a provider that got as far as recognising the markup and no further.
     @Test("The filter admits plain XML")
     func filterAdmitsXML() {
-        #expect(UTType.xml.conforms(toAnyOf: RoutesView.gpxContentTypes))
+        #expect(UTType.xml.conforms(toAnyOf: GPXRouteImporter.contentTypes))
     }
 
     /// The filter is meant to filter again — `.data` was the stopgap while the type the
@@ -55,7 +55,7 @@ struct RoutesGPXTypeTests {
     @Test("The filter excludes files that aren't GPX")
     func filterExcludesOtherFiles() {
         for type: UTType in [.jpeg, .mp3, .pdf, .folder] {
-            #expect(type.conforms(toAnyOf: RoutesView.gpxContentTypes) == false,
+            #expect(type.conforms(toAnyOf: GPXRouteImporter.contentTypes) == false,
                     "\(type.identifier) should not be selectable")
         }
     }

@@ -342,9 +342,11 @@ struct SettingsFeatureTests {
         #expect(store.state.isResumeWhenMovingEnabled == false)
     }
 
-    @Test("Selecting a unit persists it")
+    @Test("Selecting a unit persists it and asks Spotlight to refresh")
     func unitSelectionPersists() async {
         let store = makeStore()
+        let refreshes = LockIsolated(0)
+        store.dependencies.persistenceClient.refreshSearchIndex = { refreshes.withValue { $0 += 1 } }
         #expect(store.state.preferredUnit == .system)
 
         await store.send(.unitSelected(.imperial)) {
@@ -356,6 +358,7 @@ struct SettingsFeatureTests {
             $0.$preferences.withLock { $0.preferredUnit = .metric }
         }
         #expect(store.state.preferredUnit == .metric)
+        #expect(refreshes.value == 2)
     }
 
     /// A combo sensor holding both the Speed and Cadence roles is one physical
