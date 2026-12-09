@@ -1180,3 +1180,15 @@ check proved.
 **Rule.** Before relying on a framework API outside the types it documents, read Apple's reference for it (the
 `app-intents-specialist` skill and its siblings). When writing "verified", name the path that actually ran (warm,
 cold, killed mid-ride). A cold launch is a separate device step: kill the app in the switcher first.
+
+---
+
+## A merge resolution can drop main's lines without a conflict marker (2026-12-09, #678)
+
+**What happened.** Merging main (#703) into `678-share-strava-route` hit a conflict in `AppFeature.State`: main had
+added the #697 launch members and the #691 tab-presentation members right where the branch added
+`isRideOrSummaryUp`. The resolution kept only the branch side. The merge was pushed without building, and CI failed
+with "no member `hasUnfinishedTabPresentation`" and a type-check timeout.
+
+**Rule.** After resolving a merge, run `git diff main HEAD -- <file>` on every conflicted file and read every `-`
+line: each one must be something the branch removes on purpose. Run `build-for-testing` before pushing a merge commit.

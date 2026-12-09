@@ -77,6 +77,34 @@ struct AppFeature {
             activeRide != nil || pendingRideSummary != nil || rideSummary != nil
         }
 
+        // ── Launch (#697) ────────────────────────────────────────────────────────
+        /// Whether the launch's look for a ride a kill left behind (#175) has answered. Until it
+        /// has, the store can't know a ride is in progress.
+        var hasCheckedForResumableRide = false
+        /// A command that would present something, arrived before that answer: the Spotlight
+        /// result, quick action, control or Siri request the app was launched with. Held, and sent
+        /// once the answer is in, so it's decided against the recovered ride rather than racing
+        /// the dashboard's cover onto the screen. The latest wins: a launch comes from one.
+        var heldLaunchIntent: IntentCommand? = nil
+
+        // ── Tab presentations (#691) ─────────────────────────────────────────────
+        /// A tab presentation that something opening from outside the tabs waits on rather than
+        /// close: S15's Edit sheet holding changes, or a sensor prompt.
+        var hasUnfinishedTabPresentation: Bool {
+            rides.hasUnfinishedPresentation || routes.hasUnfinishedPresentation
+                || settings.hasUnfinishedPresentation
+        }
+
+        /// Closes every sheet, alert and picker the tabs have up. The Start Sheet and the
+        /// dashboard's cover present from the root, which can't show over one: they would be left
+        /// set with nothing on screen. Done in the action that presents, so SwiftUI closes the one
+        /// and opens the other in the same update.
+        mutating func closeTabPresentations() {
+            rides.closePresentations()
+            routes.closePresentations()
+            settings.closePresentations()
+        }
+
         // ── Screen power management (#110) ───────────────────────────────────────
         var isForeground: Bool = true
         var isDimmed: Bool = false
