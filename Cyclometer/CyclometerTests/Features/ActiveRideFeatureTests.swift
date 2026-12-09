@@ -2419,6 +2419,59 @@ struct ActiveRideFeatureStateMachineTests {
         }
     }
 
+    /// #700: a widget's detail sheet is the widget's own, so the Finish alert can't close it or
+    /// show over it. Auto-end waits rather than pause the ride behind an alert nobody sees, and
+    /// goes ahead on the first tick after the sheet closes.
+    @Test("Auto-end waits for a widget's detail sheet to close")
+    func autoEndWaitsForWidgetDetailSheet() async {
+        let threshold = ActiveRideFeature.autoEndZeroSpeedSeconds
+        // Built inside `makeStore`'s autoclosure, so its preferences are the quarantined ones.
+        let store = makeStore(
+            state: {
+                var state = ActiveRideFeature.State(recordingState: .active, zeroSpeedSeconds: threshold - 1)
+                state.isWidgetDetailPresented = true
+                return state
+            }(),
+            isAutoPauseEnabled: false
+        )
+
+        await store.send(.elapsedTick) {
+            $0.elapsedSeconds = 1
+            $0.zeroSpeedSeconds = threshold
+        }
+        // Held: the ride stays active and no alert is raised.
+        await store.receive(.autoEndTriggered)
+
+        await store.send(.widgetDetailPresentationChanged(false)) {
+            $0.isWidgetDetailPresented = false
+        }
+        await store.send(.elapsedTick) {
+            $0.elapsedSeconds = 2
+            $0.zeroSpeedSeconds = threshold + 1
+        }
+        await store.receive(.autoEndTriggered) {
+            $0.recordingState = .paused
+            $0.pausedAt = testDate
+            $0.pauses = [RidePause(startedAt: testDate, endedAt: nil, isAuto: false)]
+        }
+        await store.receive(\.trackRecorder.pauseRecording)
+        await store.receive(.finishTapped) {
+            $0.finishAlert = AlertState {
+                TextState("Finish Ride")
+            } actions: {
+                ButtonState(role: .destructive, action: .confirmFinish) {
+                    TextState("Finish")
+                }
+                ButtonState(role: .cancel) {
+                    TextState("Cancel")
+                }
+            }
+        }
+        await store.receive(\.calibration.suspensionChanged) {
+            $0.calibration.isSuspended = true
+        }
+    }
+
     @Test("Auto-end does not trigger one tick below the threshold")
     func autoEndDoesNotTriggerBelowThreshold() async {
         let threshold = ActiveRideFeature.autoEndZeroSpeedSeconds

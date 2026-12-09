@@ -1058,7 +1058,12 @@ struct ActiveRideFeature {
             case .finishAlert:
                 return .none
             case .autoEndTriggered:
-                guard state.recordingState == .active else { return .none }
+                // Held while a widget's detail sheet is up (#700): the sheet is the widget's own,
+                // so the Finish alert can't close it and can't show over it, and the ride would
+                // pause behind an alert nobody sees, which also holds off every auto-resume. The
+                // ride stays active and still stopped, so the next tick after the sheet closes
+                // tries again.
+                guard state.recordingState == .active, !state.isWidgetDetailPresented else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))
             case .autoPauseTriggered:
