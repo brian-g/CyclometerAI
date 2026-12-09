@@ -29,7 +29,7 @@ struct StravaRoutesList: View {
                 ContentUnavailableView {
                     Label("No Routes on Strava", systemImage: RouteLibrary.symbolName)
                 } description: {
-                    Text(store.isMissingPrivateRoutes ? Self.privateRoutesMessage : "Routes you make on Strava appear here.")
+                    Text(store.isMissingPrivateRoutes ? StravaRoutesFeature.privateRoutesMessage : "Routes you make on Strava appear here.")
                 }
             } else if items.isEmpty && !store.lastReadFailed {
                 // The first read only. After a failure the list stays, so Try Again or a pull to
@@ -126,8 +126,6 @@ struct StravaRoutesList: View {
         }
     }
 
-    static let privateRoutesMessage = "Private routes need permission to view them. Reconnect Strava in Settings to allow it."
-
     @ViewBuilder
     private var footer: some View {
         Section {
@@ -145,7 +143,7 @@ struct StravaRoutesList: View {
                 .frame(maxWidth: .infinity)
             }
             if store.isMissingPrivateRoutes {
-                Text(Self.privateRoutesMessage)
+                Text(StravaRoutesFeature.privateRoutesMessage)
                     .font(.footnote)
                     .foregroundStyle(Color.cyTextSecondary)
                     .multilineTextAlignment(.center)

@@ -25,14 +25,24 @@ struct AccountsView: View {
     }
 }
 
-/// Also what a disconnected account shows: Strava's button alone, with no explanation or footer.
+/// Also what a disconnected account shows: Strava's button alone, with no explanation or footer,
+/// unless S12.1 was opened for a reason (#678), which shows under it.
 private struct NotConnectedContent: View {
     let store: StoreOf<AccountsFeature>
 
     var body: some View {
-        ConnectWithStravaButton(store: store)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
+        VStack(spacing: Spacing.md) {
+            ConnectWithStravaButton(store: store)
+            if let reason = store.connectReason {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(Color.cyTextSecondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, Spacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
     }
 }
 
@@ -213,9 +223,11 @@ private struct ConnectWithStravaButton: View {
 private func previewStore(
     account: ConnectedService?,
     athlete: StravaAthlete? = nil,
-    uploads: [StravaWorkItem] = []
+    uploads: [StravaWorkItem] = [],
+    connectReason: String? = nil
 ) -> StoreOf<AccountsFeature> {
     var state = AccountsFeature.State()
+    state.connectReason = connectReason
     state.$preferences.withLock { $0.connectedServices = account.map { [$0] } ?? [] }
     state.athlete = athlete
     state.fetchedUploads = uploads
@@ -248,6 +260,10 @@ private func previewAccount(scopes: Set<String> = Set(StravaConfig.requestedScop
 
 #Preview("Not connected") {
     NavigationStack { AccountsView(store: previewStore(account: nil)) }
+}
+
+#Preview("Not connected, shared route waiting") {
+    NavigationStack { AccountsView(store: previewStore(account: nil, connectReason: AccountsFeature.sharedRouteReason)) }
 }
 
 #Preview("Disconnected by Strava") {

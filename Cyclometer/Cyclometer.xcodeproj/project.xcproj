@@ -56,6 +56,17 @@
             "UI/DesignSystem/Spacing.swift",
             "UI/DesignSystem/Typography.swift",
           ],
+        }, {
+          "target": "CyclometerShareExtension",
+          "inclusions": [
+            "App/Logger+Cyclometer.swift",
+            "Assets.xcassets",
+            "Clients/SharedRouteInbox/SharedRouteInbox.swift",
+            "Clients/Strava/StravaRouteLink.swift",
+            "Features/Routes/RouteLibrary.swift",
+            "Features/Routes/ShareExtension/ShareRouteView.swift",
+            "UI/Components/SheetCloseButton/SheetCloseButton.swift",
+          ],
         },
       ],
     },
@@ -76,6 +87,20 @@
         },
       ],
     }, {
+      "kind": "folder",
+      "path": "CyclometerShare",
+      "target-membership": [
+        "CyclometerShareExtension",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "CyclometerShareExtension",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    }, {
       "kind": "group",
       "name": "Frameworks",
       "children": [
@@ -90,6 +115,7 @@
         { "path": "<PRODUCTS>/CyclometerTests.xctest", "id": "D323C3442FC5F27800D4D471", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/CyclometerUITests.xctest", "id": "D323C34E2FC5F27800D4D471", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/CyclometerWidgetsExtension.appex", "id": "D32CD538307BBD7A00B6F931", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Cyclometer/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/CyclometerShareExtension.appex", "id": "D3A67801307BBD7A00B6F931", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Cyclometer/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
@@ -101,6 +127,7 @@
       "product-type": "application",
       "dependencies": [
         "CyclometerWidgetsExtension",
+        "CyclometerShareExtension",
       ],
       "build-phases": [
         "compile-sources",
@@ -234,6 +261,40 @@
           "@executable_path/../../Frameworks",
         ],
         "PRODUCT_BUNDLE_IDENTIFIER": "xyz.acmeapps.ride.widgets",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SKIP_INSTALL": "YES",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
+        "TARGETED_DEVICE_FAMILY": "1",
+      },
+    }, {
+      "name": "CyclometerShareExtension",
+      "id": "D3A67800307BBD7A00B6F931",
+      "product": "Products/CyclometerShareExtension.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "build-settings": {
+        "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS": "CyclometerShare/CyclometerShare.entitlements",
+        "CODE_SIGN_STYLE": "Automatic",
+        "DEVELOPMENT_TEAM": "R57AHL4XS9",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "CyclometerShare/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Acme Ride",
+        "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+        ],
+        "PRODUCT_BUNDLE_IDENTIFIER": "xyz.acmeapps.ride.share",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SKIP_INSTALL": "YES",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",

@@ -19,6 +19,9 @@ import Foundation
 /// Connect button until it answered, offline for as long as the request takes to time out.
 @Reducer
 struct AccountsFeature {
+    /// `connectReason` when a route shared from Strava waits on a connect (#678).
+    static let sharedRouteReason = "Connect Strava to open the route you shared."
+
     @Dependency(\.stravaAuth) var stravaAuth
     @Dependency(\.strava) var strava
     @Dependency(\.persistenceClient) var persistenceClient
@@ -33,6 +36,9 @@ struct AccountsFeature {
         var athlete: StravaAthlete?
         /// While sign-in is showing, so a second tap doesn't start another.
         var isConnecting = false
+        /// Why S12.1 was opened for the rider, under the Connect button: set when a route shared
+        /// from Strava is waiting on a connect (#678).
+        var connectReason: String?
         @Presents var alert: AlertState<Action.Alert>?
         /// The rides on their way to Strava or failed, as read when the screen appeared (#632).
         var fetchedUploads: [StravaWorkItem] = []

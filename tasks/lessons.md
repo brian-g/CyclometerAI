@@ -1126,6 +1126,17 @@ or two.
 
 ---
 
+## A new snapshot suite needs a CI decision (2026-11-30, #678)
+
+**What happened.** I added `ShareRouteSnapshotTests` (a glass close button, drawn in the key window), recorded its
+references on the local test simulator, and pushed. CI ran it and both images failed on the runner.
+
+**Why I missed it.** The testing rule says snapshot suites are skipped in CI, and I took that as automatic. It isn't:
+`.github/workflows/tests.yml` lists each skipped suite by name, and some snapshot suites (AddWidgetSheet's) run
+there on purpose.
+
+**Rule.** When adding a snapshot suite, decide whether CI runs it, and if not, add it to the workflow's
+`-skip-testing` list in the same commit. Glass or key-window suites go on the list.
 ## Splitting an action across a `.send` changes what the view sees in between (2026-12-01, #524)
 
 **What happened.** For End Ride I moved the ride's finish into a new action, `finishConfirmed`, and had the Finish alert's
@@ -1169,3 +1180,15 @@ check proved.
 **Rule.** Before relying on a framework API outside the types it documents, read Apple's reference for it (the
 `app-intents-specialist` skill and its siblings). When writing "verified", name the path that actually ran (warm,
 cold, killed mid-ride). A cold launch is a separate device step: kill the app in the switcher first.
+
+---
+
+## A merge resolution can drop main's lines without a conflict marker (2026-12-09, #678)
+
+**What happened.** Merging main (#703) into `678-share-strava-route` hit a conflict in `AppFeature.State`: main had
+added the #697 launch members and the #691 tab-presentation members right where the branch added
+`isRideOrSummaryUp`. The resolution kept only the branch side. The merge was pushed without building, and CI failed
+with "no member `hasUnfinishedTabPresentation`" and a type-check timeout.
+
+**Rule.** After resolving a merge, run `git diff main HEAD -- <file>` on every conflicted file and read every `-`
+line: each one must be something the branch removes on purpose. Run `build-for-testing` before pushing a merge commit.
