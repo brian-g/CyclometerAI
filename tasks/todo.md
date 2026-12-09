@@ -4155,3 +4155,4 @@ Plan:
 - Accepted cost: a rider with auto-pause off who leaves a detail sheet open isn't auto-ended until it closes.
 - Unchanged: End Ride's intent is still ignored over a detail sheet (#691).
 - Full `CyclometerTests`: 3220 passed, 9 skipped, 1 failed: the new test, which built its state outside `makeStore`'s quarantined preferences (auto-pause on); fixed, `ActiveRideFeatureStateMachineTests` passes.
+- Review (`/code-review --fix`): auto-end now fires only on a second that counted as stopped. A held count stays at or past 300, and a second GPS kept off it (frozen wheel, #623) would otherwise auto-end a rider pulling away just after closing the sheet. Test: `FrozenWheelAutoPauseTests.heldAutoEndWaitsOutTheVeto`.

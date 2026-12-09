@@ -44,7 +44,8 @@ struct FrozenWheelAutoPauseTests {
     /// - Parameter pause: nil for a ride riding at 3 m/s; otherwise the ride is paused that way,
     ///   the wheel the source and reading 0.
     private func makeStore(
-        pause: Pause? = nil, isResumeWhenMovingEnabled: Bool = false, isAutoPauseEnabled: Bool = true
+        pause: Pause? = nil, isResumeWhenMovingEnabled: Bool = false, isAutoPauseEnabled: Bool = true,
+        zeroSpeedSeconds: Int = 0
     ) -> TestStoreOf<ActiveRideFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
@@ -57,6 +58,7 @@ struct FrozenWheelAutoPauseTests {
             }
             var state = ActiveRideFeature.State(recordingState: pause == nil ? .active : .paused)
             state.isAutoPaused = pause == .auto
+            state.zeroSpeedSeconds = zeroSpeedSeconds
             state.speed = SpeedFeature.State(
                 speedMPS: pause == nil ? 3.0 : 0,
                 activeSpeedSource: .bleWheel,
@@ -214,6 +216,22 @@ struct FrozenWheelAutoPauseTests {
             #expect(store.state.zeroSpeedSeconds == 0)
         }
         #expect(paused.isEmpty)
+    }
+
+    @Test("An auto-end a detail sheet held doesn't fire on a second GPS keeps off the count (#700)")
+    func heldAutoEndWaitsOutTheVeto() async {
+        // Stopped past auto-end's threshold with a widget's detail sheet up, so auto-end is held.
+        let store = makeStore(isAutoPauseEnabled: false, zeroSpeedSeconds: ActiveRideFeature.autoEndZeroSpeedSeconds)
+        await store.send(.widgetDetailPresentationChanged(true))
+        // The rider pulls away with it still up, then closes it: the wheel reads 0 throughout,
+        // GPS has them moving.
+        let pullingAway = [Second](repeating: (0, (3.0, 2.0)), count: 5)
+        let sheetUp = await replay(Array(pullingAway.prefix(2)), on: store)
+        await store.send(.widgetDetailPresentationChanged(false))
+        let sheetClosed = await replay(Array(pullingAway.dropFirst(2)), on: store)
+        #expect(sheetUp.isEmpty)
+        #expect(sheetClosed.isEmpty)
+        #expect(store.state.finishAlert == nil)
     }
 
     // MARK: - Auto-resume (#643)
