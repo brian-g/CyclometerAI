@@ -110,6 +110,7 @@ struct RideControlCommandTests {
 
     private func makeStore(
         _ recordingState: RideRecordingState?,
+        isAutoPaused: Bool = false,
         isDashboardPresented: Bool = true,
         onFinalizeRide: @escaping @Sendable (UUID, Date, RideSummaryUpdate, URL?, Bool) -> Void = { _, _, _, _, _ in }
     ) -> TestStoreOf<AppFeature> {
@@ -119,7 +120,9 @@ struct RideControlCommandTests {
         } operation: {
             TestStore(
                 initialState: AppFeature.State(
-                    activeRide: recordingState.map { ActiveRideFeature.State(recordingState: $0) },
+                    activeRide: recordingState.map {
+                        ActiveRideFeature.State(recordingState: $0, isAutoPaused: isAutoPaused)
+                    },
                     isDashboardPresented: recordingState != nil && isDashboardPresented
                 )
             ) {
@@ -234,6 +237,25 @@ struct RideControlCommandTests {
         }
         #expect(finished.state.pendingRideSummary?.rideId == rideId)
         await finished.skipInFlightEffects(strict: false)
+    }
+
+    /// #686: an auto-paused ride used to resume behind End's alert as the rider walked off, so Finish
+    /// then ended a moving ride. Calibration's suspension flipped, and its forwarded `.send` landed
+    /// after the ride was gone: an `ifLet` warning, which fails this store.
+    @Test("Walking off an auto-paused ride at End's alert, then Finish, finishes a paused ride")
+    func endsAlertOverAnAutoPauseFinishesPaused() async {
+        let store = makeStore(.paused, isAutoPaused: true, isDashboardPresented: false)
+        store.exhaustivity = .off
+        await store.send(.intent(.endRide))
+        await store.receive(\.activeRide.endRequested)
+        await store.send(.activeRide(.speed(.bleSpeedReceived(ActiveRideFeature.movingSpeedMPS))))
+        #expect(store.state.activeRide?.recordingState == .paused)
+
+        await store.send(.activeRide(.finishAlert(.presented(.confirmFinish)))) {
+            $0.activeRide = nil
+            $0.isDashboardPresented = false
+        }
+        await store.skipInFlightEffects(strict: false)
     }
 }
 
