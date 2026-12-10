@@ -3,10 +3,10 @@ import Foundation
 import Testing
 @testable import Cyclometer
 
-/// Start Ride and End Ride from an intent over a tab's own sheet, alert or picker (#691). The Start
-/// Sheet and the dashboard's cover present from the root, which can't show over one. Each closes it
-/// in the same action, or, over one holding the rider's unfinished work, does nothing at all. Either
-/// way nothing is left set with nothing on screen.
+/// Start Ride and End Ride from an intent, and auto-end (#711), over a tab's own sheet, alert or
+/// picker (#691). The Start Sheet and the dashboard's cover present from the root, which can't show
+/// over one. Each closes it in the same action, or, over one holding the rider's unfinished work,
+/// does nothing at all (auto-end waits). Either way nothing is left set with nothing on screen.
 @MainActor
 @Suite("Intents over a tab's presentation")
 struct TabPresentationIntentTests {
@@ -377,6 +377,51 @@ struct TabPresentationIntentTests {
 
         await store.send(.intent(.endRide))
         await store.receive(\.activeRide.endRequested)
+        #expect(store.state.activeRide?.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    // MARK: - Auto-end (#711)
+
+    /// Auto-end raises the Finish alert with no rider at the screen. With the dashboard minimized
+    /// the alert would be set with nothing on screen, and the ride paused behind it.
+    @Test("Auto-end with the dashboard minimized closes the tab's presentation and opens it on the Finish alert",
+          arguments: Closable.allCases)
+    func autoEndOpensAMinimizedDashboard(_ presentation: Closable) async {
+        let store = makeRideStore(.active, tabs: presentation.open(in:))
+
+        await store.send(.activeRide(.autoEndTriggered))
+        await store.receive(\.activeRide.finishTapped)
+
+        #expect(store.state.isDashboardPresented)
+        #expect(!presentation.isOpen(in: store.state))
+        #expect(store.state.activeRide?.recordingState == .paused)
+        #expect(store.state.activeRide?.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    /// The dashboard can't open over the rider's unfinished work, so auto-end waits, as it does over
+    /// a widget's detail sheet (#700). Minimized from on top of it, the way a rider gets there.
+    @Test("Over the rider's unfinished work, auto-end waits, and goes ahead once it's closed",
+          arguments: Unfinished.allCases)
+    func autoEndWaitsOnUnfinishedWork(_ presentation: Unfinished) async {
+        let store = makeRideStore(.active, isDashboardPresented: true, tabs: presentation.open(in:))
+        await store.send(.dashboardDismissed)
+        #expect(store.state.activeRide?.isFinishAlertBlocked == true)
+
+        await store.send(.activeRide(.autoEndTriggered))
+        await store.finish()
+        #expect(!store.state.isDashboardPresented)
+        #expect(presentation.isOpen(in: store.state))
+        #expect(store.state.activeRide?.recordingState == .active)
+        #expect(store.state.activeRide?.finishAlert == nil)
+
+        await store.send(presentation.closeAction(in: store.state))
+        #expect(store.state.activeRide?.isFinishAlertBlocked == false)
+        await store.send(.activeRide(.autoEndTriggered))
+        await store.receive(\.activeRide.finishTapped)
+        #expect(store.state.isDashboardPresented)
+        #expect(store.state.activeRide?.recordingState == .paused)
         #expect(store.state.activeRide?.finishAlert != nil)
         await store.skipInFlightEffects(strict: false)
     }

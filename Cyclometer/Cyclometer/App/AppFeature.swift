@@ -105,6 +105,15 @@ struct AppFeature {
             settings.closePresentations()
         }
 
+        /// The ride's Finish alert is set. It belongs to the dashboard, so it's on screen only
+        /// with the dashboard up, which `AppFeature` sees to (#711).
+        var isFinishAlertRaised: Bool { activeRide?.finishAlert != nil }
+        /// The minimized dashboard can't open for the Finish alert: a tab's sheet holds the rider's
+        /// unfinished work (`openDashboardFromOutside`). Auto-end waits while it does (#711).
+        var isFinishAlertBlocked: Bool {
+            activeRide != nil && !isDashboardPresented && hasUnfinishedTabPresentation
+        }
+
         // ── Screen power management (#110) ───────────────────────────────────────
         var isForeground: Bool = true
         var isDimmed: Bool = false
@@ -917,6 +926,16 @@ struct AppFeature {
         .ifLet(\.onboarding, action: \.onboarding) {
             OnboardingFeature()
         }
+        // A Finish alert raised with the dashboard minimized, as auto-end does with no rider at the
+        // screen, opens the dashboard (#711). Left down, the alert would be set with nothing on
+        // screen, and the ride paused behind it: Resume When Moving waits for it to close. Inside
+        // `isDashboardVisible`'s, so screen ownership sees the dashboard it opens.
+        .onChange(of: \.isFinishAlertRaised) { _, isRaised in
+            Reduce { state, _ in
+                if isRaised { Self.openDashboardFromOutside(&state) }
+                return .none
+            }
+        }
         // The inputs to `isDashboardVisible` change from several places, but the
         // derived value flips rarely — so screen ownership is forwarded on the
         // transition rather than recomputed at every call site. Placed after both
@@ -927,6 +946,18 @@ struct AppFeature {
             Reduce { _, _ in
                 .send(.screenVisibilityChanged(isVisible))
             }
+        }
+
+        // When the dashboard can't open for the Finish alert, auto-end waits instead
+        // (`ActiveRideFeature.autoEndTriggered`, #711). Last, and kept in step rather than
+        // `.onChange`d: the tabs' `Scope`s above are outside the chain an `.onChange` wraps, so a
+        // tab's sheet closing would go unseen there.
+        Reduce { state, _ in
+            let isBlocked = state.isFinishAlertBlocked
+            if let wasBlocked = state.activeRide?.isFinishAlertBlocked, wasBlocked != isBlocked {
+                state.activeRide?.isFinishAlertBlocked = isBlocked
+            }
+            return .none
         }
     }
 
@@ -940,7 +971,8 @@ struct AppFeature {
         dropPendingSharedRoute(&state)
     }
 
-    /// Opens the minimized dashboard for an intent, which can arrive over a tab's sheet (#691).
+    /// Opens the minimized dashboard for an intent, or for a Finish alert raised with it down, as
+    /// auto-end does (#711). Either can arrive over a tab's sheet (#691).
     /// The sheet is closed first, as the cover can't present over it. A sheet holding the rider's
     /// unfinished work keeps the dashboard down instead. Returns whether the dashboard is up.
     @discardableResult

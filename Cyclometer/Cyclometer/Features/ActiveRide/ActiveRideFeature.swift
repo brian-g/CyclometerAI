@@ -558,6 +558,9 @@ struct ActiveRideFeature {
         /// A widget's detail sheet is up (UX.md §S05). The sheet is the widget's own (`WidgetDetail`),
         /// which reports it here so End Ride's intent can tell (#691).
         var isWidgetDetailPresented = false
+        /// The Finish alert has nowhere to show: the dashboard is minimized, and a tab's sheet holding
+        /// the rider's unfinished work keeps it from opening (#711). Set by `AppFeature`.
+        var isFinishAlertBlocked = false
         /// Any of the dashboard's sheets is up. The Finish alert can't show over one (#691).
         var isShowingSheet: Bool {
             isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented
@@ -1062,8 +1065,10 @@ struct ActiveRideFeature {
                 // so the Finish alert can't close it and can't show over it, and the ride would
                 // pause behind an alert nobody sees, which also holds off every auto-resume. The
                 // ride stays active and still stopped, so the next tick after the sheet closes
-                // tries again.
-                guard state.recordingState == .active, !state.isWidgetDetailPresented else { return .none }
+                // tries again. Held the same way while the dashboard is minimized and can't open
+                // (#711): `AppFeature` opens it for the alert otherwise.
+                guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked
+                else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))
             case .autoPauseTriggered:
