@@ -6,7 +6,7 @@ import SwiftUI
 private let logger = Logger.cyclometer(.routes)
 
 /// S05.1 — Start Ride sheet. Global (app-level) setup screen: the ride's route — which S05.2,
-/// pushed on the sheet's own stack, changes — the Phase 2 bike placeholder, the weather where the
+/// pushed on the sheet's own stack, changes — the weather where the
 /// ride starts over the hours it will take (#149, #559), and a live Sensors group. Presented by `AppFeature` via `@Presents`; the "Start Ride" CTA bubbles up as
 /// `.delegate(.startRide)`, carrying the route, for the parent to begin the ride.
 ///

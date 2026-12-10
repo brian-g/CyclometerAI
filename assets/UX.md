@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-10 — §S05.1 (#709): the Bike row isn't shown until Phase 2 builds the bike picker; Design.sketch's frame still draws it.  
 **Updated:** 2026-11-30 — §S19 From the share sheet, §S20 and §S12.1 (#678): Acme Ride is a share-sheet destination for a Strava route link. The extension says "Route Ready — Open Acme Ride to see it." (iOS won't let it open the app), and the app opens the route's S20 from the Strava tab when it next becomes active, within ten minutes. Not connected: S12.1 first, with "Connect Strava to open the route you shared." under the button. Any other link: "Can't Open This".  
 **Updated:** 2026-11-30 — §S10 can't be swiped away (#670): only Finish Ride sends the ride (and saves the title, notes and Sync To defaults); Delete throws it away. No grabber.  
 **Updated:** 2026-11-29 — §S12.1 and §S10 (#669): a Strava sign-in missing a scope says so at once, with Sign In Again; one without “Upload your activities” isn't saved.  
