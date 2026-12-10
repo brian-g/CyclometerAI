@@ -1285,6 +1285,9 @@ receive. The code is `Models/SensorHealth.swift` (`SensorHealthReport`, `SensorH
   so a sensor without `0x180F` is cleared by a clean ride. One that never shows up keeps its
   previous verdict, so a dead cell that never connects is not cleared.
 - It is surfaced on S05.1 (the next ride's Start sheet) and S10 (UX.md).
+  S05.1 hides a radar's low-battery verdict while the radar is connected and reads above 20% (#707):
+  every supported Varia has a rechargeable Li-ion cell with a fuel gauge, which does not sag like a
+  coin cell, so a high reading means it was charged. The saved verdict is left as it is, for S10.
 - Mid-ride, `SensorHealthFeature` also keeps each role's live status (`.active`, HR: notifying), for
   S05's Sensors button and sheet (#464, #466): a device is missing while any of its roles isn't
   active, and low while connected once its ride minimum above is at or below 20%. Low latches for

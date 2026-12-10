@@ -421,7 +421,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
   - Status (Connected, Searching)
   - Icon and tint per sensor type, shared with S11 (`SensorRowStyle`)
   - When Connected, the battery level if supported
-  - A warning under the row when the sensor's last ride flagged it (#391): "LOW BATTERY ON LAST RIDE", or "UNRELIABLE CONNECTION ON LAST RIDE — CHECK BATTERY OR MOUNT". Shown full width under the row in `cyRatingBad`, whatever the status. It comes from the last ride and not from this sheet, because a sagging cell reads high at rest. See BLE.md §14.5
+  - A warning under the row when the sensor's last ride flagged it (#391): "LOW BATTERY ON LAST RIDE", or "UNRELIABLE CONNECTION ON LAST RIDE — CHECK BATTERY OR MOUNT". Shown full width under the row in `cyRatingBad`, whatever the status. It comes from the last ride and not from this sheet, because a sagging cell reads high at rest. The one exception is the radar, whose rechargeable cell doesn't sag: while it is connected and reads above 20%, its low-battery warning is hidden (#707). See BLE.md §14.5
 
 **One row per paired role, whatever its connection state.** The list is built from the durable records, not
 from live client status: a rider setting up a ride needs to see that the strap they paired is the one about
