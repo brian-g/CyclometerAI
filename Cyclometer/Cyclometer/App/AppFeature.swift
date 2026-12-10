@@ -971,7 +971,8 @@ struct AppFeature {
         dropPendingSharedRoute(&state)
     }
 
-    /// Opens the minimized dashboard for an intent, which can arrive over a tab's sheet (#691).
+    /// Opens the minimized dashboard for an intent, or for a Finish alert raised with it down, as
+    /// auto-end does (#711). Either can arrive over a tab's sheet (#691).
     /// The sheet is closed first, as the cover can't present over it. A sheet holding the rider's
     /// unfinished work keeps the dashboard down instead. Returns whether the dashboard is up.
     @discardableResult
