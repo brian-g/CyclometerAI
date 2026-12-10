@@ -4157,3 +4157,17 @@ Plan:
 - Full `CyclometerTests`: 3745 test cases passed (3220 tests by the xcresult's count, which counts a parameterized test once), 9 skipped, 1 failed: the new test, which built its state outside `makeStore`'s quarantined preferences (auto-pause on); fixed, `ActiveRideFeatureStateMachineTests` passes.
 - Review (`/code-review --fix`): auto-end now fires only on a second that counted as stopped. A held count stays at or past 300, and a second GPS kept off it (frozen wheel, #623) would otherwise auto-end a rider pulling away just after closing the sheet. Test: `FrozenWheelAutoPauseTests.heldAutoEndWaitsOutTheVeto`.
 - After the review fix: full `CyclometerTests` 3748 test cases passed, 10 expected failures, 9 skipped, 0 failed. Filed #711 (auto-end with the dashboard minimized, pre-existing).
+
+---
+
+## #711 Auto-end with the dashboard minimized (branch `fix/711-auto-end-minimized-dashboard`)
+
+- [x] 1. `AppFeature`: when `activeRide.finishAlert` is raised with the dashboard down, `openDashboardFromOutside` (`.onChange`, so any way of raising it is covered).
+- [x] 2. `AppFeature` keeps `ActiveRideFeature.State.isFinishAlertBlocked` in step (minimized, and a tab's unfinished work keeps the dashboard down) from a last `Reduce`; `.autoEndTriggered` holds while it's set, as for a detail sheet (#700).
+- [x] 3. `TestStore` tests (in `TabPresentationIntentTests`): minimized auto-end opens the dashboard with the alert, closing a tab's sheet; over unfinished work auto-end is held; once that work closes, the next tick auto-ends and opens it.
+- [x] 4. Brian ran it on device (auto-pause off, minimize, stop > 5 min: dashboard comes up on the alert).
+
+### Review
+- First full run: `autoEndWaitsOnUnfinishedWork` failed for all three cases: the blocked flag never cleared. `.onChange` wraps only the `Reduce`/`.ifLet` chain, not the tabs' `Scope`s before it, so a tab's sheet closing was already applied when the chain ran and no change was seen. The flag is now kept in step by a `Reduce` at the end of the body; the alert's `.onChange` stays (the ride is inside the chain), moved inside `isDashboardVisible`'s.
+- `TabPresentationIntentTests`: 77 passed. Full `CyclometerTests`: 3764 test cases passed, 10 expected failures, 9 skipped, 0 failed.
+- The unfinished-work hold wasn't tried on device (only the minimized path was).
