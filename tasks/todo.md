@@ -4171,3 +4171,6 @@ Plan:
 - First full run: `autoEndWaitsOnUnfinishedWork` failed for all three cases: the blocked flag never cleared. `.onChange` wraps only the `Reduce`/`.ifLet` chain, not the tabs' `Scope`s before it, so a tab's sheet closing was already applied when the chain ran and no change was seen. The flag is now kept in step by a `Reduce` at the end of the body; the alert's `.onChange` stays (the ride is inside the chain), moved inside `isDashboardVisible`'s.
 - `TabPresentationIntentTests`: 77 passed. Full `CyclometerTests`: 3764 test cases passed, 10 expected failures, 9 skipped, 0 failed.
 - The unfinished-work hold wasn't tried on device (only the minimized path was).
+- Review (`/code-review --fix`): `openDashboardFromOutside`'s doc names the Finish alert as a caller. Two findings declined by decision:
+  - The hold (here and #700's detail sheet) keeps the ride active while blocked, so a sheet left up overnight records the night. Kept: hold, not auto-pause.
+  - Share GPX (`ShareLink`) and the Strava sign-in aren't reducer state, so `openDashboardFromOutside` can't close them and auto-end over one leaves the alert off screen (End Ride's intent has had this since #691). Skipped: minimized + one left up 5+ min + auto-pause off.
