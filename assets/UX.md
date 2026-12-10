@@ -402,7 +402,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
 - Group: Ride Setup
   - Route picker
   - Turn-by-Turn toggle, directly under the route and only while one is chosen (#197 review). Remembered as the next ride's starting point (`AppPreferences.isTurnByTurnEnabled`), on until the rider first turns it off. Off, the route is drawn on the map but not followed: no turn instruction, no off-route banner
-  - Bike picker (Phase 2) — selecting a bike selects its sensors, so the sensor list below follows this control, and the wheel circumference follows from whichever speed sensor that bike carries. See DataModel.md §3.9
+  - Bike picker (Phase 2), not shown until bikes exist (#709) — selecting a bike selects its sensors, so the sensor list below follows this control, and the wheel circumference follows from whichever speed sensor that bike carries. See DataModel.md §3.9
 
 - Group: Weather (#149), between Ride Setup and Sensors
   - Where: at the chosen route's start (its first point, as §S20), wherever the rider is now (#559); with no route, at the rider's position. Choosing a different route on S05.2 fetches it again, showing the loading state until it lands; re-choosing the same route keeps what is shown. A route whose start can't be read reads "Weather unavailable", never the rider's weather in its place. The exception is a Strava route (Phase 2): none of its points are sent to WeatherKit (PRD §8.12, OQ-S4), so its weather is at the rider's position, as with no route

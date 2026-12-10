@@ -12,7 +12,6 @@ struct StartSheetView: View {
         NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
             List {
                 Section("Ride Setup") {
-                    LabeledContent("Bike") { Text(NewRideDemoData.bikeName) }
                     // `routePicker` opens S05.2 with the sheet's answer checked.
                     NavigationLink(state: store.routePicker) {
                         ActiveRouteRow(routeName: store.route?.name)
