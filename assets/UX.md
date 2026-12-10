@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-10 — §S05.1 (#709): the Bike row isn't shown until Phase 2 builds the bike picker; Design.sketch's frame still draws it.  
 **Updated:** 2026-11-30 — §S19 From the share sheet, §S20 and §S12.1 (#678): Acme Ride is a share-sheet destination for a Strava route link. The extension says "Route Ready — Open Acme Ride to see it." (iOS won't let it open the app), and the app opens the route's S20 from the Strava tab when it next becomes active, within ten minutes. Not connected: S12.1 first, with "Connect Strava to open the route you shared." under the button. Any other link: "Can't Open This".  
 **Updated:** 2026-11-30 — §S10 can't be swiped away (#670): only Finish Ride sends the ride (and saves the title, notes and Sync To defaults); Delete throws it away. No grabber.  
 **Updated:** 2026-11-29 — §S12.1 and §S10 (#669): a Strava sign-in missing a scope says so at once, with Sign In Again; one without “Upload your activities” isn't saved.  
@@ -402,7 +403,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
 - Group: Ride Setup
   - Route picker
   - Turn-by-Turn toggle, directly under the route and only while one is chosen (#197 review). Remembered as the next ride's starting point (`AppPreferences.isTurnByTurnEnabled`), on until the rider first turns it off. Off, the route is drawn on the map but not followed: no turn instruction, no off-route banner
-  - Bike picker (Phase 2) — selecting a bike selects its sensors, so the sensor list below follows this control, and the wheel circumference follows from whichever speed sensor that bike carries. See DataModel.md §3.9
+  - Bike picker (Phase 2), not shown until bikes exist (#709) — selecting a bike selects its sensors, so the sensor list below follows this control, and the wheel circumference follows from whichever speed sensor that bike carries. See DataModel.md §3.9
 
 - Group: Weather (#149), between Ride Setup and Sensors
   - Where: at the chosen route's start (its first point, as §S20), wherever the rider is now (#559); with no route, at the rider's position. Choosing a different route on S05.2 fetches it again, showing the loading state until it lands; re-choosing the same route keeps what is shown. A route whose start can't be read reads "Weather unavailable", never the rider's weather in its place. The exception is a Strava route (Phase 2): none of its points are sent to WeatherKit (PRD §8.12, OQ-S4), so its weather is at the rider's position, as with no route

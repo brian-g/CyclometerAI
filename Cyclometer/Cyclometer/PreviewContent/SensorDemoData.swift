@@ -5,10 +5,6 @@
 
 import Foundation
 
-struct NewRideDemoData {
-    static let bikeName = "Road Bike"
-}
-
 /// Discovered devices for the Settings → Sensors previews. The screen is driven by
 /// live BLE discovery, and previews resolve dependencies to `liveValue` unless told
 /// otherwise, so previews inject these through stub clients rather than seeding
