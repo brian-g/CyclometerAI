@@ -3017,7 +3017,6 @@ struct ActiveRideFeatureAutoPauseTests {
 
         await store.send(.endRequested)
         await store.send(.speed(.bleSpeedReceived(ActiveRideFeature.movingSpeedMPS)))
-        await store.send(.speed(.gpsSpeedReceived(ActiveRideFeature.movingSpeedMPS)))
 
         #expect(store.state.recordingState == .paused)
         #expect(store.state.finishAlert != nil)

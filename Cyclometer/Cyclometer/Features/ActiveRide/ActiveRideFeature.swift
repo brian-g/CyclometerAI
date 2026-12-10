@@ -467,8 +467,9 @@ struct ActiveRideFeature {
         var gpsMovingVetoSeconds: Int = 0
         /// Fixes in a row, this pause, for which `isGPSMoving` held: what lets GPS resume a pause
         /// the wheel's zero is keeping, at `gpsResumeFixCount` (#643). Any other fix resets it, as
-        /// does a fix while GPS couldn't resume the pause (`canGPSResumeFrozenWheel`) and one that
-        /// arrives more than `movingGPSFixMaxAge` after the last.
+        /// does a fix while the pause can't auto-resume (behind the Finish alert, #686) or GPS
+        /// couldn't resume it (`canGPSResumeFrozenWheel`), and one that arrives more than
+        /// `movingGPSFixMaxAge` after the last.
         var gpsMovingFixes: Int = 0
         /// Whether the fix behind `coordinate` is good enough to record (#210). Sticky
         /// between fixes, so the once-a-second track point inherits the verdict of the fix
@@ -917,8 +918,8 @@ struct ActiveRideFeature {
                 // Resume from Siri or the Action Button (#524) can arrive with the Finish alert still
                 // up, as auto-end and End Ride leave it with no tap at the screen. The rider chose to
                 // ride on, so the alert goes: left up, it would stand over a moving ride and hold off
-                // Resume When Moving and the GPS resume, which both wait for it to close. A tap can't
-                // get here with the alert up.
+                // every auto-resume, which waits for it to close (#686). A tap can't get here with the
+                // alert up.
                 state.finishAlert = nil
                 return resume(&state)
             case .finishTapped:
