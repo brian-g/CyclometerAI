@@ -105,6 +105,7 @@ struct StartSheetFeature {
                 // From the last ride, not this sheet: a sagging cell reads high at rest,
                 // so the sheet itself would almost never see it (#391).
                 row.warning = preferences.sensorHealth[record.peripheralID]?.warning
+                if row.warning == .batteryLow, row.isChargedSinceLastRide { row.warning = nil }
                 return row
             }
         }
@@ -471,6 +472,18 @@ struct SensorRow: Equatable, Identifiable {
     var warning: SensorWarning? = nil
 
     var id: Kind { kind }
+
+    /// The live level says the last ride's low battery is gone (#707): the radar is connected and
+    /// reads above the low line. Radar only: every supported Varia has a rechargeable Li-ion cell
+    /// with a fuel gauge, so a high reading means it was charged. A coin cell (HR, speed, cadence)
+    /// reads high at rest and collapses under load, so its warning waits for a clean ride.
+    ///
+    /// Live, never written back: `AppPreferences.sensorHealth` is the last ride's verdict, which
+    /// that ride's summary (S10) still shows.
+    var isChargedSinceLastRide: Bool {
+        guard kind == .radar, status == .connected, let batteryPercent else { return false }
+        return batteryPercent > SensorHealthReport.lowBatteryPercent
+    }
 }
 
 extension SensorRow.Kind {

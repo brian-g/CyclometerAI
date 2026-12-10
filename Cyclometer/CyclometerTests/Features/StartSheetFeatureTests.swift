@@ -246,6 +246,59 @@ struct StartSheetFeatureTests {
         #expect(warnings[.heartRate] == .some(nil))
     }
 
+    /// #707: the radar is rechargeable, so a level above the low line means it was charged. Only
+    /// while connected and read: a radar still searching may be the flat one.
+    @Test("A charged radar drops its last ride's low-battery warning (#707)",
+          arguments: [
+              (SensorRow.Status.connected, 100, nil),
+              (.connected, 21, nil),
+              (.connected, 20, SensorWarning.batteryLow),
+              (.connected, nil, .batteryLow),
+              (.searching, 100, .batteryLow)
+          ] as [(SensorRow.Status, Int?, SensorWarning?)])
+    func chargedRadarClearsLowBattery(status: SensorRow.Status, battery: Int?, expected: SensorWarning?) {
+        let store = makeStore(
+            sensors: [SensorRow(kind: .radar, status: status, batteryPercent: battery)],
+            pairedSensors: [PairedSensor(peripheralID: UUID(1), role: .radar, displayName: "Varia RTL515")],
+            sensorHealth: [
+                UUID(1): SensorHealthReport(rideId: UUID(0), minBatteryPercent: 8, maxLinkLossesPerWindow: 0)
+            ]
+        )
+
+        #expect(store.state.pairedRows.map(\.warning) == [expected])
+    }
+
+    /// A coin cell reads high at rest and collapses under load (BLE.md §14.5), so its reading
+    /// clears nothing; and a charged radar says nothing about a flapping link.
+    @Test("A high reading leaves a coin cell's and an unreliable link's warning (#707)")
+    func highReadingKeepsOtherWarnings() {
+        let rideId = UUID(0)
+        let store = makeStore(
+            sensors: [
+                SensorRow(kind: .radar, status: .connected, batteryPercent: 100),
+                SensorRow(kind: .heartRate, status: .connected, batteryPercent: 100),
+                SensorRow(kind: .speed, status: .connected, batteryPercent: 95)
+            ],
+            pairedSensors: [
+                PairedSensor(peripheralID: UUID(1), role: .radar, displayName: "Varia RTL515"),
+                PairedSensor(peripheralID: UUID(2), role: .heartRate, displayName: "Wahoo TICKR"),
+                PairedSensor(peripheralID: UUID(3), role: .speed, displayName: "Wahoo SPEED")
+            ],
+            sensorHealth: [
+                UUID(1): SensorHealthReport(rideId: rideId, minBatteryPercent: 64, maxLinkLossesPerWindow: 12),
+                UUID(2): SensorHealthReport(rideId: rideId, minBatteryPercent: 9, maxLinkLossesPerWindow: 0),
+                UUID(3): SensorHealthReport(rideId: rideId, minBatteryPercent: 0, maxLinkLossesPerWindow: 43)
+            ]
+        )
+
+        let warnings = Dictionary(uniqueKeysWithValues: store.state.pairedRows.map { ($0.kind, $0.warning) })
+        #expect(warnings[.radar] == .linkUnreliable)
+        #expect(warnings[.heartRate] == .batteryLow)
+        #expect(warnings[.speed] == .batteryLow)
+        // The verdict stays as the ride left it: S10 still shows that ride's sensors.
+        #expect(store.state.preferences.sensorHealth[UUID(2)]?.warning == .batteryLow)
+    }
+
     @Test("An unpaired category has no row at all")
     func unpairedCategoriesAreAbsent() {
         let store = makeStore(
