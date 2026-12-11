@@ -4248,3 +4248,67 @@ Kept outside the repo (it is public). Filed: #730.
 6. [ ] **Low-Medium**: SwiftData schema unversioned; migration baselines per change, not per release. Fix: check in a store per release tag, plus one parameterised open test.
 7. [ ] **Low** (#724, fixing): TCA.md §2 lists clients that don't exist and says `@DependencyClient`. Fix: rewrite §2.1.
 - Sound: persistence actors and #206 safeguards, singletons only inside live clients, StackState/@Presents navigation, extension code shared without copies, CancelID discipline.
+
+---
+
+## #666 RideDashboard snapshots fail intermittently in full runs (branch `fix/666-dashboard-snapshot-flake`)
+
+Found before any run: the references are 16-bit Display P3 PNGs (64 bits per pixel). SnapshotTesting 1.19.2's
+`normalizedComponentDiff` reads the decoded bytes as 4 bytes per pixel, so `difference.png` covers only the first half
+of the pixel data (the top of the screen). The ride controls and their glass are in the bottom half. An all-black
+difference image is therefore no evidence that the change is sub-visible. The comparison itself (`compare`, redrawn
+into 8-bit sRGB) does see the whole image.
+
+- [x] 1. Reproduce: full `CyclometerTests` runs with `-resultBundlePath` in the scratchpad and
+      `-collect-test-diagnostics never`, up to 3 runs, stopping at the first RideDashboard failure.
+- [x] 2. Pull `reference.png` / `failure.png` from the xcresult; diff the full 16-bit pixels (bounding box, max and mean
+      delta, how many pixels) and note which clone ran the test. Name the cause.
+- [x] 3. Fix by cause:
+      - visible glass difference (still settling, or flat as in the clone-1 dropout) → fix the capture, not precision;
+      - sub-visible noise (a few 16-bit steps crossing an 8-bit rounding) → `perceptualPrecision` just under 1 on the
+        dashboard snapshots, with a comment saying why.
+- [x] 4. Verify: the dashboard snapshots pass in 3 full runs in a row; a deliberate visual change still fails them.
+
+### Findings (re-plan needed)
+- Run 1 failure (Banner light): 14,096 px inside the two glass discs one 8-bit step off, max ΔE 0.6. Looked like
+  shading noise, so step 3 set `perceptualPrecision: 0.99` (`precision` 1). A 1 pt shift of the controls still fails
+  all four tests (perceptual precision 0.009).
+- 3 full runs with 0.99: 1 pass, 2 fails. Riding dark: library reports 12.7% of pixels over ΔE 1. Edit Mode light:
+  up to 20 steps, ΔE ~3–9, in the discs' edge, where the reference shows the slot border's dashes refracted by the
+  glass and the failing capture doesn't. Also 1-step deltas around Add/Done at the top. Not sub-visible noise.
+- Cause: `.wait(for: 1)` (SnapshotTesting `Wait.swift`) waits *before* the view is built. The library builds the
+  hosting controller, puts it in the key window and calls `drawHierarchy(afterScreenUpdates: true)` in one run-loop
+  turn, so the glass is always captured on its first frame. Under full-run load that frame sometimes comes before the
+  glass has sampled what's behind it. The comment's "the glass is still settling" was right about the glass, wrong
+  about what the wait does.
+
+### Option 1: settled key-window capture (`CyclometerTests/SettledSnapshot.swift`)
+- `.settledKeyWindowImage(config:traits:settle:)`: the library's key-window attach and capture, with the view on
+  screen 1 s before `drawHierarchy`. Replaces `.wait(for: 1, on: .image(drawHierarchyInKeyWindow: true, …))` and the
+  0.99 tolerance.
+- Alone: the control band now matches the references exactly. The same 3–5 pixels, each one 8-bit step off, differ in
+  every test with widgets (Edit Mode's empty page passes): anti-aliased edges of the hero digits ("87" cadence,
+  "3:22" pace). Deterministic, so the references hold the first frame's glyph edges. Needs a decision: re-record, or
+  keep them with a tolerance.
+- Brian chose re-recording. Re-recorded on the erased test simulator; 4 references changed, each by 3–5 pixels one
+  step off on the digit edges. Edit Mode light came out 1 px different in the glass band (57, 848 pt) though it had
+  matched in the run before, so `main`'s copy is kept.
+
+### Review
+- Suite alone: 4/4 pass. A temporary 1 pt shift of the ride controls fails all 4 (reverted).
+- 3 full `CyclometerTests` runs in a row: the dashboard snapshots passed in all 3. Run 1 had one other failure,
+  `WidgetAccessibilityTests/heartRateSheetFollowsTheRideWhileOpen` (a fixed `settle()` before reading the sheet); it
+  ran long after the dashboard suite and passes alone. Runs 2 and 3: 3229 passed, 0 failed.
+- Not changed: five other key-window glass suites still capture on the first frame (StravaSegmentsSheet,
+  RideSummary, SensorsButton, ShareRoute, RideMapLegend), the ones in the clone-1 glass failures.
+
+### Review finding: the settled capture depends on what ran before (re-plan)
+- `/code-review` (xhigh): Banner.light and Paused.light keep the first-frame digit edges, the new Riding.light has the
+  settled ones, for the same widgets. Confirmed by single-test runs on the test simulator:
+  - Riding alone: light gets the first-frame edges, so it fails against the new reference (5 px).
+  - Paused alone: light and dark fail over the whole screen (up to 67 steps, no visible change): the references'
+    background has fine dither-like noise; the lone settled capture is flat.
+  - Banner alone passes. On `main`, Paused and Riding alone both pass.
+- So the settled capture is stable in suite order but not alone: what it draws depends on what ran earlier in the process.
+- Decision (Brian): option 3, lowest risk for now. PR #719 closed unmerged; #666 stays open with these findings.
+  `main` keeps the first-frame capture and its references.
