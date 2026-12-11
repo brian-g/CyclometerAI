@@ -92,9 +92,9 @@ final class RideDashboardSnapshotTests: XCTestCase {
                     .environment(\.locale, Locale(identifier: "en_US"))
                     .preferredColorScheme(scheme),
                 // Glass composites against a real window; offscreen, the controls' discs aren't drawn.
-                // Captured at once, the glass is still settling, and the control band differs run to run.
-                as: .wait(for: 1, on: .image(drawHierarchyInKeyWindow: true, layout: .device(config: device),
-                                             traits: .snapshot(scheme == .dark ? .dark : .light))),
+                // Captured on its first frame, the glass sometimes hasn't drawn what's behind it yet
+                // (full runs, #666), so the view sits in the key window a second before the capture.
+                as: .settledKeyWindowImage(config: device, traits: .snapshot(scheme == .dark ? .dark : .light)),
                 named: scheme == .dark ? "dark" : "light",
                 file: file,
                 testName: testName,
