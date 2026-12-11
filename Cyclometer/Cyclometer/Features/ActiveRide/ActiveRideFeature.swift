@@ -467,8 +467,9 @@ struct ActiveRideFeature {
         var gpsMovingVetoSeconds: Int = 0
         /// Fixes in a row, this pause, for which `isGPSMoving` held: what lets GPS resume a pause
         /// the wheel's zero is keeping, at `gpsResumeFixCount` (#643). Any other fix resets it, as
-        /// does a fix while GPS couldn't resume the pause (`canGPSResumeFrozenWheel`) and one that
-        /// arrives more than `movingGPSFixMaxAge` after the last.
+        /// does a fix while the pause can't auto-resume (behind the Finish alert, #686) or GPS
+        /// couldn't resume it (`canGPSResumeFrozenWheel`), and one that arrives more than
+        /// `movingGPSFixMaxAge` after the last.
         var gpsMovingFixes: Int = 0
         /// Whether the fix behind `coordinate` is good enough to record (#210). Sticky
         /// between fixes, so the once-a-second track point inherits the verdict of the fix
@@ -917,8 +918,8 @@ struct ActiveRideFeature {
                 // Resume from Siri or the Action Button (#524) can arrive with the Finish alert still
                 // up, as auto-end and End Ride leave it with no tap at the screen. The rider chose to
                 // ride on, so the alert goes: left up, it would stand over a moving ride and hold off
-                // Resume When Moving and the GPS resume, which both wait for it to close. A tap can't
-                // get here with the alert up.
+                // every auto-resume, which waits for it to close (#686). A tap can't get here with the
+                // alert up.
                 state.finishAlert = nil
                 return resume(&state)
             case .finishTapped:
@@ -1463,11 +1464,12 @@ struct ActiveRideFeature {
                 return .none
             case .speed(let speedAction):
                 // A pause auto-pause itself made is eligible to auto-resume. One the rider
-                // tapped needs a manual Resume (#102), unless Resume When Moving is on, the ride
-                // has stopped since (#267) or `manualPauseGraceSeconds` have passed (#504), and
-                // no Finish alert is up: a rider at that alert didn't forget to resume, and
-                // walking the bike away from it must not restart the ride behind it. That also
-                // leaves an auto-end's pause, which always raises the alert, to the rider. The bar
+                // tapped needs a manual Resume (#102), unless Resume When Moving is on and the ride
+                // has stopped since (#267) or `manualPauseGraceSeconds` have passed (#504). Neither
+                // resumes while the Finish alert is up (#686): a rider at that alert is done, and
+                // walking the bike away from it must not restart the ride behind it. Cancel hands
+                // the pause back. That also leaves an auto-end's pause, which always raises the
+                // alert, and End Ride's (#524) to the rider. The bar
                 // is `movingSpeedMPS`, not any speed at all: GPS noise alone used to clear `> 0`
                 // and undo the pause on the next sample (#262). With a wheel sensor the source, GPS
                 // can clear it too, past a frozen wheel's 0 (`canGPSResumeFrozenWheel`, #643).
@@ -1479,9 +1481,8 @@ struct ActiveRideFeature {
                 }
                 let isManualPauseArmed = state.hasStoppedWhilePaused
                     || state.pausedAt.map { date.now.timeIntervalSince($0) >= Self.manualPauseGraceSeconds } == true
-                let canAutoResume = state.isAutoPaused
-                    || (state.preferences.isResumeWhenMovingEnabled && isManualPauseArmed
-                        && state.finishAlert == nil)
+                let canAutoResume = state.finishAlert == nil
+                    && (state.isAutoPaused || (state.preferences.isResumeWhenMovingEnabled && isManualPauseArmed))
                 let canGPSResume = canAutoResume && canGPSResumeFrozenWheel(state)
                 // Only fixes GPS could resume on count. Ones from before, such as a Pause tapped
                 // while coasting (#267), show the rider moving up to the stop that arms the pause,
@@ -2054,19 +2055,18 @@ struct ActiveRideFeature {
 
     /// Whether GPS may resume a pause the wheel sensor's reading is keeping (#643), once `isGPSMoving`
     /// has held for `gpsResumeFixCount` fixes in a row: the wheel is the source, the veto isn't
-    /// spent, auto-pause is on, and no Finish alert is up. A sensor can read 0 for several seconds as
+    /// spent, and auto-pause is on. Only asked of a pause that may auto-resume at all, so never
+    /// behind the Finish alert (`canAutoResume`, #686). A sensor can read 0 for several seconds as
     /// the rider pulls away (#623), and the ride stayed paused through them, so that stretch was
     /// missing from the track, distance and time. Only when the ride resumes changes: the wheel still
     /// owns the displayed speed and distance.
     ///
     /// Auto-pause is what pauses again a GPS resume the wheel never confirms, the bike on a rack;
-    /// without it that ride would run until auto-end. A rider at the Finish alert is done, and
-    /// walking away from the bike mustn't restart the ride behind it.
+    /// without it that ride would run until auto-end.
     private func canGPSResumeFrozenWheel(_ state: State) -> Bool {
         state.speed.activeSpeedSource == .bleWheel
             && state.gpsMovingVetoSeconds < Self.maxGPSMovingVetoSeconds
             && state.preferences.isAutoPauseEnabled
-            && state.finishAlert == nil
     }
 
     /// The name the ride-end export carries. An untitled ride gets S10's default name first,

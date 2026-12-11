@@ -928,7 +928,7 @@ struct AppFeature {
         }
         // A Finish alert raised with the dashboard minimized, as auto-end does with no rider at the
         // screen, opens the dashboard (#711). Left down, the alert would be set with nothing on
-        // screen, and the ride paused behind it: Resume When Moving waits for it to close. Inside
+        // screen, and the ride paused behind it: auto-resume waits for it to close (#686). Inside
         // `isDashboardVisible`'s, so screen ownership sees the dashboard it opens.
         .onChange(of: \.isFinishAlertRaised) { _, isRaised in
             Reduce { state, _ in

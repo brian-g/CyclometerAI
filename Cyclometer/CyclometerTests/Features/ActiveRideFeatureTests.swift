@@ -2986,6 +2986,43 @@ struct ActiveRideFeatureAutoPauseTests {
         #expect(store.state.recordingState == .active)
     }
 
+    /// #686: the same rule holds for a pause auto-pause made. Before it, walking the bike away from
+    /// the alert resumed the ride behind it, and moving time and distance counted until a tap.
+    @Test("A pending Finish alert holds an auto-pause on a moving wheel; Cancel hands it back")
+    func finishAlertHoldsAnAutoPause() async {
+        let store = makeStore(
+            state: ActiveRideFeature.State(recordingState: .paused, isAutoPaused: true)
+        )
+        store.exhaustivity = .off
+
+        await store.send(.finishTapped)
+        await store.send(.speed(.bleSpeedReceived(ActiveRideFeature.movingSpeedMPS)))
+        #expect(store.state.recordingState == .paused)
+        #expect(store.state.isAutoPaused)
+        #expect(store.state.finishAlert != nil)
+
+        await store.send(.finishAlert(.dismiss))
+        await store.send(.speed(.bleSpeedReceived(ActiveRideFeature.movingSpeedMPS)))
+        #expect(store.state.recordingState == .active)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    /// End Ride (#524) at a stop raises the same alert over an auto-paused ride.
+    @Test("End Ride's Finish alert holds an auto-pause while the rider moves")
+    func endRequestedAlertHoldsAnAutoPause() async {
+        let store = makeStore(
+            state: ActiveRideFeature.State(recordingState: .paused, isAutoPaused: true)
+        )
+        store.exhaustivity = .off
+
+        await store.send(.endRequested)
+        await store.send(.speed(.bleSpeedReceived(ActiveRideFeature.movingSpeedMPS)))
+
+        #expect(store.state.recordingState == .paused)
+        #expect(store.state.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
     /// Ride 2026-10-30 (#504): a Pause at 3.2 m/s, and the rider rode on for 6.5 minutes with the
     /// ride paused, because a manual pause waited for a stop the rider never made.
     @Test("With Resume When Moving, a Pause tapped while riding resumes once the grace has passed")
