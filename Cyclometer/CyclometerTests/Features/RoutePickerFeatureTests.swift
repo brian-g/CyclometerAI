@@ -21,6 +21,8 @@ struct RoutePickerFeatureTests {
         persistenceClient: PersistenceClient = .mock(routes: RouteSummary.previewRoutes),
         stravaConnected: Bool = false,
         strava: StravaClient = .mock(),
+        locationClient: LocationClient = .testValue,
+        locationPermission: PermissionState = .denied,
         configure: (inout RoutePickerFeature.State) -> Void = { _ in }
     ) -> TestStoreOf<RoutePickerFeature> {
         let storage = FileStorage.inMemory
@@ -38,6 +40,8 @@ struct RoutePickerFeatureTests {
                 $0.persistenceClient = persistenceClient
                 $0.defaultFileStorage = storage
                 $0.strava = strava
+                $0.locationClient = locationClient
+                $0.permissionsClient = .mock(initial: [.locationWhenInUse: locationPermission])
                 $0.date = .constant(Self.now)
             }
         }
@@ -66,6 +70,79 @@ struct RoutePickerFeatureTests {
         await store.receive(.routesResponse(.success(Self.routes))) {
             $0.library = .loaded(Self.routes)
         }
+    }
+
+    // MARK: Nearest start first (#706)
+
+    nonisolated private static let rider = Coordinate(latitude: 37.33, longitude: -122.01)
+
+    /// Newest first, as the store returns them; the older one starts beside the rider.
+    nonisolated private static let nearestLast: [RouteSummary] = [("Far", 37.63), ("Near", 37.34)].map { name, latitude in
+        var summary = RouteSummary.empty
+        summary.id = UUID()
+        summary.name = name
+        summary.start = Coordinate(latitude: latitude, longitude: rider.longitude)
+        return summary
+    }
+
+    @Test("With a fix, the library is listed nearest start first, as S19's")
+    func fixOrdersTheLibrary() async {
+        var location = LocationClient.testValue
+        location.currentCoordinate = { Self.rider }
+        let store = makeStore(persistenceClient: .mock(routes: Self.nearestLast),
+                              locationClient: location, locationPermission: .granted)
+        // The fix and the read race; the list ends ordered whichever lands first. `finish()` lets
+        // both land and `skipReceivedActions()` applies them (`RouteDetailFeatureTests`).
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(store.state.riderCoordinate == Self.rider)
+        #expect(store.state.library == .loaded(Self.nearestLast.reversed()))
+    }
+
+    @Test("A fix landing after the read reorders the loaded library")
+    func fixAfterReadReorders() async {
+        let store = makeStore(library: .loaded(Self.nearestLast))
+
+        await store.send(.riderCoordinateResponse(Self.rider)) {
+            $0.riderCoordinate = Self.rider
+            $0.library = .loaded(Self.nearestLast.reversed())
+        }
+    }
+
+    @Test("With location denied, no fix is asked for and the store's order stands")
+    func deniedKeepsStoreOrder() async {
+        let asked = LockIsolated(false)
+        var location = LocationClient.testValue
+        location.currentCoordinate = { asked.setValue(true); return Self.rider }
+        let store = makeStore(persistenceClient: .mock(routes: Self.nearestLast),
+                              locationClient: location, locationPermission: .denied)
+
+        await store.send(.task)
+        await store.receive(.routesResponse(.success(Self.nearestLast))) {
+            $0.library = .loaded(Self.nearestLast)
+        }
+        #expect(asked.value == false)
+    }
+
+    @Test("Routes imported before #706 are given a start, then read again")
+    func startBackfillRereads() async {
+        let reads = LockIsolated(0)
+        var client = PersistenceClient.mock(backfilledRouteStartCount: 1)
+        client.fetchRoutes = {
+            reads.withValue { $0 += 1 }
+            return []
+        }
+        let store = makeStore(persistenceClient: client)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+
+        #expect(reads.value == 2)
     }
 
     @Test("An empty library is loaded and empty, not failed")

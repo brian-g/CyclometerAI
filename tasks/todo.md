@@ -4174,3 +4174,25 @@ Plan:
 - Review (`/code-review --fix`): `openDashboardFromOutside`'s doc names the Finish alert as a caller. Two findings declined by decision:
   - The hold (here and #700's detail sheet) keeps the ride active while blocked, so a sheet left up overnight records the night. Kept: hold, not auto-pause.
   - Share GPX (`ShareLink`) and the Strava sign-in aren't reducer state, so `openDashboardFromOutside` can't close them and auto-end over one leaves the alert off screen (End Ride's intent has had this since #691). Skipped: minimized + one left up 5+ min + auto-pause off.
+
+---
+
+## #706 — Local routes ordered by nearest start (S19 + S05.2)
+
+Plan: `Route` stores its start (two optional columns + `backfillRouteStarts`); `RouteOrder.nearestStartFirst`
+orders S19's and S05.2's Local lists by straight-line distance from the rider; newest first without a fix.
+No sort control; Strava tabs unchanged.
+
+- [x] `Route` start columns, `RouteSummary.start`, `backfillRouteStarts` (actor + client + mock)
+- [x] `RouteOrder` (pure) + tests
+- [x] S19 `RoutesFeature`: order on read, fix and import; start backfill in `.task`
+- [x] S05.2 `RoutePickerFeature`: rider fix, backfill, order
+- [x] Feature + persistence tests
+- [x] UX.md §S19 / §S05.2, DataModel.md
+- [x] Affected suites, then full `CyclometerTests`
+- [ ] Hand over for device run
+
+### Review
+- Route suites plus the S05.2 and Start sheet suites: green after one fix in the new test (a non-exhaustive `TestStore` needs `skipReceivedActions()` after `finish()` before you read `state`).
+- Full `CyclometerTests`: 3262 tests (3787 test cases including parameterized arguments): 3243 passed, 10 expected failures, 9 skipped, 0 failed. No snapshot references moved.
+- Not run on device yet: the migration over a real store, the backfill, and the order with a live fix.

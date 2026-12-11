@@ -97,6 +97,13 @@ final class Route {
     var minLongitude: Double
     var maxLongitude: Double
 
+    // MARK: - Start (#706)
+    // The first point of the polyline, as columns so S19 and S05.2 can order routes by how far
+    // the rider is from each start without decoding a polyline. Optional, so an older store
+    // migrates lightly; `backfillRouteStarts` fills in a route imported before #706.
+    var startLatitude: Double?
+    var startLongitude: Double?
+
     // MARK: - Geometry (external storage)
     @Attribute(.externalStorage)
     var polylineData: Data?
@@ -153,6 +160,9 @@ final class Route {
         self.minLongitude = summary.bounds.minLongitude
         self.maxLongitude = summary.bounds.maxLongitude
 
+        self.startLatitude = summary.start?.latitude
+        self.startLongitude = summary.start?.longitude
+
         // The stored blobs directly, not the computed accessors above: those are
         // unavailable until every stored property is initialised. A new row has no earlier
         // value to keep, so a failed encode (logged) stores nil; `GPXRouteImporter` drops the
@@ -193,7 +203,10 @@ extension Route {
             surface: surface,
             narrative: terrainNarrative,
             stravaRouteID: stravaRouteID,
-            stravaFetchedAt: stravaSegmentsFetchedAt
+            stravaFetchedAt: stravaSegmentsFetchedAt,
+            start: startLatitude.flatMap { latitude in
+                startLongitude.map { Coordinate(latitude: latitude, longitude: $0) }
+            }
         )
     }
 
@@ -237,6 +250,9 @@ struct RouteSummary: Sendable, Equatable, Identifiable {
     var stravaRouteID: String? = nil
     /// A cached Strava route's fetch time, which decides when it's fetched again.
     var stravaFetchedAt: Date? = nil
+    /// The route's first point (#706), which S19 and S05.2 order by. Nil for an empty route, and
+    /// for one imported before #706 until `backfillRouteStarts` has run.
+    var start: Coordinate? = nil
 
     var isStravaRoute: Bool { stravaRouteID != nil }
 }
@@ -259,7 +275,8 @@ extension RouteSummary {
             bounds: RouteGeometry.boundingBox(imported.coordinates),
             terrain: RouteTerrain.analyze(imported.coordinates),
             // The one thing import does not derive: it needs the network (`RoutesFeature`).
-            surface: nil
+            surface: nil,
+            start: imported.coordinates.first.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) }
         )
     }
 

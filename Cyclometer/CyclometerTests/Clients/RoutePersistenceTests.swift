@@ -83,6 +83,18 @@ struct RoutePersistenceTests {
         #expect(try await client.fetchRoute(summary.id) == nil)
     }
 
+    @Test("import stores the route's first point as its start, and it reads back (#706)")
+    func importStoresTheStart() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let imported = Self.climbingRoute()
+
+        let summary = try await client.importRoute(imported)
+        #expect(summary.start == Coordinate(latitude: 36.30, longitude: -80.40))
+        #expect(try await client.fetchRoutes().first?.start == summary.start)
+        // Already stored, so the backfill has nothing to do.
+        #expect(try await client.backfillRouteStarts() == 0)
+    }
+
     @Test("import derives distance, elevation and bounds from the polyline")
     func importDerivesGeometry() async throws {
         let (client, _) = Self.makeLiveClient()

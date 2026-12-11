@@ -37,6 +37,10 @@ struct RoutePickerFeature {
 
         var library: Library = .loading
 
+        /// The rider's fix, which orders the Local list as S19's (#706). Nil until it arrives, and
+        /// for good when location is denied: the list stays newest first.
+        var riderCoordinate: Coordinate?
+
         /// Map thumbnails of the rows that have been on screen (#273), read as S19 reads them.
         /// Read only — rendering is S19's, after import.
         var thumbnails: [UUID: MapThumbnail] = [:]
@@ -55,6 +59,11 @@ struct RoutePickerFeature {
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
+        /// The library loaded, set in S19's order (#706).
+        mutating func setLibrary(_ routes: [RouteSummary]) {
+            library = .loaded(RouteOrder.nearestStartFirst(routes, to: riderCoordinate))
+        }
+
         /// One tab per connected service; with none, no tabs (UX.md §S05.2).
         var isStravaConnected: Bool { preferences.stravaAccount != nil }
 
@@ -65,6 +74,7 @@ struct RoutePickerFeature {
         case task
         case retryButtonTapped
         case routesResponse(Result<[RouteSummary], PersistenceFailure>)
+        case riderCoordinateResponse(Coordinate)
         /// Nil is the None button.
         case routeTapped(RouteSummary?)
         case rowAppeared(UUID)
@@ -83,6 +93,8 @@ struct RoutePickerFeature {
     }
 
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.locationClient) var locationClient
+    @Dependency(\.permissionsClient) var permissionsClient
 
     var body: some ReducerOf<Self> {
         Scope(state: \.strava, action: \.strava) {
@@ -92,7 +104,21 @@ struct RoutePickerFeature {
             switch action {
 
             case .task:
-                return load()
+                return .merge(
+                    load(),
+                    // As S19's `.task`: status, never `request`, so the picker raises no prompt.
+                    .run { [permissionsClient, locationClient] send in
+                        guard await permissionsClient.status(.locationWhenInUse).isGranted,
+                              let fix = await locationClient.currentCoordinate() else { return }
+                        await send(.riderCoordinateResponse(fix))
+                    },
+                    // Routes imported before #706 have no start to order by; read again once filled.
+                    .run { [persistenceClient] send in
+                        if await persistenceClient.backfillLibraryStarts() {
+                            await send(.routesResponse(await persistenceClient.loadRoutes()))
+                        }
+                    }
+                )
 
             case .retryButtonTapped:
                 // Back to the not-read-yet screen while the read runs, rather than leaving the failure
@@ -101,7 +127,12 @@ struct RoutePickerFeature {
                 return load()
 
             case .routesResponse(.success(let routes)):
-                state.library = .loaded(routes)
+                state.setLibrary(routes)
+                return .none
+
+            case .riderCoordinateResponse(let fix):
+                state.riderCoordinate = fix
+                if case .loaded(let routes) = state.library { state.setLibrary(routes) }
                 return .none
 
             case .routesResponse(.failure):

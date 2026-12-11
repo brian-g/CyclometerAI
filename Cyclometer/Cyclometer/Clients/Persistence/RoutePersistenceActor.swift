@@ -249,6 +249,30 @@ actor RoutePersistenceActor {
         }
     }
 
+    /// Stores the start of every route imported before #706, which S19 and S05.2 order by. Decodes
+    /// each such polyline once; a route with no points keeps no start and is never fetched here.
+    func backfillRouteStarts() throws -> Int {
+        let descriptor = FetchDescriptor<Route>(
+            predicate: #Predicate { $0.startLatitude == nil && $0.coordinateCount > 0 }
+        )
+        do {
+            var filled = 0
+            for route in try modelContext.fetch(descriptor) {
+                guard let start = route.coordinates.first else { continue }
+                route.startLatitude = start.latitude
+                route.startLongitude = start.longitude
+                filled += 1
+            }
+            guard filled > 0 else { return 0 }
+            try modelContext.save()
+            logger.notice("backfilled the start of \(filled, privacy: .public) routes")
+            return filled
+        } catch {
+            logger.error("backfillRouteStarts failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
     /// The row itself, for the callers that need the object rather than a DTO.
     /// Named apart from `fetchRoute(id:)` on purpose — overloading on return type alone
     /// would make every call site's meaning depend on inference.
