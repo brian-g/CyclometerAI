@@ -4196,3 +4196,12 @@ No sort control; Strava tabs unchanged.
 - Route suites plus the S05.2 and Start sheet suites: green after one fix in the new test (a non-exhaustive `TestStore` needs `skipReceivedActions()` after `finish()` before you read `state`).
 - Full `CyclometerTests`: 3262 tests (3787 test cases including parameterized arguments): 3243 passed, 10 expected failures, 9 skipped, 0 failed. No snapshot references moved.
 - Not run on device yet: the migration over a real store, the backfill, and the order with a live fix.
+- Review (`/code-review --fix`): fixed four findings, each with a test.
+  - `RouteOrder` with no fix sorts newest first instead of passing the input through. S19 hands back a list already ordered by distance when a later visit's fix times out.
+  - `RouteOrder` measures across ±180° the short way round.
+  - `backfillRouteStarts` gives a polyline that no longer decodes its box's centre, so the route stops matching the predicate. Before, it was decoded again on every S19 and S05.2 visit.
+  - S05.2's re-read after the backfill sends only a success. A failed re-read had put the failed screen over a loaded list.
+  - Skipped, needs a decision:
+    - On the first visit after the update, S19's first read can queue on the route actor behind the backfill, which decodes every route's polyline.
+    - A late fix reorders S05.2 under the rider's finger, and one tap there commits the route. The reorder is in the spec and tested.
+    - An imported route now takes its place by distance, so a far-away import can land below the fold. That breaks the reason `AppFeature.urlOpened` pops S20 (so the inserted row shows). A rider who sees no change may import again, and imports aren't de-duplicated.

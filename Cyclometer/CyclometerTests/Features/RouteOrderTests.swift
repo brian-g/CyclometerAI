@@ -40,16 +40,39 @@ struct RouteOrderTests {
         #expect(RouteOrder.nearestStartFirst(routes, to: nil) == routes)
     }
 
-    @Test("routes with no start go last, in the order they came in")
+    @Test("without a fix, a list already ordered by distance goes back to newest first")
+    func noFixRestoresNewestFirst() {
+        // What S19 holds when a later visit's fix times out: ordered by the earlier fix.
+        let byDistance = [Self.route("Near", startLatitude: 37.34, importedDaysAgo: 1),
+                          Self.route("Far", startLatitude: 37.63, importedDaysAgo: 0)]
+
+        #expect(RouteOrder.nearestStartFirst(byDistance, to: nil).map(\.name) == ["Far", "Near"])
+    }
+
+    @Test("routes with no start go last, newest first")
     func noStartGoesLast() {
-        let newestUnknown = Self.route("Newest, no start", startLatitude: nil, importedDaysAgo: 0)
-        let far = Self.route("Far", startLatitude: 37.63, importedDaysAgo: 1)
         let olderUnknown = Self.route("Older, no start", startLatitude: nil, importedDaysAgo: 2)
+        let far = Self.route("Far", startLatitude: 37.63, importedDaysAgo: 1)
+        let newestUnknown = Self.route("Newest, no start", startLatitude: nil, importedDaysAgo: 0)
         let near = Self.route("Near", startLatitude: 37.34, importedDaysAgo: 3)
 
-        let ordered = RouteOrder.nearestStartFirst([newestUnknown, far, olderUnknown, near], to: Self.rider)
+        let ordered = RouteOrder.nearestStartFirst([olderUnknown, far, newestUnknown, near], to: Self.rider)
 
         #expect(ordered.map(\.name) == ["Near", "Far", "Newest, no start", "Older, no start"])
+    }
+
+    @Test("a start just across ±180° is measured the short way round")
+    func antimeridianIsShortWayRound() {
+        // Taveuni, Fiji: the 180th meridian runs across the island.
+        let rider = Coordinate(latitude: -16.80, longitude: 179.95)
+        var across = Self.route("10 km east, across 180°", startLatitude: nil, importedDaysAgo: 0)
+        across.start = Coordinate(latitude: -16.80, longitude: -179.95)
+        var north = Self.route("33 km north", startLatitude: nil, importedDaysAgo: 1)
+        north.start = Coordinate(latitude: -16.50, longitude: 179.95)
+
+        let ordered = RouteOrder.nearestStartFirst([north, across], to: rider)
+
+        #expect(ordered.map(\.name) == ["10 km east, across 180°", "33 km north"])
     }
 
     @Test("two routes from the same start go newest first")

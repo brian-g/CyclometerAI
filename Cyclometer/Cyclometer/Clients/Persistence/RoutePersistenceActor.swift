@@ -251,6 +251,10 @@ actor RoutePersistenceActor {
 
     /// Stores the start of every route imported before #706, which S19 and S05.2 order by. Decodes
     /// each such polyline once; a route with no points keeps no start and is never fetched here.
+    ///
+    /// A polyline that no longer decodes has no first point, so its bounding box's centre stands
+    /// in. Left nil, the route would match this predicate and be decoded again on every visit to
+    /// S19 and S05.2, forever — what `backfillRouteTerrain`'s empty marker prevents for terrain.
     func backfillRouteStarts() throws -> Int {
         let descriptor = FetchDescriptor<Route>(
             predicate: #Predicate { $0.startLatitude == nil && $0.coordinateCount > 0 }
@@ -258,9 +262,13 @@ actor RoutePersistenceActor {
         do {
             var filled = 0
             for route in try modelContext.fetch(descriptor) {
-                guard let start = route.coordinates.first else { continue }
-                route.startLatitude = start.latitude
-                route.startLongitude = start.longitude
+                if let start = route.coordinates.first {
+                    route.startLatitude = start.latitude
+                    route.startLongitude = start.longitude
+                } else {
+                    route.startLatitude = (route.minLatitude + route.maxLatitude) / 2
+                    route.startLongitude = (route.minLongitude + route.maxLongitude) / 2
+                }
                 filled += 1
             }
             guard filled > 0 else { return 0 }

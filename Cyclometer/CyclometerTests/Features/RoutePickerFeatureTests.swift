@@ -145,6 +145,34 @@ struct RoutePickerFeatureTests {
         #expect(reads.value == 2)
     }
 
+    @Test("A failed read after the start backfill leaves the loaded list up")
+    func failedReadAfterBackfillKeepsTheList() async {
+        let reads = LockIsolated(0)
+        // The backfill finishes only once the first read has, so that read is always the one
+        // that succeeds and the re-read the one that fails.
+        let (firstRead, firstReadDone) = AsyncStream<Void>.makeStream()
+        var client = PersistenceClient.mock()
+        client.fetchRoutes = {
+            let read = reads.withValue { $0 += 1; return $0 }
+            guard read == 1 else { throw PersistenceError.rideNotFound }
+            firstReadDone.finish()
+            return Self.routes
+        }
+        client.backfillRouteStarts = {
+            for await _ in firstRead {}
+            return 1
+        }
+        let store = makeStore(persistenceClient: client)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(reads.value == 2)
+        #expect(store.state.library == .loaded(Self.routes))
+    }
+
     @Test("An empty library is loaded and empty, not failed")
     func emptyLibraryIsNotAFailure() async {
         let store = makeStore(persistenceClient: .mock(routes: []))

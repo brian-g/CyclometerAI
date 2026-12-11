@@ -113,9 +113,12 @@ struct RoutePickerFeature {
                         await send(.riderCoordinateResponse(fix))
                     },
                     // Routes imported before #706 have no start to order by; read again once filled.
+                    // Only a read that succeeds is sent: this one only reorders, and a failure
+                    // (logged by `loadRoutes`) must not put the failed screen over a loaded list.
                     .run { [persistenceClient] send in
-                        if await persistenceClient.backfillLibraryStarts() {
-                            await send(.routesResponse(await persistenceClient.loadRoutes()))
+                        if await persistenceClient.backfillLibraryStarts(),
+                           case .success(let routes) = await persistenceClient.loadRoutes() {
+                            await send(.routesResponse(.success(routes)))
                         }
                     }
                 )

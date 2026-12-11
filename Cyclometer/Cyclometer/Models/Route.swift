@@ -251,7 +251,8 @@ struct RouteSummary: Sendable, Equatable, Identifiable {
     /// A cached Strava route's fetch time, which decides when it's fetched again.
     var stravaFetchedAt: Date? = nil
     /// The route's first point (#706), which S19 and S05.2 order by. Nil for an empty route, and
-    /// for one imported before #706 until `backfillRouteStarts` has run.
+    /// for one imported before #706 until `backfillRouteStarts` has run — which gives a polyline
+    /// that no longer decodes its box's centre instead.
     var start: Coordinate? = nil
 
     var isStravaRoute: Bool { stravaRouteID != nil }

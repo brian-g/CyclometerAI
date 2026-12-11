@@ -95,6 +95,28 @@ struct RoutePersistenceTests {
         #expect(try await client.backfillRouteStarts() == 0)
     }
 
+    @Test("a polyline that no longer decodes is given its box's centre as a start, once (#706)")
+    func backfillStartOfUndecodablePolyline() async throws {
+        let (client, stack) = Self.makeLiveClient()
+        // A pre-#706 row whose polyline this build can't read, written straight to the store so
+        // the client's context has no copy of it.
+        let row = Route(imported: Self.climbingRoute())
+        row.polylineData = Data("not a polyline".utf8)
+        row.startLatitude = nil
+        row.startLongitude = nil
+        let context = ModelContext(stack.container)
+        context.insert(row)
+        try context.save()
+        let bounds = RouteGeometry.boundingBox(Self.climbingRoute().coordinates)
+
+        #expect(try await client.backfillRouteStarts() == 1)
+        // Out of the predicate now, so the next visit doesn't decode it again.
+        #expect(try await client.backfillRouteStarts() == 0)
+        let start = try #require(try await client.fetchRoutes().first?.start)
+        #expect(abs(start.latitude - (bounds.minLatitude + bounds.maxLatitude) / 2) < 1e-9)
+        #expect(abs(start.longitude - (bounds.minLongitude + bounds.maxLongitude) / 2) < 1e-9)
+    }
+
     @Test("import derives distance, elevation and bounds from the polyline")
     func importDerivesGeometry() async throws {
         let (client, _) = Self.makeLiveClient()

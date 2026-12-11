@@ -5,35 +5,48 @@ import Foundation
 /// order it with one rule.
 enum RouteOrder {
 
-    /// `routes` nearest start first. Without a fix (location denied, or not in yet) the input
-    /// comes back unchanged: the store's order, newest first. A route with no start (one imported
-    /// before #706, until `backfillRouteStarts` runs) goes after every route that has one, in the
-    /// order it came in. Equal distances go to the newer route.
+    /// `routes` nearest start first. Without a fix (location denied, or not in yet) it's newest
+    /// first, the store's order. Sorted rather than passed through, because S19 hands back a list
+    /// it has already ordered by distance when a later visit's fix doesn't come. A route with no
+    /// start (one imported before #706, until `backfillRouteStarts` runs) goes after every route
+    /// that has one, newest first. Equal distances go to the newer route.
     static func nearestStartFirst(_ routes: [RouteSummary], to rider: Coordinate?) -> [RouteSummary] {
-        guard let rider else { return routes }
-        let origin = RouteCoordinate(latitude: rider.latitude, longitude: rider.longitude)
-        let distances: [UUID: Double] = routes.reduce(into: [:]) { distances, route in
-            guard let start = route.start else { return }
-            distances[route.id] = RouteGeometry.segmentMeters(
-                from: origin,
-                to: RouteCoordinate(latitude: start.latitude, longitude: start.longitude)
-            )
-        }
+        let distances: [UUID: Double] = rider.map { rider in
+            routes.reduce(into: [:]) { distances, route in
+                guard let start = route.start else { return }
+                distances[route.id] = straightLineMeters(from: rider, to: start)
+            }
+        } ?? [:]
         return routes.enumerated().sorted { lhs, rhs in
             switch (distances[lhs.element.id], distances[rhs.element.id]) {
-            case let (left?, right?):
-                if left != right { return left < right }
-                if lhs.element.importedAt != rhs.element.importedAt {
-                    return lhs.element.importedAt > rhs.element.importedAt
-                }
-                return lhs.offset < rhs.offset
+            case let (left?, right?) where left != right:
+                return left < right
             case (.some, nil):
                 return true
             case (nil, .some):
                 return false
-            case (nil, nil):
+            default:
+                if lhs.element.importedAt != rhs.element.importedAt {
+                    return lhs.element.importedAt > rhs.element.importedAt
+                }
                 return lhs.offset < rhs.offset
             }
         }.map(\.element)
+    }
+
+    /// `RouteGeometry.segmentMeters`, the short way round: its tangent plane doesn't wrap
+    /// longitude, so a start just across ±180° would otherwise measure most of the way round
+    /// the Earth.
+    private static func straightLineMeters(from rider: Coordinate, to start: Coordinate) -> Double {
+        var longitude = start.longitude
+        if longitude - rider.longitude > 180 {
+            longitude -= 360
+        } else if longitude - rider.longitude < -180 {
+            longitude += 360
+        }
+        return RouteGeometry.segmentMeters(
+            from: RouteCoordinate(latitude: rider.latitude, longitude: rider.longitude),
+            to: RouteCoordinate(latitude: start.latitude, longitude: longitude)
+        )
     }
 }
