@@ -4227,3 +4227,14 @@ into 8-bit sRGB) does see the whole image.
   ran long after the dashboard suite and passes alone. Runs 2 and 3: 3229 passed, 0 failed.
 - Not changed: five other key-window glass suites still capture on the first frame (StravaSegmentsSheet,
   RideSummary, SensorsButton, ShareRoute, RideMapLegend), the ones in the clone-1 glass failures.
+
+### Review finding: the settled capture depends on what ran before (re-plan)
+- `/code-review` (xhigh): Banner.light and Paused.light keep the first-frame digit edges, the new Riding.light has the
+  settled ones, for the same widgets. Confirmed by single-test runs on the test simulator:
+  - Riding alone: light gets the first-frame edges, so it fails against the new reference (5 px).
+  - Paused alone: light and dark fail over the whole screen (up to 67 steps, no visible change): the references'
+    background has fine dither-like noise; the lone settled capture is flat.
+  - Banner alone passes. On `main`, Paused and Riding alone both pass.
+- So the settled capture is stable in suite order but not alone: what it draws depends on what ran earlier in the process.
+- Decision (Brian): option 3, lowest risk for now. PR #719 closed unmerged; #666 stays open with these findings.
+  `main` keeps the first-frame capture and its references.

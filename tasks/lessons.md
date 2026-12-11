@@ -1192,3 +1192,18 @@ with "no member `hasUnfinishedTabPresentation`" and a type-check timeout.
 
 **Rule.** After resolving a merge, run `git diff main HEAD -- <file>` on every conflicted file and read every `-`
 line: each one must be something the branch removes on purpose. Run `build-for-testing` before pushing a merge commit.
+
+---
+
+## A snapshot capture change needs single-test runs, not just full runs (2026-12-11, #666)
+
+**What happened.** For #666 I replaced the dashboard's key-window capture with one that lets the view sit on screen a
+second first, re-recorded only the references that failed, and verified with the suite alone plus 3 full runs. All
+passed. `/code-review` noticed that the light references now disagreed about identical widgets. Run one test at a time,
+Paused and Riding failed on the branch (whole-screen background noise, digit edges) and passed on `main`: the new
+capture drew differently depending on what had run earlier in the process. Suite order hid it.
+
+**Rule.** When a change touches how snapshots are captured (not what they show), verify each changed test alone as
+well as in suite order, on the test simulator, and compare against `main` the same way. After re-recording, check that
+references of identical content agree pixel for pixel; a reference that "didn't need" re-recording may hold the other
+rendering.
