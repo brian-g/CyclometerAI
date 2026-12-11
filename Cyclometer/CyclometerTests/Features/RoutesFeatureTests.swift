@@ -33,6 +33,8 @@ struct RoutesFeatureTests {
             return TestStore(initialState: RoutesFeature.State(showsMap: showsMap)) {
                 RoutesFeature()
             } withDependencies: {
+                // Fixed, since the order reads it: routes imported in the last half hour go first (#706).
+                $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
                 $0.persistenceClient = persistenceClient
                 $0.overpassClient = overpassClient
                 $0.routeNarrativeClient = routeNarrativeClient
@@ -208,25 +210,37 @@ struct RoutesFeatureTests {
         await store.finish()
     }
 
-    @Test("an imported route takes its place by distance, not the top")
-    func importTakesItsDistanceSlot() async throws {
+    @Test("an imported route goes first, badged New, and takes its place by distance after half an hour")
+    func importGoesFirstWhileNew() async throws {
         let url = try writeGPX(Self.namedGPX, named: "river-loop.gpx")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        // The rider is 30 km north of the import's start, and on top of the saved route's.
+        // The store's clock (`makeStore`). The rider is on top of the saved route's start, and
+        // 30 km north of the import's.
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
         let here = Coordinate(latitude: 37.63, longitude: -122.01)
         var existing = Self.summary(name: "Summit Climb")
         existing.start = here
-        let store = makeStore(persistenceClient: .mock(routes: [existing]))
+        var imported = Self.summary("River Loop", startLatitude: 37.33)
+        imported.importedAt = now
+        let store = makeStore(persistenceClient: .mock(routes: [imported, existing], importResult: imported))
         store.exhaustivity = .off
 
         await store.send(.riderCoordinateResponse(here))
         await store.send(.routesResponse(.success([existing])))
         await store.send(.fileSelected(url))
         await store.receive(\.importResponse)
+
+        #expect(store.state.routes.map(\.name) == ["River Loop", "Summit Climb"])
+        #expect(store.state.newRouteIDs == [imported.id])
+
+        // The next read after half an hour: by distance, and no badge.
+        store.dependencies.date = .constant(now.addingTimeInterval(RouteOrder.newDuration))
+        await store.send(.routesResponse(.success([imported, existing])))
         await store.finish()
 
         #expect(store.state.routes.map(\.name) == ["Summit Climb", "River Loop"])
+        #expect(store.state.newRouteIDs.isEmpty)
     }
 
     @Test("routes imported before #706 are given a start, then re-read")
@@ -1136,6 +1150,8 @@ struct RoutesFeatureReviewTests {
             TestStore(initialState: RoutesFeature.State(showsMap: showsMap)) {
                 RoutesFeature()
             } withDependencies: {
+                // Fixed, since the order reads it: routes imported in the last half hour go first (#706).
+                $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
                 $0.persistenceClient = persistenceClient
                 $0.locationClient = .testValue
                 $0.permissionsClient = .mock(initial: [.locationWhenInUse: .denied])
@@ -1339,6 +1355,8 @@ struct RoutesFeatureReviewTests {
             TestStore(initialState: RoutesFeature.State()) {
                 RoutesFeature()
             } withDependencies: {
+                // Fixed, since the order reads it: routes imported in the last half hour go first (#706).
+                $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
                 $0.persistenceClient = client
                 $0.locationClient = location
                 $0.permissionsClient = .mock(initial: [.locationWhenInUse: .granted])
@@ -1430,6 +1448,8 @@ struct RoutesFeatureFilterTests {
             return TestStore(initialState: RoutesFeature.State(showsMap: showsMap)) {
                 RoutesFeature()
             } withDependencies: {
+                // Fixed, since the order reads it: routes imported in the last half hour go first (#706).
+                $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
                 $0.persistenceClient = persistenceClient
                 $0.locationClient = .testValue
                 $0.permissionsClient = .mock(initial: [.locationWhenInUse: .denied])
@@ -1943,6 +1963,8 @@ struct RoutesHistoryUnavailableTests {
             return TestStore(initialState: RoutesFeature.State()) {
                 RoutesFeature()
             } withDependencies: {
+                // Fixed, since the order reads it: routes imported in the last half hour go first (#706).
+                $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
                 $0.defaultInMemoryStorage = storage
                 $0.persistenceClient = .mock(onImportRoute: onImportRoute, storeStatus: Self.historyFailed)
             }

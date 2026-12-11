@@ -5,6 +5,23 @@ import Foundation
 /// order it with one rule.
 enum RouteOrder {
 
+    /// How long an imported route stays first in the list, badged New (#706). Distance alone could
+    /// sort a route imported for a trip far away below the fold, where the rider can't see that the
+    /// import worked.
+    static let newDuration: TimeInterval = 30 * 60
+
+    /// Imported within `newDuration` of `now`. A cached Strava route is never new: it isn't imported.
+    static func isNew(_ route: RouteSummary, now: Date) -> Bool {
+        !route.isStravaRoute && (0..<newDuration).contains(now.timeIntervalSince(route.importedAt))
+    }
+
+    /// The library as S19 and S05.2 list it: routes that are new first, newest first, then the rest
+    /// by `nearestStartFirst`.
+    static func ordered(_ routes: [RouteSummary], rider: Coordinate?, now: Date) -> [RouteSummary] {
+        let new = routes.filter { isNew($0, now: now) }.sorted { $0.importedAt > $1.importedAt }
+        return new + nearestStartFirst(routes.filter { !isNew($0, now: now) }, to: rider)
+    }
+
     /// `routes` nearest start first. Without a fix (location denied, or not in yet) it's newest
     /// first, the store's order. Sorted rather than passed through, because S19 hands back a list
     /// it has already ordered by distance when a later visit's fix doesn't come. A route with no

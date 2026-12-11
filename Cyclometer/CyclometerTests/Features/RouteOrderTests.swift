@@ -75,6 +75,42 @@ struct RouteOrderTests {
         #expect(ordered.map(\.name) == ["10 km east, across 180°", "33 km north"])
     }
 
+    // MARK: New (#706)
+
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test("routes imported in the last half hour go first, newest first, whatever their distance")
+    func newRoutesGoFirst() {
+        var far = Self.route("Far, just imported", startLatitude: 40.0, importedDaysAgo: 0)
+        far.importedAt = Self.now.addingTimeInterval(-60)
+        var older = Self.route("Far, imported 20 minutes ago", startLatitude: 41.0, importedDaysAgo: 0)
+        older.importedAt = Self.now.addingTimeInterval(-20 * 60)
+        let near = Self.route("Near", startLatitude: 37.34, importedDaysAgo: 3)
+
+        let ordered = RouteOrder.ordered([near, older, far], rider: Self.rider, now: Self.now)
+
+        #expect(ordered.map(\.name) == ["Far, just imported", "Far, imported 20 minutes ago", "Near"])
+    }
+
+    @Test("after half an hour a route is no longer new, and takes its place by distance")
+    func newExpires() {
+        var far = Self.route("Far", startLatitude: 40.0, importedDaysAgo: 0)
+        far.importedAt = Self.now.addingTimeInterval(-RouteOrder.newDuration)
+        let near = Self.route("Near", startLatitude: 37.34, importedDaysAgo: 3)
+
+        #expect(!RouteOrder.isNew(far, now: Self.now))
+        #expect(RouteOrder.ordered([far, near], rider: Self.rider, now: Self.now).map(\.name) == ["Near", "Far"])
+    }
+
+    @Test("a cached Strava route is never new: it isn't imported")
+    func stravaIsNeverNew() {
+        var strava = Self.route("Strava", startLatitude: 37.34, importedDaysAgo: 0)
+        strava.importedAt = Self.now
+        strava.stravaRouteID = "1"
+
+        #expect(!RouteOrder.isNew(strava, now: Self.now))
+    }
+
     @Test("two routes from the same start go newest first")
     func tieGoesToTheNewer() {
         let older = Self.route("Older", startLatitude: 37.40, importedDaysAgo: 5)

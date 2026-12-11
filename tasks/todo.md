@@ -4205,3 +4205,19 @@ No sort control; Strava tabs unchanged.
     - On the first visit after the update, S19's first read can queue on the route actor behind the backfill, which decodes every route's polyline.
     - A late fix reorders S05.2 under the rider's finger, and one tap there commits the route. The reorder is in the spec and tested.
     - An imported route now takes its place by distance, so a far-away import can land below the fold. That breaks the reason `AppFeature.urlOpened` pops S20 (so the inserted row shows). A rider who sees no change may import again, and imports aren't de-duplicated.
+
+### #706 follow-up: New badge (review finding: a far-away import lands out of sight)
+
+Brian chose (2026-12-11): routes imported in the last 30 minutes go first, newest first, with a "New" capsule in the
+thumbnail's top-right corner; then by distance. On S19 and S05.2, in PR #720.
+
+- [x] `RouteOrder.ordered` / `isNew` / `newDuration`; `newRouteIDs` in both features' state (from `date`)
+- [x] `RouteRow` `NewBadge` (`cyPrimary` / `cyTextOnPrimary`, caption 2 semibold, capped at xLarge Dynamic Type)
+- [x] Tests: RouteOrder, S19 import → first then by distance after 30 min, picker, `testNewRouteBadges` snapshot (to record)
+- [x] UX.md §S19 / §S05.2
+- [x] Brian runs it on device (verified)
+- [x] Record the snapshot; full `CyclometerTests` (`date` is now read by both reducers: other suites may need it pinned)
+
+Review: full `CyclometerTests` had 3271 tests, 3247 passed and 5 failed. Four of the failures were suites that load routes without a fixed `date`
+(AppStoreRecovery ×2, RoutesImportIntegration, GPXIntent), now pinned. The fifth was `LocationOneShotTests` timing
+out under load (tests took ~150 s each in that run). All four suites pass when rerun.

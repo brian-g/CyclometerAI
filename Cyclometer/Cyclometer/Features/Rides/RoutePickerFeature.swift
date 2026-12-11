@@ -59,9 +59,14 @@ struct RoutePickerFeature {
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
+        /// S19's New badges (#706), worked out with the order.
+        var newRouteIDs: Set<UUID> = []
+
         /// The library loaded, set in S19's order (#706).
-        mutating func setLibrary(_ routes: [RouteSummary]) {
-            library = .loaded(RouteOrder.nearestStartFirst(routes, to: riderCoordinate))
+        mutating func setLibrary(_ routes: [RouteSummary], now: Date) {
+            let ordered = RouteOrder.ordered(routes, rider: riderCoordinate, now: now)
+            library = .loaded(ordered)
+            newRouteIDs = Set(ordered.filter { RouteOrder.isNew($0, now: now) }.map(\.id))
         }
 
         /// One tab per connected service; with none, no tabs (UX.md §S05.2).
@@ -95,6 +100,7 @@ struct RoutePickerFeature {
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.locationClient) var locationClient
     @Dependency(\.permissionsClient) var permissionsClient
+    @Dependency(\.date) var date
 
     var body: some ReducerOf<Self> {
         Scope(state: \.strava, action: \.strava) {
@@ -130,12 +136,12 @@ struct RoutePickerFeature {
                 return load()
 
             case .routesResponse(.success(let routes)):
-                state.setLibrary(routes)
+                state.setLibrary(routes, now: date.now)
                 return .none
 
             case .riderCoordinateResponse(let fix):
                 state.riderCoordinate = fix
-                if case .loaded(let routes) = state.library { state.setLibrary(routes) }
+                if case .loaded(let routes) = state.library { state.setLibrary(routes, now: date.now) }
                 return .none
 
             case .routesResponse(.failure):

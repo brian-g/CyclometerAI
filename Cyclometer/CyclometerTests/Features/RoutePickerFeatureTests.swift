@@ -128,6 +128,21 @@ struct RoutePickerFeatureTests {
         #expect(asked.value == false)
     }
 
+    @Test("A route imported in the last half hour is listed first and badged, as on S19")
+    func newRouteGoesFirst() async {
+        var imported = RouteSummary.empty
+        imported.id = UUID()
+        imported.name = "Just Imported"
+        imported.importedAt = Self.now.addingTimeInterval(-60)
+        imported.start = Coordinate(latitude: 40, longitude: -100)
+        let store = makeStore { $0.riderCoordinate = Self.rider }
+
+        await store.send(.routesResponse(.success(Self.nearestLast + [imported]))) {
+            $0.library = .loaded([imported] + Self.nearestLast.reversed())
+            $0.newRouteIDs = [imported.id]
+        }
+    }
+
     @Test("Routes imported before #706 are given a start, then read again")
     func startBackfillRereads() async {
         let reads = LockIsolated(0)
