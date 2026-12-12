@@ -117,6 +117,24 @@ struct RoutePersistenceTests {
         #expect(abs(start.longitude - (bounds.minLongitude + bounds.maxLongitude) / 2) < 1e-9)
     }
 
+    @Test("the start backfill works through more routes than one batch holds (#706)")
+    func backfillStartsAcrossBatches() async throws {
+        let (client, stack) = Self.makeLiveClient()
+        // Pre-#706 rows, written straight to the store: more than two batches, the last one short.
+        let context = ModelContext(stack.container)
+        for _ in 0..<45 {
+            let row = Route(imported: Self.climbingRoute())
+            row.startLatitude = nil
+            row.startLongitude = nil
+            context.insert(row)
+        }
+        try context.save()
+
+        #expect(try await client.backfillRouteStarts() == 45)
+        #expect(try await client.backfillRouteStarts() == 0)
+        #expect(try await client.fetchRoutes().allSatisfy { $0.start == Coordinate(latitude: 36.30, longitude: -80.40) })
+    }
+
     @Test("import derives distance, elevation and bounds from the polyline")
     func importDerivesGeometry() async throws {
         let (client, _) = Self.makeLiveClient()

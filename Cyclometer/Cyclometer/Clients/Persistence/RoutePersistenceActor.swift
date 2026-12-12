@@ -249,30 +249,44 @@ actor RoutePersistenceActor {
         }
     }
 
+    /// Polylines `backfillRouteStarts` decodes per save.
+    private static let startBackfillBatchSize = 20
+
     /// Stores the start of every route imported before #706, which S19 and S05.2 order by. Decodes
     /// each such polyline once; a route with no points keeps no start and is never fetched here.
     ///
     /// A polyline that no longer decodes has no first point, so its bounding box's centre stands
     /// in. Left nil, the route would match this predicate and be decoded again on every visit to
     /// S19 and S05.2, forever — what `backfillRouteTerrain`'s empty marker prevents for terrain.
-    func backfillRouteStarts() throws -> Int {
-        let descriptor = FetchDescriptor<Route>(
+    ///
+    /// In batches of `startBackfillBatchSize`, each saved, yielding the actor between them. In one
+    /// turn, the first visit after the update would hold every route's polyline in memory at once,
+    /// and the list read S19 or S05.2 sends beside this one would wait behind all of them.
+    func backfillRouteStarts() async throws -> Int {
+        var descriptor = FetchDescriptor<Route>(
             predicate: #Predicate { $0.startLatitude == nil && $0.coordinateCount > 0 }
         )
+        descriptor.fetchLimit = Self.startBackfillBatchSize
         do {
             var filled = 0
-            for route in try modelContext.fetch(descriptor) {
-                if let start = route.coordinates.first {
-                    route.startLatitude = start.latitude
-                    route.startLongitude = start.longitude
-                } else {
-                    route.startLatitude = (route.minLatitude + route.maxLatitude) / 2
-                    route.startLongitude = (route.minLongitude + route.maxLongitude) / 2
+            while true {
+                let batch = try modelContext.fetch(descriptor)
+                guard !batch.isEmpty else { break }
+                for route in batch {
+                    if let start = route.coordinates.first {
+                        route.startLatitude = start.latitude
+                        route.startLongitude = start.longitude
+                    } else {
+                        route.startLatitude = (route.minLatitude + route.maxLatitude) / 2
+                        route.startLongitude = (route.minLongitude + route.maxLongitude) / 2
+                    }
                 }
-                filled += 1
+                // Every row in the batch now has a start, so the next fetch is past it.
+                try modelContext.save()
+                filled += batch.count
+                await Task.yield()
             }
             guard filled > 0 else { return 0 }
-            try modelContext.save()
             logger.notice("backfilled the start of \(filled, privacy: .public) routes")
             return filled
         } catch {
