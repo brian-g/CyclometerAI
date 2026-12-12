@@ -39,118 +39,50 @@ TCA's `Effect`, `@Dependency`, `Reducer`, and `TestStore` are the best available
 
 ## 2. Dependency Clients
 
-All side effects are injected as `@Dependency` values. No feature directly imports CoreBluetooth, CoreLocation, AVFoundation, or CoreData.
+All side effects are injected as `@Dependency` values. No feature directly imports CoreBluetooth, CoreLocation,
+AVFoundation, or CoreData: framework singletons (`BLECentral.shared`, `LocationManagerState.shared`,
+`HealthKitStore.shared`, …) appear only inside a client's `liveValue`.
 
-```swift
-// Registered in DependencyValues:
+### 2.1 Registered clients
 
-@Dependency(\.bluetooth)          var bluetooth: BluetoothClient
-@Dependency(\.healthKit)          var healthKit: HealthKitClient
-@Dependency(\.location)           var location: LocationClient
-@Dependency(\.haptic)             var haptic: HapticClient
-@Dependency(\.audioAlert)         var audioAlert: AudioAlertClient
-@Dependency(\.persistence)        var persistence: PersistenceClient
-@Dependency(\.navigation)         var navigation: NavigationClient
-@Dependency(\.wheelCalibration)   var wheelCalibration: WheelCalibrationClient
-@Dependency(\.sync)              var sync: SyncClient            // Phase 2: superseded by SyncQueueFeature + StravaClient (§4.15)
-@Dependency(\.keychain)          var keychain: KeychainClient    // Phase 2 (§4.15)
-@Dependency(\.stravaAuth)        var stravaAuth: StravaAuthClient
-@Dependency(\.strava)            var strava: StravaClient
-@Dependency(\.continuousClock)    var clock: any Clock<Duration>  // TCA built-in
-```
+The source is canonical for each client's endpoints; this is the map. Each is a struct of `@Sendable` closures with
+hand-written `DependencyKey` conformances (`liveValue`, `testValue`, usually `previewValue`), in `Clients/<Area>/`
+unless noted. None uses the `@DependencyClient` macro. A `testValue` is a no-op or an in-memory store (Keychain,
+ride-end markers), so a test that never stubs a client still runs.
 
-### 2.1 Client Protocols
+| Key path | Type | Does |
+| --- | --- | --- |
+| `\.bleClient` | `BLEClient` | The one shared CoreBluetooth transport: scan, connect, notifications (BLE.md §7) |
+| `\.bleHRClient` | `BLEHRClient` | Heart Rate Profile (0x180D) straps, on `BLEClient` |
+| `\.bleCSCClient` | `BLECSCClient` | Speed and cadence sensors (CSC), one device in either role or both |
+| `\.variaRadarClient` | `VariaRadarClient` | Garmin radar threats (RearVue 820 excluded) |
+| `\.locationClient` | `LocationClient` | GPS fixes for the ride, and a one-off current coordinate |
+| `\.altimeterClient` | `AltimeterClient` | `CMAltimeter` readings; `AltitudeResolver` picks the ride's altitude (#387) |
+| `\.healthKitClient` | `HealthKitClient` | Rider data (date of birth, resting HR), HR samples, workout save and delete |
+| `\.permissionsClient` | `PermissionsClient` | One vocabulary for Bluetooth, Location, Motion and Health authorization (S01) |
+| `\.hapticsClient` | `HapticsClient` | Alert-level haptics (Audio.md levels L0 to L3) |
+| `\.audioClient` | `AudioClient` | Alert and turn tones, the bell |
+| `\.screenClient` | `ScreenClient` | Idle timer and brightness for the dashboard's dimming; callers restore brightness |
+| `\.liveActivityClient` | `LiveActivityClient` | The ride's Live Activity: start, update, end, in call order (#411) |
+| `\.persistenceClient` | `PersistenceClient` | SwiftData rides and routes (via `RidePersistenceActor`, `RoutePersistenceActor`) and the Core Data track |
+| `\.rideDataBuffer` | `RideDataBuffer` | In-memory track points for the active ride, drained by the 30 s checkpoint (an actor, not closures) |
+| `\.rideEndIntentClient` | `RideEndIntentClient` | Per-ride end markers until the finalize lands (#188, #583), `Clients/RideEndIntentClient.swift` |
+| `\.gpxDocumentsDirectory` | `URL` | Where GPX exports go (`Documents/Rides/`), `Export/GPXExporter.swift` |
+| `\.mapSnapshotClient` | `MapSnapshotClient` | MapKit snapshot images for ride and route thumbnails (#177) |
+| `\.mapThumbnailGate` | `BackfillGate` | One thumbnail backfill at a time, `Models/BackfillGate.swift` |
+| `\.geocodingClient` | `GeocodingClient` | Reverse geocode a free ride's start for S10's default name (#283) |
+| `\.weatherClient` | `WeatherClient` | WeatherKit forecast and conditions |
+| `\.networkStatus` | `NetworkStatusClient` | Whether a failure was offline; asked after a failure, never polled |
+| `\.overpassClient` | `OverpassClient` | A planned route's surface from OpenStreetMap Overpass (#252) |
+| `\.routeNarrativeClient` | `RouteNarrativeClient` | S20's route paragraph from the on-device language model (#203) |
+| `\.sharedRouteInbox` | `SharedRouteInboxClient` | The route the share extension left (#678) |
+| `\.keychain` | `KeychainClient` | Keychain items, `AfterFirstUnlockThisDeviceOnly` (§4.15) |
+| `\.stravaAuth` | `StravaAuthClient` | Strava sign-in, tokens, refresh, disconnect (§4.15) |
+| `\.strava` | `StravaClient` | Every Strava API call (§4.15) |
 
-```swift
-@DependencyClient struct BluetoothClient        // See BLE.md §7
-@DependencyClient struct HealthKitClient
-@DependencyClient struct LocationClient
-struct AltimeterClient                          // #387: CMAltimeter readings; AltitudeResolver picks the ride's altitude
-@DependencyClient struct HapticClient
-@DependencyClient struct AudioAlertClient
-@DependencyClient struct PersistenceClient
-@DependencyClient struct NavigationClient
-@DependencyClient struct WheelCalibrationClient
-@DependencyClient struct SyncClient
-```
-
-Key client outlines (not in BLE.md):
-
-```swift
-@DependencyClient
-struct HealthKitClient: Sendable {
-    // Read — used at onboarding and ride start
-    var readRiderProfile: @Sendable () async throws -> HealthKitRiderData = { HealthKitRiderData() }
-    // Write — HKWorkout recorded on S10's Finish Ride with Sync To's Apple Health on (revised 2026-11-22; not automatic)
-    var recordWorkout: @Sendable (HKWorkoutPayload) async throws -> Void = { _ in }
-    // Stream — HR updates when Apple Watch is active HR source
-    var heartRateStream: @Sendable () -> AsyncStream<Int> = { AsyncStream { _ in } }
-}
-
-struct HealthKitRiderData: Sendable {
-    var restingHeartRateBPM: Int?
-    var maxHeartRateBPM: Int?
-    var dateOfBirth: Date?
-}
-
-struct HKWorkoutPayload: Sendable {
-    var startDate: Date
-    var endDate: Date
-    var distanceMeters: Double
-    var activeEnergyBurnedKcal: Double?    // nil if not calculable in MVP
-}
-
-@DependencyClient
-struct SyncClient: Sendable {
-    /// Upload a ride GPX to a connected service. Returns the remote activity ID on success.
-    var uploadRide: @Sendable (UUID, ExternalService) async throws -> String = { _, _ in "" }
-    /// Fetch connected services that are enabled and have valid tokens.
-    var availableServices: @Sendable () async -> [ExternalService] = { [] }
-}
-
-@DependencyClient
-struct HapticClient: Sendable {
-    var fireL1Advisory: @Sendable () async -> Void = {}
-    var fireL2Warning: @Sendable () async -> Void = {}
-    var fireL3Danger: @Sendable () async -> Void = {}
-}
-
-@DependencyClient
-struct AudioAlertClient: Sendable {
-    var playWarning: @Sendable () async -> Void = {}   // L2
-    var playDanger: @Sendable () async -> Void = {}    // L3; overrides Silent Mode if user opt-in
-    var playAllClear: @Sendable () async -> Void = {}  // L0 (after L2 or L3)
-}
-
-@DependencyClient
-struct LocationClient: Sendable {
-    var startUpdates: @Sendable () -> AsyncStream<LocationUpdate> = { AsyncStream { _ in } }
-    var stopUpdates: @Sendable () async -> Void = {}
-}
-
-struct LocationUpdate: Sendable {
-    let coordinate: Coordinate
-    let altitude: Double?             // nil when CoreLocation marks it invalid (#303)
-    var verticalAccuracy: Double?     // #387: what may anchor the relative barometer
-    let speed: Double          // m/s (-1 if invalid)
-    let horizontalAccuracy: Double
-    let heading: Double        // degrees; -1 if unavailable
-    let timestamp: Date
-}
-
-@DependencyClient
-struct PersistenceClient: Sendable {
-    var createRide: @Sendable (UUID, Date) async throws -> Void = { _, _ in }
-    var updateRideSummary: @Sendable (RideSummaryUpdate) async throws -> Void = { _ in }
-    var finalizeRide: @Sendable (UUID, Date) async throws -> Void = { _, _ in }
-    var flushTrackPoints: @Sendable ([TrackPointDTO]) async throws -> Void = { _ in }
-    var appendRadarEvent: @Sendable (RadarEvent) async throws -> Void = { _ in }
-    var appendVehiclePassEvent: @Sendable (VehiclePassEvent) async throws -> Void = { _ in }
-    // No profile or preferences calls: RiderProfile and AppPreferences are JSON documents read
-    // through @Shared(.riderProfile) / @Shared(.appPreferences) (DataModel.md §3.5, §3.6).
-    var fetchRides: @Sendable () async throws -> [Ride] = { [] }
-}
-```
+TCA's built-ins (`\.continuousClock`, `\.date`, `\.uuid`, `\.openURL`, …) are used as they come. Rider settings and
+the rider profile are not clients: they are JSON documents read through `@Shared(.appPreferences)` and
+`@Shared(.riderProfile)` (DataModel.md §3.5, §3.6), kept in Application Support (`AppStateFiles`).
 
 ---
 
@@ -940,7 +872,7 @@ Varia RTL515 (BLE hardware)
     │
     │ BLE characteristic notification
     ▼
-BluetoothClient.notifications()
+VariaRadarClient (BLEClient notifications)
     │
     │ AsyncStream<Data>
     ▼
@@ -952,9 +884,9 @@ RadarFeature.reduce(.alertReceived(payload))
 AlertOrchestratorFeature.reduce(.radarAlertChanged(.danger))
     │
     │ .run(priority: .high)
-    ├──▶ HapticClient.fireL3Danger()        ← < 200ms budget
+    ├──▶ HapticsClient.playDanger()          ← < 200ms budget
     │        (Core Haptics: 3× 0.14s burst)
-    └──▶ AudioAlertClient.playDanger()      ← < 200ms budget
+    └──▶ AudioClient.playDanger()           ← < 200ms budget
              (AVAudioSession .playback)
              (Overrides Silent Mode if user opt-in)
     │
