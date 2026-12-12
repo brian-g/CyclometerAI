@@ -23,7 +23,14 @@ struct RoutesFeature {
         /// `ActiveRideFeature.State.unitSystem` does.
         @Shared(.appPreferences) var preferences
 
+        /// `RouteOrder.ordered`: routes imported in the last half hour first, then nearest start
+        /// first once the rider's fix is in, newest first until then (#706). Every write goes
+        /// through `orderRoutes(now:)`.
         var routes: [RouteSummary] = []
+
+        /// The routes badged New (#706), worked out with the order, so the badge and the routes
+        /// pinned first always agree. A badge clears on the first read after its half hour.
+        var newRouteIDs: Set<UUID> = []
 
         /// False until the first read comes back. Distinguishes "nothing saved" from "not
         /// read yet" and from "the read failed" — without it the empty state claims the
@@ -89,7 +96,8 @@ struct RoutesFeature {
         var thumbnails: [UUID: MapThumbnail] = [:]
 
         /// Nil until a fix arrives, and permanently nil when location is denied — which is
-        /// an ordinary state for this screen, not a failure. `RoutesMapCamera` falls back.
+        /// an ordinary state for this screen, not a failure. `RoutesMapCamera` falls back, and so
+        /// does the list's order (#706).
         var riderCoordinate: Coordinate?
 
         @Presents var alert: AlertState<Action.Alert>?
@@ -121,6 +129,13 @@ struct RoutesFeature {
         }
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
+
+        /// The library's order (#706), after a read, an import or a new fix. Ordering in state
+        /// rather than in `filteredRoutes` keeps the sort out of every body pass.
+        mutating func orderRoutes(now: Date) {
+            routes = RouteOrder.ordered(routes, rider: riderCoordinate, now: now)
+            newRouteIDs = Set(routes.filter { RouteOrder.isNew($0, now: now) }.map(\.id))
+        }
 
         /// One tab per connected service; with none, no tabs (UX.md §S19).
         var isStravaConnected: Bool { preferences.stravaAccount != nil }
@@ -226,6 +241,7 @@ struct RoutesFeature {
     @Dependency(\.routeNarrativeClient) var routeNarrativeClient
     @Dependency(\.locationClient) var locationClient
     @Dependency(\.permissionsClient) var permissionsClient
+    @Dependency(\.date) var date
 
     var body: some ReducerOf<Self> {
         Scope(state: \.strava, action: \.strava) {
@@ -257,6 +273,12 @@ struct RoutesFeature {
                             logger.error("backfillRouteTerrain failed: \(error.localizedDescription, privacy: .public)")
                         }
                     },
+                    // Routes imported before #706 have no start to order by, as above.
+                    .run { send in
+                        if await persistenceClient.backfillLibraryStarts() {
+                            await send(.reloadRoutes)
+                        }
+                    },
                     // Routes imported before #273, and any render that failed last time.
                     captureMapThumbnails()
                 )
@@ -281,6 +303,7 @@ struct RoutesFeature {
                 }
                 let domainBefore = state.filterDomain
                 state.routes = routes
+                state.orderRoutes(now: date.now)
                 Self.refreshFilters(&state, from: domainBefore)
                 return .merge(
                     state.showsMap ? loadMissingPolylines(state) : .none,
@@ -329,6 +352,7 @@ struct RoutesFeature {
 
             case .riderCoordinateResponse(let coordinate):
                 state.riderCoordinate = coordinate
+                state.orderRoutes(now: date.now)
                 return .none
 
             case .mapThumbnailsCaptured:
@@ -496,10 +520,11 @@ struct RoutesFeature {
 
             case .importResponse(.success(let summary)):
                 state.isImporting = false
-                // `fetchRoutes` sorts newest first and this route was just imported, so one
-                // insert preserves that order without a second round trip to the store.
+                // Just imported, so it's new and goes first, badged, wherever it starts (#706). No
+                // second round trip to the store.
                 let domainBefore = state.filterDomain
                 state.routes.insert(summary, at: 0)
+                state.orderRoutes(now: date.now)
                 Self.refreshFilters(&state, from: domainBefore)
                 // Nothing else loads this one's geometry: the two other loaders run on the
                 // map toggle and on a re-read, and importing from the map does neither.

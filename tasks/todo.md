@@ -4177,6 +4177,61 @@ Plan:
 
 ---
 
+## #706 — Local routes ordered by nearest start (S19 + S05.2)
+
+Plan: `Route` stores its start (two optional columns + `backfillRouteStarts`); `RouteOrder.nearestStartFirst`
+orders S19's and S05.2's Local lists by straight-line distance from the rider; newest first without a fix.
+No sort control; Strava tabs unchanged.
+
+- [x] `Route` start columns, `RouteSummary.start`, `backfillRouteStarts` (actor + client + mock)
+- [x] `RouteOrder` (pure) + tests
+- [x] S19 `RoutesFeature`: order on read, fix and import; start backfill in `.task`
+- [x] S05.2 `RoutePickerFeature`: rider fix, backfill, order
+- [x] Feature + persistence tests
+- [x] UX.md §S19 / §S05.2, DataModel.md
+- [x] Affected suites, then full `CyclometerTests`
+- [ ] Hand over for device run
+
+### Review
+- Route suites plus the S05.2 and Start sheet suites: green after one fix in the new test (a non-exhaustive `TestStore` needs `skipReceivedActions()` after `finish()` before you read `state`).
+- Full `CyclometerTests`: 3262 tests (3787 test cases including parameterized arguments): 3243 passed, 10 expected failures, 9 skipped, 0 failed. No snapshot references moved.
+- Not run on device yet: the migration over a real store, the backfill, and the order with a live fix.
+- Review (`/code-review --fix`): fixed four findings, each with a test.
+  - `RouteOrder` with no fix sorts newest first instead of passing the input through. S19 hands back a list already ordered by distance when a later visit's fix times out.
+  - `RouteOrder` measures across ±180° the short way round.
+  - `backfillRouteStarts` gives a polyline that no longer decodes its box's centre, so the route stops matching the predicate. Before, it was decoded again on every S19 and S05.2 visit.
+  - S05.2's re-read after the backfill sends only a success. A failed re-read had put the failed screen over a loaded list.
+  - Skipped, needs a decision:
+    - On the first visit after the update, S19's first read can queue on the route actor behind the backfill, which decodes every route's polyline.
+    - A late fix reorders S05.2 under the rider's finger, and one tap there commits the route. The reorder is in the spec and tested.
+    - An imported route now takes its place by distance, so a far-away import can land below the fold. That breaks the reason `AppFeature.urlOpened` pops S20 (so the inserted row shows). A rider who sees no change may import again, and imports aren't de-duplicated.
+
+### #706 follow-up: New badge (review finding: a far-away import lands out of sight)
+
+Brian chose (2026-12-11): routes imported in the last 30 minutes go first, newest first, with a "New" capsule in the
+thumbnail's top-right corner; then by distance. On S19 and S05.2, in PR #720.
+
+- [x] `RouteOrder.ordered` / `isNew` / `newDuration`; `newRouteIDs` in both features' state (from `date`)
+- [x] `RouteRow` `NewBadge` (`cyPrimary` / `cyTextOnPrimary`, caption 2 semibold, capped at xLarge Dynamic Type)
+- [x] Tests: RouteOrder, S19 import → first then by distance after 30 min, picker, `testNewRouteBadges` snapshot (to record)
+- [x] UX.md §S19 / §S05.2
+- [x] Brian runs it on device (verified)
+- [x] Record the snapshot; full `CyclometerTests` (`date` is now read by both reducers: other suites may need it pinned)
+
+Review: full `CyclometerTests` had 3271 tests, 3247 passed and 5 failed. Four of the failures were suites that load routes without a fixed `date`
+(AppStoreRecovery ×2, RoutesImportIntegration, GPXIntent), now pinned. The fifth was `LocationOneShotTests` timing
+out under load (tests took ~150 s each in that run). All four suites pass when rerun.
+
+### #706 follow-up: S05.2 never reorders rows on screen (review finding, Brian chose option 1)
+
+- [x] `LocationClient.currentCoordinateWithin(Duration)` (live: `currentCoordinate(timeout:)`; default nil)
+- [x] Picker `.task`: one effect: read ∥ fix (≤ `fixWait`, 1 s) → fix → routes. A later fix is stored, never re-sorts. No start backfill in the picker.
+- [x] Picker tests rewritten (fix first, 1 s wait, late fix, denied, no backfill); UX.md §S05.2
+- [ ] Brian runs it on device (he asked for tests first)
+- [x] Full `CyclometerTests`: 3272 tests, 3253 passed, 10 expected failures, 9 skipped, 0 failed; commit + push to #720
+
+---
+
 ## Audits 2026-12-11: Strava security + architecture (read-only, nothing changed)
 
 Performance audit deferred to Brian's instrumented indoor ride (Instruments on device).

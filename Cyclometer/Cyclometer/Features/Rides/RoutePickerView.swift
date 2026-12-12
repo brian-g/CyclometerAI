@@ -84,7 +84,8 @@ struct RoutePickerList: View {
                                 store.send(.routeTapped(route))
                             } label: {
                                 RouteRow(route: route, thumbnail: store.thumbnails[route.id],
-                                         unitSystem: store.unitSystem)
+                                         unitSystem: store.unitSystem,
+                                         isNew: store.newRouteIDs.contains(route.id))
                             }
                             .onAppear { store.send(.rowAppeared(route.id)) }
                         }

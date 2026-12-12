@@ -102,6 +102,24 @@ struct RouteSchemaMigrationTests {
                 $0.stravaRouteID == nil && $0.stravaSegmentsData == nil && $0.stravaSegmentsFetchedAt == nil
             })
             #expect(routes.contains { $0.name == "Pilot Mountain" && $0.coordinates == Self.hilly.coordinates })
+            // #706's start columns, filled in by `backfillRouteStarts`.
+            #expect(routes.allSatisfy { $0.startLatitude == nil && $0.startLongitude == nil })
+        }
+    }
+
+    @Test("backfill stores the start of every old route, once (#706)")
+    func backfillFillsInStarts() async throws {
+        try await withTemporaryStoreURL(prefix: "RouteMigration") { url in
+            try writeLegacyStore(at: url)
+            let actor = RoutePersistenceActor(modelContainer: try openStore(at: url))
+
+            #expect(try await actor.fetchRoutes().allSatisfy { $0.start == nil })
+            #expect(try await actor.backfillRouteStarts() == 3)
+            #expect(try await actor.backfillRouteStarts() == 0)
+
+            let hilly = try #require(try await actor.fetchRoutes().first { $0.name == "Pilot Mountain" })
+            let first = try #require(Self.hilly.coordinates.first)
+            #expect(hilly.start == Coordinate(latitude: first.latitude, longitude: first.longitude))
         }
     }
 

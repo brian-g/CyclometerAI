@@ -14,4 +14,15 @@ extension PersistenceClient {
             return .failure(PersistenceFailure())
         }
     }
+
+    /// `backfillRouteStarts`, logged (#706): true when it filled any in, so S19 reads the library
+    /// again to order those routes. S05.2 doesn't run it: its rows never reorder once shown.
+    func backfillLibraryStarts() async -> Bool {
+        do {
+            return try await backfillRouteStarts() > 0
+        } catch {
+            logger.error("backfillRouteStarts failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
 }

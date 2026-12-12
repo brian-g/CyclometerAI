@@ -127,6 +127,8 @@ struct PersistenceClient: Sendable {
     var saveRouteNarrative: @Sendable (UUID, String) async throws -> Void
     /// Analyses terrain on routes imported before #252; returns how many it filled in.
     var backfillRouteTerrain: @Sendable () async throws -> Int
+    /// Stores the start of routes imported before #706; returns how many it filled in.
+    var backfillRouteStarts: @Sendable () async throws -> Int
     /// Stores S19's map thumbnail, light then dark, rendered after import (#273).
     var saveRouteMapThumbnail: @Sendable (UUID, Data, Data) async throws -> Void
     /// Routes with no map thumbnail yet, newest first — what `RouteMapThumbnail.backfill`
@@ -297,6 +299,7 @@ extension PersistenceClient: DependencyKey {
             saveRouteSurface: { try await stores.routeActor.saveRouteSurface(id: $0, surface: $1) },
             saveRouteNarrative: { try await stores.routeActor.saveRouteNarrative(id: $0, narrative: $1) },
             backfillRouteTerrain: { try await stores.routeActor.backfillRouteTerrain() },
+            backfillRouteStarts: { try await stores.routeActor.backfillRouteStarts() },
             saveRouteMapThumbnail: { try await stores.routeActor.saveMapThumbnail(id: $0, light: $1, dark: $2) },
             fetchRouteIdsMissingMapThumbnail: { try await stores.routeActor.routeIdsMissingMapThumbnail() },
             fetchRouteMapThumbnail: { try await stores.routeActor.fetchMapThumbnail(id: $0) },
@@ -415,6 +418,7 @@ extension PersistenceClient: DependencyKey {
         saveRouteSurface: { _, _ in },
         saveRouteNarrative: { _, _ in },
         backfillRouteTerrain: { 0 },
+        backfillRouteStarts: { 0 },
         saveRouteMapThumbnail: { _, _, _ in },
         fetchRouteIdsMissingMapThumbnail: { [] },
         fetchRouteMapThumbnail: { _ in nil },

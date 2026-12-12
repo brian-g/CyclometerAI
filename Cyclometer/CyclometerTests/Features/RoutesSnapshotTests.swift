@@ -40,6 +40,7 @@ final class RoutesSnapshotTests: XCTestCase {
         mapFilterBounds: RouteBounds? = nil,
         mapFilteredRouteIDs: Set<UUID>? = nil,
         thumbnails: [UUID: MapThumbnail] = [:],
+        newRouteIDs: Set<UUID> = [],
         storeStatus: PersistentStoreStatus = .available,
         stravaScopes: Set<String>? = nil,
         source: RouteSource = .local,
@@ -69,6 +70,7 @@ final class RoutesSnapshotTests: XCTestCase {
             state.mapFilteredRouteIDs = mapFilteredRouteIDs
             // Seeded for the same reason as the routes: a row's image is read by an effect.
             state.thumbnails = thumbnails
+            state.newRouteIDs = newRouteIDs
             // The screen after its first read, which is the state worth pinning — an
             // unseeded `hasLoaded` would photograph the pre-read blank instead.
             state.hasLoaded = true
@@ -136,6 +138,17 @@ final class RoutesSnapshotTests: XCTestCase {
         assertBothSchemes(
             screen(routes: routes, thumbnails: [routes[0].id: .loaded(images), routes[1].id: .loaded(images)]),
             named: "thumbnails"
+        )
+    }
+
+    /// Two routes just imported (#706): the New badge over a map thumbnail and over the placeholder.
+    func testNewRouteBadges() {
+        let routes = RouteSummary.previewRoutes
+        let images = MapThumbnailImages(light: Self.flatImage(.systemGray4), dark: Self.flatImage(.systemGray))
+        assertBothSchemes(
+            screen(routes: routes, thumbnails: [routes[0].id: .loaded(images)],
+                   newRouteIDs: [routes[0].id, routes[1].id]),
+            named: "new"
         )
     }
 

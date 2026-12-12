@@ -37,6 +37,10 @@ struct RoutePickerFeature {
 
         var library: Library = .loading
 
+        /// The rider's fix, which orders the Local list as S19's (#706). Nil when location is denied
+        /// or no fix came within `fixWait`: the list is newest first.
+        var riderCoordinate: Coordinate?
+
         /// Map thumbnails of the rows that have been on screen (#273), read as S19 reads them.
         /// Read only — rendering is S19's, after import.
         var thumbnails: [UUID: MapThumbnail] = [:]
@@ -55,6 +59,16 @@ struct RoutePickerFeature {
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
+        /// S19's New badges (#706), worked out with the order.
+        var newRouteIDs: Set<UUID> = []
+
+        /// The library loaded, set in S19's order (#706).
+        mutating func setLibrary(_ routes: [RouteSummary], now: Date) {
+            let ordered = RouteOrder.ordered(routes, rider: riderCoordinate, now: now)
+            library = .loaded(ordered)
+            newRouteIDs = Set(ordered.filter { RouteOrder.isNew($0, now: now) }.map(\.id))
+        }
+
         /// One tab per connected service; with none, no tabs (UX.md §S05.2).
         var isStravaConnected: Bool { preferences.stravaAccount != nil }
 
@@ -65,6 +79,8 @@ struct RoutePickerFeature {
         case task
         case retryButtonTapped
         case routesResponse(Result<[RouteSummary], PersistenceFailure>)
+        /// Before the first read's `routesResponse`, never after it (`.task`).
+        case riderCoordinateResponse(Coordinate)
         /// Nil is the None button.
         case routeTapped(RouteSummary?)
         case rowAppeared(UUID)
@@ -83,6 +99,13 @@ struct RoutePickerFeature {
     }
 
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.locationClient) var locationClient
+    @Dependency(\.permissionsClient) var permissionsClient
+    @Dependency(\.date) var date
+
+    /// How long the list waits for the rider's fix before showing newest first (#706). CoreLocation
+    /// answers at once from a fix under an hour old; this only bounds the wait for a fresh one.
+    static let fixWait: Duration = .seconds(1)
 
     var body: some ReducerOf<Self> {
         Scope(state: \.strava, action: \.strava) {
@@ -92,7 +115,21 @@ struct RoutePickerFeature {
             switch action {
 
             case .task:
-                return load()
+                // The rows appear once, already in their order (#706). A fix that landed after them
+                // would move them under the rider's finger, and one tap here picks the route. So the
+                // read waits for the fix, for `fixWait` at most, and nothing re-sorts the rows after
+                // they show: no fix afterwards, and no start backfill here (S19 runs that), whose
+                // re-read would reorder too.
+                //
+                // As S19's `.task`: status, never `request`, so the picker raises no prompt.
+                return .run { [permissionsClient, locationClient, persistenceClient] send in
+                    async let routes = persistenceClient.loadRoutes()
+                    if await permissionsClient.status(.locationWhenInUse).isGranted,
+                       let fix = await locationClient.currentCoordinateWithin(Self.fixWait) {
+                        await send(.riderCoordinateResponse(fix))
+                    }
+                    await send(.routesResponse(await routes))
+                }
 
             case .retryButtonTapped:
                 // Back to the not-read-yet screen while the read runs, rather than leaving the failure
@@ -101,7 +138,12 @@ struct RoutePickerFeature {
                 return load()
 
             case .routesResponse(.success(let routes)):
-                state.library = .loaded(routes)
+                state.setLibrary(routes, now: date.now)
+                return .none
+
+            case .riderCoordinateResponse(let fix):
+                // Stored, not applied to rows already showing (`.task`); Try Again's read uses it.
+                state.riderCoordinate = fix
                 return .none
 
             case .routesResponse(.failure):
