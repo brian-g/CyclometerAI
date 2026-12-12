@@ -4393,4 +4393,4 @@ Previous Rides stay linked, and resets the surface, narrative and thumbnail. Sho
 - [x] `replaceRoute` rolls back a failed save, so a later route write can't commit the Overwrite the rider was told
   failed.
 - [x] Three tests: `duplicateOverwriteRereadsThumbnail`, `shortcutsOverwriteIsLookedUpAgain`,
-  `overwritePastARaisedMinimumStaysInView`. Test build passes; not run yet.
+  `overwritePastARaisedMinimumStaysInView`. All pass, with every RoutesFeature, route persistence, GPX intent and Spotlight suite.
