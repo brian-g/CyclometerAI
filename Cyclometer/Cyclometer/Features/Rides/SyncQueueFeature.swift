@@ -601,6 +601,6 @@ extension SharedKey where Self == FileStorageKey<Date?>.Default {
     /// `SyncQueueFeature`'s hold after Strava's 429 (#630). A file of its own: it's the queue's
     /// state, not a preference.
     static var stravaUploadsHeldUntil: Self {
-        Self[.fileStorage(.documentsDirectory.appending(component: "strava-uploads-held-until.json")), default: nil]
+        Self[.fileStorage(AppStateFiles.stravaUploadsHeldUntil), default: nil]
     }
 }

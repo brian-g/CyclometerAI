@@ -320,7 +320,7 @@ extension SharedReaderKey where Self == FileStorageKey<AppPreferences>.Default {
     /// accidentally point two features at different storage.
     static var appPreferences: Self {
         Self[
-            .fileStorage(.documentsDirectory.appending(component: "app-preferences.json")),
+            .fileStorage(AppStateFiles.appPreferences),
             default: AppPreferences()
         ]
     }

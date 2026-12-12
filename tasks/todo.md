@@ -4174,3 +4174,26 @@ Plan:
 - Review (`/code-review --fix`): `openDashboardFromOutside`'s doc names the Finish alert as a caller. Two findings declined by decision:
   - The hold (here and #700's detail sheet) keeps the ride active while blocked, so a sheet left up overnight records the night. Kept: hold, not auto-pause.
   - Share GPX (`ShareLink`) and the Strava sign-in aren't reducer state, so `openDashboardFromOutside` can't close them and auto-end over one leaves the alert off screen (End Ride's intent has had this since #691). Skipped: minimized + one left up 5+ min + auto-pause off.
+
+---
+
+## Audits 2026-12-11: Strava security + architecture (read-only, nothing changed)
+
+Performance audit deferred to Brian's instrumented indoor ride (Instruments on device).
+
+### Strava security
+1. [-] **Medium** (declined by Brian 2026-12-11: no allowlist; risk accepted): `/token` exchanges any code (acmeapps.xyz `functions/ride/api/strava/token.js`): anyone can mint tokens as client 300241 → fill the 10-athlete cap, drain the app-wide rate limit, impersonate the app. Fix: athlete-id allowlist env var while capped (revoke + 403 otherwise); log athlete.id.
+2. [ ] **Low**: generic `cyclometer://` scheme, no PKCE → another app can catch the code in the Strava-app flow (or an innocent clash cancels every sign-in). Fix: unique scheme `xyz.acmeapps.ride` (host unchanged); full fix universal link.
+3. [ ] **Low**: `StravaSession.swift:208` treats any 400/401 from `/refresh` as revoked → secret rotation or bad deploy disconnects riders. Fix: `lib/strava.js` maps client-credential errors to 502.
+4. [ ] **Low**: offline disconnect deletes the token before a one-shot revoke → grant (and maybe a cap slot) stays. Fix: keep a pending-revoke item and retry.
+- Sound: state check, Keychain (ThisDeviceOnly, no sync, no group), ephemeral sessions, no tokens in logs, serialized refresh, deep links can't act, no secrets in either repo's history.
+
+### Architecture
+1. [ ] **High** (#723, fixing): four internal state files in rider-visible `Documents/` (`UIFileSharingEnabled`): `pending-ride-end.json`, `app-preferences.json`, `rider-profile.json`, `strava-uploads-held-until.json`. Deleting one wipes settings or the ride-end marker (#188). Fix: move to Application Support with a one-time migration.
+2. [ ] **Medium** (#725): the ride-end save runs in `ActiveRideFeature`, which `AppFeature` nils on the same `confirmFinish`; it survives only by TCA's cancellation ordering; four pollers wait on it, and `awaitFinalized` refetches every ride each second for up to 60 s. Fix: single-row `fetchRideSummary` now; later an AppFeature-owned finalize effect that sends `.rideFinalized(id)`.
+3. [ ] **Medium** (#726): `ActiveRideFeature` has 2,203 lines, 14 dependencies, about 60 actions. Fix: extract `HeartRateFeature` first (the CadenceFeature pattern).
+4. [ ] **Medium** (#727): test doubles are silent no-ops (no `unimplemented`), 335 `exhaustivity = .off`. Fix: `unimplemented` on ride/route/workout write and delete endpoints only.
+5. [ ] **Medium** (#728): Swift 5 mode with minimal concurrency checking; 11 `@unchecked Sendable` classes. Fix: `SWIFT_STRICT_CONCURRENCY = complete` as warnings, extensions to Swift 6 first.
+6. [ ] **Low-Medium**: SwiftData schema unversioned; migration baselines per change, not per release. Fix: check in a store per release tag, plus one parameterised open test.
+7. [ ] **Low** (#724, fixing): TCA.md §2 lists clients that don't exist and says `@DependencyClient`. Fix: rewrite §2.1.
+- Sound: persistence actors and #206 safeguards, singletons only inside live clients, StackState/@Presents navigation, extension code shared without copies, CancelID discipline.
