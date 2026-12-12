@@ -1192,3 +1192,15 @@ with "no member `hasUnfinishedTabPresentation`" and a type-check timeout.
 
 **Rule.** After resolving a merge, run `git diff main HEAD -- <file>` on every conflicted file and read every `-`
 line: each one must be something the branch removes on purpose. Run `build-for-testing` before pushing a merge commit.
+
+---
+
+## Security findings went into a tracked file in a public repo (2026-12-11, #729)
+
+**What happened.** I appended a Strava security audit to `tasks/todo.md` and pushed it on #729's branch. It described
+a weakness Brian had chosen not to fix, and what an attacker would gain from it. `/code-review` caught it before
+merge; the text stays visible in the PR's commits.
+
+**Rule.** Unfixed or accepted security findings never go in a tracked file, a commit message, a PR or an issue: both
+repos are public. An issue for a fix names the risk in general terms only. Before writing audit output into the
+repo, split it: quality and architecture findings may go in, exploitable findings stay out.

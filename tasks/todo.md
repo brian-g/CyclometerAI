@@ -4237,11 +4237,7 @@ out under load (tests took ~150 s each in that run). All four suites pass when r
 Performance audit deferred to Brian's instrumented indoor ride (Instruments on device).
 
 ### Strava security
-1. [-] **Medium** (declined by Brian 2026-12-11: no allowlist; risk accepted): `/token` exchanges any code (acmeapps.xyz `functions/ride/api/strava/token.js`): anyone can mint tokens as client 300241 → fill the 10-athlete cap, drain the app-wide rate limit, impersonate the app. Fix: athlete-id allowlist env var while capped (revoke + 403 otherwise); log athlete.id.
-2. [ ] **Low**: generic `cyclometer://` scheme, no PKCE → another app can catch the code in the Strava-app flow (or an innocent clash cancels every sign-in). Fix: unique scheme `xyz.acmeapps.ride` (host unchanged); full fix universal link.
-3. [ ] **Low**: `StravaSession.swift:208` treats any 400/401 from `/refresh` as revoked → secret rotation or bad deploy disconnects riders. Fix: `lib/strava.js` maps client-credential errors to 502.
-4. [ ] **Low**: offline disconnect deletes the token before a one-shot revoke → grant (and maybe a cap slot) stays. Fix: keep a pending-revoke item and retry.
-- Sound: state check, Keychain (ThisDeviceOnly, no sync, no group), ephemeral sessions, no tokens in logs, serialized refresh, deep links can't act, no secrets in either repo's history.
+Kept outside the repo (it is public). Filed: #730.
 
 ### Architecture
 1. [ ] **High** (#723, fixing): four internal state files in rider-visible `Documents/` (`UIFileSharingEnabled`): `pending-ride-end.json`, `app-preferences.json`, `rider-profile.json`, `strava-uploads-held-until.json`. Deleting one wipes settings or the ride-end marker (#188). Fix: move to Application Support with a one-time migration.
