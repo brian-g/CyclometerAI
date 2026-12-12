@@ -2,15 +2,14 @@ import SwiftUI
 import ComposableArchitecture
 
 /// S12. Each section reads the store itself; the numeric fields are `NumericEntryRow`s, which own
-/// their focus and commit on blur (#439).
+/// their focus and commit on blur (#439). The zones are summary rows, each pushing its editor (#714).
 struct SettingsView: View {
     let store: StoreOf<SettingsFeature>
 
     var body: some View {
         Form {
             GeneralSection(store: store)
-            HRZonesSection(store: store)
-            CadenceZonesSection(store: store)
+            ZonesSection(store: store)
             AccountsSection(store: store)
             AboutSection()
         }
@@ -72,12 +71,6 @@ private struct GeneralSection: View {
                 }
             }
             Toggle("Auto-pause", isOn: $store.isAutoPauseEnabled.sending(\.autoPauseChanged))
-            // The caption sits in the row, as Show Live Activity's does (#313 review), not in a footer
-            // below Sensors (#267). In the label, so VoiceOver reads it with the toggle as a subtitle.
-            Toggle(isOn: $store.isResumeWhenMovingEnabled.sending(\.resumeWhenMovingChanged)) {
-                Text("Resume When Moving")
-                Text("Also resumes a ride you paused yourself. Walking the bike counts as moving.")
-            }
             Toggle("Auto-dim", isOn: $store.isAutoDimEnabled.sending(\.autoDimChanged))
             if store.isAutoDimEnabled {
                 // The level the dim drops to (#471). Dragging shows it on the real backlight.
@@ -95,14 +88,28 @@ private struct GeneralSection: View {
                 }
                 .accessibilityValue(store.autoDimBrightness.formatted(.percent.precision(.fractionLength(0))))
             }
-            Toggle("Place Names", isOn: $store.isPlaceNameLookupEnabled.sending(\.placeNameLookupChanged))
+            // The caption sits in the row, as Show Live Activity's does (#313 review), not in a footer
+            // below Sensors (#267). In the label, so VoiceOver reads it with the toggle as a subtitle.
+            Toggle(isOn: $store.isResumeWhenMovingEnabled.sending(\.resumeWhenMovingChanged)) {
+                Text("Resume When Moving")
+                Text("Also resumes a ride you paused yourself. Walking the bike counts as moving.")
+            }
+            // What each toggle does, in the label's subtitle like Resume When Moving's (#714).
+            Toggle(isOn: $store.isPlaceNameLookupEnabled.sending(\.placeNameLookupChanged)) {
+                Text("Place Names")
+                Text("Starts a new ride's name with the town it began in, like “Fargo Morning Loop”. Finding the town sends the ride's start location to Apple.")
+            }
             // Off in iOS Settings, the rider's own choice is kept but can't take effect, and the
-            // row says why (#313), in the label's subtitle like Resume When Moving's.
+            // row says why (#313), after what it does.
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Toggle(isOn: $store.isLiveActivityEnabled.sending(\.liveActivityChanged)) {
                     Text("Show Live Activity")
-                    if !store.isSystemLiveActivityEnabled {
-                        Text("Live Activities are turned off for Acme Ride in iOS Settings.")
+                    // One subtitle: a third `Text` in the label draws smaller than the second.
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text("Shows the ride's time, distance and speed on the Lock Screen and in the Dynamic Island.")
+                        if !store.isSystemLiveActivityEnabled {
+                            Text("Live Activities are turned off for Acme Ride in iOS Settings.")
+                        }
                     }
                 }
                 .disabled(!store.isSystemLiveActivityEnabled)
@@ -124,84 +131,141 @@ private struct GeneralSection: View {
     }
 }
 
-private struct HRZonesSection: View {
-    @Bindable var store: StoreOf<SettingsFeature>
+/// One summary row per set of zones (#714): the zones as a colour bar, pushing the page that edits
+/// them. Resting HR, Max HR and each Reset live on the pages, not here.
+private struct ZonesSection: View {
+    let store: StoreOf<SettingsFeature>
 
     var body: some View {
-        Section {
-            // One field per HR override (#162).
-            NumericEntryRow(
-                "Resting HR",
-                text: $store.restingOverrideText.sending(\.restingOverrideChanged),
-                placeholder: store.restingOverridePlaceholder,
-                unit: "bpm",
-                errorMessage: store.restingOverrideValidationError.map { Text($0.message) }
-            ) {
-                store.send(.restingOverrideCommitted)
+        Section("Zones") {
+            NavigationLink {
+                HRZonesView(store: store)
+            } label: {
+                ZoneSummaryRow(
+                    title: "HR Zones",
+                    unit: "bpm",
+                    colors: HeartRateZone.allCases.map { .hrZone($0.rawValue) },
+                    boundaries: store.hrZoneScaleBoundaries,
+                    spokenZones: store.hrZoneRows.map { "\($0.displayName), \($0.rangeText)" }
+                )
             }
-            NumericEntryRow(
-                "Max HR",
-                text: $store.maxOverrideText.sending(\.maxOverrideChanged),
-                placeholder: store.maxOverridePlaceholder,
-                unit: "bpm",
-                errorMessage: store.maxOverrideValidationError.map { Text($0.message) }
-            ) {
-                store.send(.maxOverrideCommitted)
-            }
-            ForEach(store.hrZoneRows) { row in
-                if row.isSteppable {
-                    Stepper {
-                        LabeledContent(row.displayName, value: "\(row.range.lowerBound)-\(row.range.upperBound) bpm")
-                    } onIncrement: {
-                        store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: 1))
-                    } onDecrement: {
-                        store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: -1))
-                    }
-                } else {
-                    LabeledContent(row.displayName, value: "\(row.range.lowerBound)-\(row.range.upperBound) bpm")
-                }
-            }
-            Button("Reset HR Zones to Defaults") {
-                store.send(.hrZoneResetTapped)
-            }
-
-        } header: {
-            Text("HR Zones")
-        } footer: {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text("HR Zone data is derived from data collected by Apple Health.")
+            NavigationLink {
+                CadenceZonesView(store: store)
+            } label: {
+                ZoneSummaryRow(
+                    title: "Cadence Zones",
+                    unit: "rpm",
+                    colors: CadenceZone.allCases.map(\.color),
+                    boundaries: store.cadenceZoneScaleBoundaries,
+                    spokenZones: store.cadenceZoneRows.map { "\($0.displayName), \($0.rangeText)" }
+                )
             }
         }
     }
 }
 
-private struct CadenceZonesSection: View {
+/// A zones row's label: its title and unit over the `ZoneScale`. VoiceOver reads each zone's
+/// name and range, which the bar only draws.
+private struct ZoneSummaryRow: View {
+    let title: LocalizedStringKey
+    let unit: LocalizedStringKey
+    let colors: [Color]
+    let boundaries: [String]
+    let spokenZones: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            LabeledContent(title) { Text(unit) }
+            ZoneScale(colors: colors, boundaries: boundaries)
+        }
+        .padding(.vertical, Spacing.xs)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(spokenZones.joined(separator: "; "))
+    }
+}
+
+/// The HR zones editor (#714), pushed from S12: what S12's HR Zones section held before.
+struct HRZonesView: View {
+    @Bindable var store: StoreOf<SettingsFeature>
+
+    var body: some View {
+        Form {
+            Section {
+                // One field per HR override (#162).
+                NumericEntryRow(
+                    "Resting HR",
+                    text: $store.restingOverrideText.sending(\.restingOverrideChanged),
+                    placeholder: store.restingOverridePlaceholder,
+                    unit: "bpm",
+                    errorMessage: store.restingOverrideValidationError.map { Text($0.message) }
+                ) {
+                    store.send(.restingOverrideCommitted)
+                }
+                NumericEntryRow(
+                    "Max HR",
+                    text: $store.maxOverrideText.sending(\.maxOverrideChanged),
+                    placeholder: store.maxOverridePlaceholder,
+                    unit: "bpm",
+                    errorMessage: store.maxOverrideValidationError.map { Text($0.message) }
+                ) {
+                    store.send(.maxOverrideCommitted)
+                }
+                ForEach(store.hrZoneRows) { row in
+                    if row.isSteppable {
+                        Stepper {
+                            LabeledContent(row.displayName, value: row.rangeText)
+                        } onIncrement: {
+                            store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: 1))
+                        } onDecrement: {
+                            store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: -1))
+                        }
+                    } else {
+                        LabeledContent(row.displayName, value: row.rangeText)
+                    }
+                }
+                Button("Reset HR Zones to Defaults") {
+                    store.send(.hrZoneResetTapped)
+                }
+            } footer: {
+                Text("HR Zone data is derived from data collected by Apple Health.")
+            }
+        }
+        .navigationTitle("HR Zones")
+    }
+}
+
+/// The cadence zones editor (#79, #714), pushed from S12: what S12's Cadence Zones section held before.
+struct CadenceZonesView: View {
     let store: StoreOf<SettingsFeature>
 
     var body: some View {
-        Section("Cadence Zones") {
-            ForEach(store.cadenceZoneRows) { row in
-                if row.isSteppable {
-                    Stepper {
+        Form {
+            Section {
+                ForEach(store.cadenceZoneRows) { row in
+                    if row.isSteppable {
+                        Stepper {
+                            LabeledContent(row.displayName, value: row.rangeText)
+                        } onIncrement: {
+                            store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: 1))
+                        } onDecrement: {
+                            store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: -1))
+                        }
+                    } else {
                         LabeledContent(row.displayName, value: row.rangeText)
-                    } onIncrement: {
-                        store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: 1))
-                    } onDecrement: {
-                        store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: -1))
                     }
-                } else {
-                    LabeledContent(row.displayName, value: row.rangeText)
+                }
+                Button("Reset Cadence Zones to Defaults") {
+                    store.send(.cadenceZoneResetTapped)
                 }
             }
-            Button("Reset Cadence Zones to Defaults") {
-                store.send(.cadenceZoneResetTapped)
-            }
         }
+        .navigationTitle("Cadence Zones")
     }
 }
 
 /// One row per supported service (#629), connected or not: just Strava for now. The row pushes
-/// S12.1, which shows Connect or the account. After Cadence Zones, which Design.sketch predates.
+/// S12.1, which shows Connect or the account. After Zones, which Design.sketch predates.
 private struct AccountsSection: View {
     let store: StoreOf<SettingsFeature>
 
@@ -314,6 +378,14 @@ private func previewStore(
     SettingsNavigationStack(store: previewStore(isStravaDisconnected: true))
 }
 
-#Preview("HR overrides out of range") {
-    SettingsNavigationStack(store: previewStore(restingOverrideDraft: "20", maxOverrideDraft: "50"))
+#Preview("HR Zones") {
+    NavigationStack { HRZonesView(store: previewStore()) }
+}
+
+#Preview("HR Zones, overrides out of range") {
+    NavigationStack { HRZonesView(store: previewStore(restingOverrideDraft: "20", maxOverrideDraft: "50")) }
+}
+
+#Preview("Cadence Zones") {
+    NavigationStack { CadenceZonesView(store: previewStore()) }
 }

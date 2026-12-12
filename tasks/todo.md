@@ -4312,3 +4312,39 @@ into 8-bit sRGB) does see the whole image.
 - So the settled capture is stable in suite order but not alone: what it draws depends on what ran earlier in the process.
 - Decision (Brian): option 3, lowest risk for now. PR #719 closed unmerged; #666 stays open with these findings.
   `main` keeps the first-frame capture and its references.
+
+---
+
+## #714 — Reorganize the Settings page (S12)
+
+Spec: issue #714 (narrower and newer than UX.md §S12, which still describes the zones inline). No OQ touched.
+
+### Plan
+- [x] HR Zones section → one `NavigationLink` row: title, five `ZoneDot` swatches with each zone's range. No
+      Resting/Max HR, no Reset. Pushes a new **HR Zones** page holding today's section as is (Resting HR, Max HR,
+      five stepper rows, Reset, Apple Health footer).
+- [x] Cadence Zones section → the same summary row (HR zone colours, as §W5 uses), pushing a **Cadence Zones**
+      page with today's rows and Reset.
+- [x] Both pages read the existing `SettingsFeature` store: the state, actions and Health fetch stay where they
+      are (no reducer change), pushed like Sensors' single-screen link. Zone colours by `Color.hrZone(_:)`.
+- [x] Place Names and Show Live Activity get help text as the toggle label's subtitle (as Resume When Moving).
+      Live Activity off in iOS keeps its extra line + Open Settings.
+- [x] Previews for the two pages and the summary rows.
+- [x] Snapshots: re-record S12 references; new references for the two pages.
+- [x] `SettingsFeatureTests` unchanged (no reducer change) — run to confirm.
+- [x] UX.md §S12: HR/Cadence sections become summary rows + pages; help copy; Updated line.
+
+### Review
+- Decisions (Brian): the colour-bar summary; the Names + privacy and What-it-shows help copy.
+- `ZoneScale` (`UI/Components/ZoneScale/`): equal segments in the zone colours, labels placed by a small `Layout` at
+  each join (first leading, a trailing-edge label trailing). Cadence's open Sprint reads "110+".
+- One "Zones" section holds both rows (a header per one-row section wasted height).
+- A third `Text` in a toggle label draws smaller than the subtitle, so Live Activity's help and its off-in-iOS line
+  are one `VStack` subtitle.
+- No reducer change beyond derived state (`HRZoneRow.rangeText`, `hrZoneScaleBoundaries`,
+  `cadenceZoneScaleBoundaries`); the pages read the Settings store, pushed like Sensors.
+- `SettingsFeatureTests`: 47 pass (2 new). `SettingsSnapshotTests`: 11 pass; all S12 references re-recorded on the
+  erased test simulator, 3 new page references (HR editor, HR overrides set summary, Cadence editor).
+- Not checked: VoiceOver on the summary rows, on device.
+- Brian ran it: moved Auto-dim and its slider under Auto-pause; references re-recorded. Full `CyclometerTests`: all
+  pass but `RideDashboardSnapshotTests`, a different test each run (#666 glass flake; no dashboard code touched).

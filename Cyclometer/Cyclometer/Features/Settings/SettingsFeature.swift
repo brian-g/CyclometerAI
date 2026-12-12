@@ -25,19 +25,21 @@ struct SettingsFeature {
 
     private enum CancelID { case dimPreview }
 
-    /// One row of the S12 HR Zones table — what `SettingsView` reads to build the
-    /// section. Rows 1-4 carry a working `Stepper` on that row's upper boundary;
-    /// row 5 (Anaerobic) is display-only, so `isSteppable` is false only for it.
+    /// One row of the HR Zones page's table (#714) — what `SettingsView` reads to build it.
+    /// Rows 1-4 carry a working `Stepper` on that row's upper boundary; row 5 (Anaerobic) is
+    /// display-only, so `isSteppable` is false only for it.
     struct HRZoneRow: Identifiable, Equatable {
         let zone: HeartRateZone
         var id: Int { zone.rawValue }
         let displayName: String
         let range: ClosedRange<Int>
         let isSteppable: Bool
+
+        var rangeText: String { "\(range.lowerBound)-\(range.upperBound) bpm" }
     }
 
-    /// One row of the S12 Cadence Zones table (#79), shaped like `HRZoneRow`: rows 1-4 step the
-    /// row's upper boundary, and row 5 (Sprint) is display-only.
+    /// One row of the Cadence Zones page's table (#79, #714), shaped like `HRZoneRow`: rows 1-4
+    /// step the row's upper boundary, and row 5 (Sprint) is display-only.
     struct CadenceZoneRow: Identifiable, Equatable {
         let zone: CadenceZone
         var id: Int { zone.rawValue }
@@ -151,6 +153,21 @@ struct SettingsFeature {
                     rangeText: "\(preferences.cadenceZones.rangeText(for: zone)) rpm",
                     isSteppable: zone != .zone5
                 )
+            }
+        }
+
+        /// The numbers under S12's HR Zones bar (#714): each zone's start, then Anaerobic's top.
+        var hrZoneScaleBoundaries: [String] {
+            let rows = hrZoneRows
+            return rows.map { String($0.range.lowerBound) } + rows.suffix(1).map { String($0.range.upperBound) }
+        }
+
+        /// The numbers under S12's Cadence Zones bar (#714): each zone's start. Sprint has no top,
+        /// so its start reads "110+", as its row does.
+        var cadenceZoneScaleBoundaries: [String] {
+            CadenceZone.allCases.map { zone in
+                let start = preferences.cadenceZones.lowerBound(of: zone)
+                return zone == .zone5 ? "\(start)+" : String(start)
             }
         }
 

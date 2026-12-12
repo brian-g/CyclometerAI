@@ -463,6 +463,33 @@ struct SettingsFeatureTests {
         #expect(store.state.hrZoneRows.map(\.range) == [60...137, 138...150, 151...163, 164...176, 177...190])
     }
 
+    // MARK: - Zone summary rows (#714)
+
+    @Test("S12's HR bar reads each zone's start, then Anaerobic's top, and follows a step")
+    func hrZoneScaleBoundaries() async {
+        let store = makeStore()
+        #expect(store.state.hrZoneScaleBoundaries == ["60", "138", "151", "164", "177", "190"])
+        #expect(store.state.hrZoneRows.map(\.rangeText) == [
+            "60-137 bpm", "138-150 bpm", "151-163 bpm", "164-176 bpm", "177-190 bpm"
+        ])
+
+        await store.send(.hrZoneBoundaryStepped(zone: .zone1, delta: 1)) {
+            $0.$riderProfile.withLock { $0.zone1CeilingOverrideBPM = 138 }
+        }
+        #expect(store.state.hrZoneScaleBoundaries == ["60", "139", "151", "164", "177", "190"])
+    }
+
+    @Test("S12's cadence bar reads each zone's start, Sprint's open-ended, and follows a step")
+    func cadenceZoneScaleBoundaries() async {
+        let store = makeStore()
+        #expect(store.state.cadenceZoneScaleBoundaries == ["60", "70", "85", "95", "110+"])
+
+        await store.send(.cadenceZoneBoundaryStepped(zone: .zone4, delta: -1)) {
+            $0.$preferences.withLock { $0.cadenceZones = CadenceZoneBoundaries(lowerBoundsRPM: [70, 85, 95, 109])! }
+        }
+        #expect(store.state.cadenceZoneScaleBoundaries == ["60", "70", "85", "95", "109+"])
+    }
+
     // MARK: - Cadence zones (#79)
 
     @Test("The Cadence Zones rows show the issue's defaults, with every row but Z5 steppable")

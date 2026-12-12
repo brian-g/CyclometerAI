@@ -7,10 +7,9 @@ import ComposableArchitecture
 /// S12 — Settings, at the width `Design.sketch` draws the frame at.
 ///
 /// What these pin is the *layout*: the General section (units, wheel size, auto-pause,
-/// auto-dim, sensor count) and as much of the HR Zones section as fits the frame —
-/// both closed as separate issues (#102, #103) but rendered by one `SettingsView`, so
-/// one screen capture per state is the right unit, not one per section. The behaviour
-/// behind them belongs to `SettingsFeatureTests`.
+/// auto-dim, sensor count) and the Zones summary rows, one screen capture per state rather
+/// than one per section, then the HR Zones and Cadence Zones pages those rows push (#714).
+/// The behaviour behind them belongs to `SettingsFeatureTests`.
 ///
 /// Skipped in CI along with the other snapshot suites — the references were recorded
 /// against a local simulator (see `.github/workflows/tests.yml`).
@@ -38,10 +37,43 @@ final class SettingsSnapshotTests: XCTestCase {
 
     // MARK: Harness
 
+    /// S12 itself.
+    private func screen(
+        wheelCircumferenceMM: Int = WheelPreset.default.circumferenceMM,
+        pairedSensors: [PairedSensor] = [],
+        riderProfile profile: RiderProfile = RiderProfile(),
+        isSystemLiveActivityEnabled: Bool = true,
+        isAutoDimEnabled: Bool = true,
+        customCircumferenceDraft: String? = nil,
+        connectedServices: [ConnectedService] = []
+    ) -> some View {
+        let store = makeStore(
+            wheelCircumferenceMM: wheelCircumferenceMM,
+            pairedSensors: pairedSensors,
+            riderProfile: profile,
+            isSystemLiveActivityEnabled: isSystemLiveActivityEnabled,
+            isAutoDimEnabled: isAutoDimEnabled,
+            customCircumferenceDraft: customCircumferenceDraft,
+            connectedServices: connectedServices
+        )
+        // The app's own stack, so the Accounts row's `NavigationLink(state:)` has its destination
+        // and draws as it does in the app (#629). Start Ride is hidden, as before the stack moved.
+        return SettingsNavigationStack(store: store, isStartRideHidden: true)
+        // Explicit rather than ambient: a reference recorded against whatever the host
+        // bundle resolved would silently encode that instead of the token.
+        .tint(Color.cyPrimary)
+    }
+
+    /// A page S12 pushes (#714), in a stack of its own so it draws its title as it does pushed.
+    private func page(_ content: some View) -> some View {
+        NavigationStack { content }
+            .tint(Color.cyPrimary)
+    }
+
     /// Each store gets its own in-memory file system, and the seed happens in the same
     /// scope — otherwise the seed and the store read different storage. Same idiom as
     /// `SettingsFeatureTests.makeStore` / `DeviceManagementSnapshotTests.screen`.
-    private func screen(
+    private func makeStore(
         wheelCircumferenceMM: Int = WheelPreset.default.circumferenceMM,
         pairedSensors: [PairedSensor] = [],
         riderProfile profile: RiderProfile = RiderProfile(),
@@ -51,9 +83,9 @@ final class SettingsSnapshotTests: XCTestCase {
         restingOverrideDraft: String? = nil,
         maxOverrideDraft: String? = nil,
         connectedServices: [ConnectedService] = []
-    ) -> some View {
+    ) -> StoreOf<SettingsFeature> {
         let storage = FileStorage.inMemory
-        let store = withDependencies {
+        return withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
@@ -92,12 +124,6 @@ final class SettingsSnapshotTests: XCTestCase {
                 $0.defaultFileStorage = storage
             }
         }
-        // The app's own stack, so the Accounts row's `NavigationLink(state:)` has its destination
-        // and draws as it does in the app (#629). Start Ride is hidden, as before the stack moved.
-        return SettingsNavigationStack(store: store, isStartRideHidden: true)
-        // Explicit rather than ambient: a reference recorded against whatever the host
-        // bundle resolved would silently encode that instead of the token.
-        .tint(Color.cyPrimary)
     }
 
     /// `testName` defaults to the *caller's* `#function` — Swift evaluates a magic
@@ -157,13 +183,19 @@ final class SettingsSnapshotTests: XCTestCase {
         )
     }
 
-    /// Both HR overrides set (#162) — the two new fields show real committed
-    /// numbers rather than the placeholder hint `testDefault` exercises.
+    /// The HR Zones page at its defaults (#714): the Resting and Max HR placeholders, steppers on
+    /// Z1–Z4, Reset, and the Apple Health footer.
+    func testHRZonesEditor() {
+        assertBothSchemes(page(HRZonesView(store: makeStore())), named: "hrZonesEditor")
+    }
+
+    /// Both HR overrides set (#162) — the two fields show real committed numbers rather than the
+    /// placeholder hint `testHRZonesEditor` exercises — and the zones moved to match. S12's bar
+    /// follows them too, so its reference is here as well.
     func testHRZoneOverridesSet() {
-        assertBothSchemes(
-            screen(riderProfile: RiderProfile(restingOverrideBPM: 52, maxOverrideBPM: 185)),
-            named: "hrZoneOverridesSet"
-        )
+        let profile = RiderProfile(restingOverrideBPM: 52, maxOverrideBPM: 185)
+        assertBothSchemes(page(HRZonesView(store: makeStore(riderProfile: profile))), named: "hrZoneOverridesSet")
+        assertBothSchemes(screen(riderProfile: profile), named: "hrZoneOverridesSetSummary")
     }
 
     /// Both HR override drafts out of range — the inputs `SettingsFeatureTests` pins to
@@ -171,14 +203,19 @@ final class SettingsSnapshotTests: XCTestCase {
     /// `cyRatingBad` (#429).
     func testHRZoneOverridesInvalid() {
         assertBothSchemes(
-            screen(restingOverrideDraft: "20", maxOverrideDraft: "50"),
+            page(HRZonesView(store: makeStore(restingOverrideDraft: "20", maxOverrideDraft: "50"))),
             named: "hrZoneOverridesInvalid"
         )
     }
 
-    /// The whole list at its defaults, down to About — the only reference that reaches the
-    /// Cadence Zones section (#79): the issue's default ranges, steppers on Z1–Z4, and Reset —
-    /// and the Accounts section's Strava row with nothing connected (#629).
+    /// The Cadence Zones page at its defaults (#79, #714): the issue's default ranges, steppers on
+    /// Z1–Z4, and Reset.
+    func testCadenceZonesEditor() {
+        assertBothSchemes(page(CadenceZonesView(store: makeStore())), named: "cadenceZonesEditor")
+    }
+
+    /// The whole list at its defaults, down to About — the Accounts section's Strava row with
+    /// nothing connected (#629) sits below the first screen.
     func testSettingsFullHeight() {
         assertBothSchemes(screen(), named: "fullHeight", on: fullHeightDevice)
     }
