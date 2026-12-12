@@ -34,6 +34,17 @@ struct DashboardPageView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Over the widgets, so a map's edge still shows the line. Not in edit mode: S07's
+            // cards draw their own border, and a lifted widget leaves its cell.
+            .overlay {
+                if !store.isEditingDashboard {
+                    DashboardWidgetBorders(placements: page.placements)
+                        // Square caps fill the corner where a widget's lines meet.
+                        .stroke(Color.cyBorder, style: StrokeStyle(lineWidth: Spacing.strokeHairline, lineCap: .square))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .onGeometryChange(for: CGSize.self, of: \.size) { gridSize = $0 }
 
             RadarLane(store: store)
