@@ -4353,3 +4353,32 @@ Spec: issue #714 (narrower and newer than UX.md §S12, which still describes the
   field skipped the blur commit); the summary reference above was S12's first screen, byte-identical to
   `testDefault` (the zones are below it), so it's gone, and `hrZoneScaleBoundariesFollowOverrides` pins the bar; the
   bar's labels cap at xxxLarge, as they overlap at accessibility sizes. Settings suites pass after the fixes.
+
+---
+
+## #721: Check route imports for duplicates
+
+A duplicate is a library route with the same name (ignoring case and surrounding whitespace) whose point count is
+equal or within 2% of the existing route's. On a duplicate the import asks first: "Duplicate Route" / "This route
+has already been imported." with **Overwrite** and **Cancel**. Overwrite keeps the existing route's id, so its
+Previous Rides stay linked, and resets the surface, narrative and thumbnail. Shortcuts' Import Route asks the same.
+
+- [x] `RouteDuplicate.match`, a pure matcher over `fetchRoutes()` (newest match wins; Strava routes skipped)
+- [x] `RoutePersistenceActor.replaceRoute` (a fresh `Route` under the old id, old row deleted, one save, so every derived column comes from `init`); client endpoint + mock
+- [x] RoutesFeature: duplicate check after the parse, alert (`isImporting` clears while it is up), Overwrite → `replaceRoute`, Cancel saves nothing
+- [x] `ImportRouteIntent`: `requestChoice` Overwrite / Cancel
+- [x] UX.md §S19, PRD §8.6 / §8.11 + changelog
+- [x] Tests written: matcher, persistence replace, RoutesFeature alert flow, GPX intent, Spotlight (build-for-testing passes; not run yet)
+- [x] Brian ran it on device: verified
+- [x] Run the changed suites, then full `CyclometerTests`
+
+### Review
+
+- Changed suites: 116 cases pass, the 19 new ones among them. Full `CyclometerTests`: 3,825 passed, 9 skipped.
+- Mutation check: without the `surfaceLookupsStarted` reset on Overwrite, `duplicateOverwriteReplaces` fails.
+- `replaceRoute` deletes the old row and inserts a fresh `Route` under the same id in one save, rather than
+  rewriting fields, so `Route.init` stays the only place derived columns are computed.
+- `isImporting` clears when the alert shows, so a stuck flag can't refuse later files. A second Open in from Files
+  while the alert is up imports, and its outcome replaces the alert.
+- Accepted: a surface or narrative lookup still running from the first import can land on the overwritten route. A
+  duplicate has the same name and nearly the same points, so the result is close.

@@ -425,6 +425,113 @@ struct RoutesFeatureTests {
                 == TextState("The route was read but couldn't be saved."))
     }
 
+    // MARK: Duplicates (#721)
+
+    /// `namedGPX` as the library holds it: same name, same three points.
+    private static func storedRiverLoop() -> RouteSummary {
+        var route = summary(name: "River Loop")
+        route.coordinateCount = 3
+        return route
+    }
+
+    private static func duplicateAlert(of existing: RouteSummary, _ imported: ImportedRoute) -> AlertState<RoutesFeature.Action.Alert> {
+        AlertState {
+            TextState("Duplicate Route")
+        } actions: {
+            ButtonState(role: .destructive, action: .overwriteDuplicate(existingID: existing.id, imported)) {
+                TextState("Overwrite")
+            }
+            ButtonState(role: .cancel) { TextState("Cancel") }
+        } message: {
+            TextState("This route has already been imported.")
+        }
+    }
+
+    @Test("A file the library already has asks first, and Cancel saves nothing")
+    func duplicateAsksAndCancelSavesNothing() async throws {
+        let url = try writeGPX(Self.namedGPX, named: "river-loop.gpx")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let parsed = try GPXRouteImporter.route(contentsOf: url)
+        let existing = Self.storedRiverLoop()
+        let store = makeStore(persistenceClient: .mock(
+            routes: [existing],
+            onImportRoute: { _ in Issue.record("added a second copy of a duplicate") },
+            onReplaceRoute: { _, _ in Issue.record("overwrote on Cancel") }
+        ))
+
+        await store.send(.fileSelected(url)) { $0.isImporting = true }
+        await store.receive(\.duplicateFound) {
+            $0.isImporting = false
+            $0.alert = Self.duplicateAlert(of: existing, parsed)
+        }
+        await store.send(.alert(.dismiss)) { $0.alert = nil }
+        await store.finish()
+    }
+
+    @Test("Overwrite replaces the matched route under its id and looks its surface up again")
+    func duplicateOverwriteReplaces() async throws {
+        let url = try writeGPX(Self.namedGPX, named: "river-loop.gpx")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let parsed = try GPXRouteImporter.route(contentsOf: url)
+        let existing = Self.storedRiverLoop()
+        let replaced = LockIsolated<[UUID]>([])
+        let surfaceReads = LockIsolated(0)
+        var client = PersistenceClient.mock(
+            routes: [existing],
+            onImportRoute: { _ in Issue.record("added a second copy of a duplicate") },
+            onReplaceRoute: { id, _ in replaced.withValue { $0.append(id) } }
+        )
+        // Each surface lookup reads the route first: one for the stored route, one for the file.
+        client.fetchRoute = { id in
+            if id == existing.id { surfaceReads.withValue { $0 += 1 } }
+            return nil
+        }
+        let store = makeStore(persistenceClient: client)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.receive(\.routesResponse) { $0.routes = [existing] }
+        #expect(store.state.surfaceLookupsStarted == [existing.id])
+
+        await store.send(.fileSelected(url))
+        await store.receive(\.duplicateFound)
+        await store.send(.alert(.presented(.overwriteDuplicate(existingID: existing.id, parsed)))) {
+            $0.alert = nil
+            $0.isImporting = true
+        }
+        await store.receive(\.importResponse) { $0.isImporting = false }
+        await store.finish()
+
+        #expect(replaced.value == [existing.id])
+        #expect(store.state.routes.map(\.id) == [existing.id])
+        #expect(store.state.routes.first?.coordinateCount == 3)
+        #expect(surfaceReads.value == 2)
+    }
+
+    @Test("A failed overwrite says so and leaves the library as it was")
+    func duplicateOverwriteFailure() async throws {
+        let url = try writeGPX(Self.namedGPX, named: "river-loop.gpx")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let parsed = try GPXRouteImporter.route(contentsOf: url)
+        let existing = Self.storedRiverLoop()
+        var client = PersistenceClient.mock(routes: [existing])
+        client.replaceRoute = { _, _ in throw PersistenceError.batchInsertFailed }
+        let store = makeStore(persistenceClient: client)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.receive(\.routesResponse)
+        await store.send(.fileSelected(url))
+        await store.receive(\.duplicateFound)
+        await store.send(.alert(.presented(.overwriteDuplicate(existingID: existing.id, parsed))))
+        await store.receive(\.importResponse)
+        await store.finish()
+
+        #expect(store.state.routes == [existing])
+        #expect(store.state.isImporting == false)
+        #expect(store.state.alert?.message == TextState("The route was read but couldn't be saved."))
+    }
+
     @Test("A cancelled or failed picker closes the sheet and says so")
     func pickerFailure() async {
         let store = makeStore()
