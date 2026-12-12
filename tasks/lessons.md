@@ -1204,3 +1204,18 @@ merge; the text stays visible in the PR's commits.
 **Rule.** Unfixed or accepted security findings never go in a tracked file, a commit message, a PR or an issue: both
 repos are public. An issue for a fix names the risk in general terms only. Before writing audit output into the
 repo, split it: quality and architecture findings may go in, exploitable findings stay out.
+
+---
+
+## A snapshot capture change needs single-test runs, not just full runs (2026-12-11, #666)
+
+**What happened.** For #666 I replaced the dashboard's key-window capture with one that lets the view sit on screen a
+second first, re-recorded only the references that failed, and verified with the suite alone plus 3 full runs. All
+passed. `/code-review` noticed that the light references now disagreed about identical widgets. Run one test at a time,
+Paused and Riding failed on the branch (whole-screen background noise, digit edges) and passed on `main`: the new
+capture drew differently depending on what had run earlier in the process. Suite order hid it.
+
+**Rule.** When a change touches how snapshots are captured (not what they show), verify each changed test alone as
+well as in suite order, on the test simulator, and compare against `main` the same way. After re-recording, check that
+references of identical content agree pixel for pixel; a reference that "didn't need" re-recording may hold the other
+rendering.
