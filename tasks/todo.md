@@ -4229,3 +4229,22 @@ out under load (tests took ~150 s each in that run). All four suites pass when r
 - [x] Picker tests rewritten (fix first, 1 s wait, late fix, denied, no backfill); UX.md §S05.2
 - [ ] Brian runs it on device (he asked for tests first)
 - [x] Full `CyclometerTests`: 3272 tests, 3253 passed, 10 expected failures, 9 skipped, 0 failed; commit + push to #720
+
+---
+
+## Audits 2026-12-11: Strava security + architecture (read-only, nothing changed)
+
+Performance audit deferred to Brian's instrumented indoor ride (Instruments on device).
+
+### Strava security
+Kept outside the repo (it is public). Filed: #730.
+
+### Architecture
+1. [ ] **High** (#723, fixing): four internal state files in rider-visible `Documents/` (`UIFileSharingEnabled`): `pending-ride-end.json`, `app-preferences.json`, `rider-profile.json`, `strava-uploads-held-until.json`. Deleting one wipes settings or the ride-end marker (#188). Fix: move to Application Support with a one-time migration.
+2. [ ] **Medium** (#725): the ride-end save runs in `ActiveRideFeature`, which `AppFeature` nils on the same `confirmFinish`; it survives only by TCA's cancellation ordering; four pollers wait on it, and `awaitFinalized` refetches every ride each second for up to 60 s. Fix: single-row `fetchRideSummary` now; later an AppFeature-owned finalize effect that sends `.rideFinalized(id)`.
+3. [ ] **Medium** (#726): `ActiveRideFeature` has 2,203 lines, 14 dependencies, about 60 actions. Fix: extract `HeartRateFeature` first (the CadenceFeature pattern).
+4. [ ] **Medium** (#727): test doubles are silent no-ops (no `unimplemented`), 335 `exhaustivity = .off`. Fix: `unimplemented` on ride/route/workout write and delete endpoints only.
+5. [ ] **Medium** (#728): Swift 5 mode with minimal concurrency checking; 11 `@unchecked Sendable` classes. Fix: `SWIFT_STRICT_CONCURRENCY = complete` as warnings, extensions to Swift 6 first.
+6. [ ] **Low-Medium**: SwiftData schema unversioned; migration baselines per change, not per release. Fix: check in a store per release tag, plus one parameterised open test.
+7. [ ] **Low** (#724, fixing): TCA.md §2 lists clients that don't exist and says `@DependencyClient`. Fix: rewrite §2.1.
+- Sound: persistence actors and #206 safeguards, singletons only inside live clients, StackState/@Presents navigation, extension code shared without copies, CancelID discipline.

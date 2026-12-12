@@ -532,7 +532,7 @@ struct RiderProfile: Codable, Equatable, Sendable {
 }
 
 extension SharedReaderKey where Self == FileStorageKey<RiderProfile>.Default {
-    static var riderProfile: Self { /* Documents/rider-profile.json */ }
+    static var riderProfile: Self { /* Application Support/rider-profile.json: AppStateFiles */ }
 }
 ```
 
@@ -704,7 +704,7 @@ struct AppPreferences: Codable, Equatable, Sendable {
 extension SharedReaderKey where Self == FileStorageKey<AppPreferences>.Default {
     static var appPreferences: Self {
         Self[
-            .fileStorage(.documentsDirectory.appending(component: "app-preferences.json")),
+            .fileStorage(AppStateFiles.appPreferences),  // Application Support, not Documents
             default: AppPreferences()
         ]
     }

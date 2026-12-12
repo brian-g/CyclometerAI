@@ -39,7 +39,7 @@ extension RideEndIntentClient {
 
 extension RideEndIntentClient: DependencyKey {
     static var liveValue: RideEndIntentClient {
-        .file(at: URL.documentsDirectory.appending(component: "pending-ride-end.json"))
+        .file(at: AppStateFiles.pendingRideEnd)
     }
 
     /// How the file spells a non-finite number. JSON has none, and by default the encoder throws
@@ -103,7 +103,7 @@ extension RideEndIntentClient: DependencyKey {
         )
     }
 
-    /// Fresh in-memory store per dependency scope, so tests never touch Documents.
+    /// Fresh in-memory store per dependency scope, so tests never touch the real file.
     static var testValue: RideEndIntentClient { .inMemory() }
     static var previewValue: RideEndIntentClient { .inMemory() }
 

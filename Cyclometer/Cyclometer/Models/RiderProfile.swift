@@ -487,7 +487,7 @@ extension SharedReaderKey where Self == FileStorageKey<RiderProfile>.Default {
     /// one file to touch.
     static var riderProfile: Self {
         Self[
-            .fileStorage(.documentsDirectory.appending(component: "rider-profile.json")),
+            .fileStorage(AppStateFiles.riderProfile),
             default: RiderProfile()
         ]
     }
