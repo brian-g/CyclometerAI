@@ -302,16 +302,26 @@ struct RoutesFeature {
                 // after `.surfaceResolved` / `.narrativeResolved`; keep what state already knows
                 // rather than blanking it.
                 let known = Dictionary(state.routes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var replaced: [UUID] = []
                 for index in routes.indices {
                     let id = routes[index].id
-                    if routes[index].surface == nil { routes[index].surface = known[id]?.surface }
-                    if routes[index].narrative == nil { routes[index].narrative = known[id]?.narrative }
+                    guard let previous = known[id] else { continue }
+                    // Overwritten from Shortcuts (#721): the id stays and the import time moves,
+                    // so nothing known about the old file carries over.
+                    guard previous.importedAt == routes[index].importedAt else {
+                        replaced.append(id)
+                        continue
+                    }
+                    if routes[index].surface == nil { routes[index].surface = previous.surface }
+                    if routes[index].narrative == nil { routes[index].narrative = previous.narrative }
                 }
                 let domainBefore = state.filterDomain
                 state.routes = routes
                 state.orderRoutes(now: date.now)
+                let forgotten = replaced.map { forgetReplacedRoute($0, in: &state) }
                 Self.refreshFilters(&state, from: domainBefore)
                 return .merge(
+                    .merge(forgotten),
                     state.showsMap ? loadMissingPolylines(state) : .none,
                     resolveMissingSurfaces(&state),
                     resolveMissingNarratives(&state)
@@ -561,22 +571,22 @@ struct RoutesFeature {
 
             case .importResponse(.success(let summary)):
                 state.isImporting = false
+                // Before an Overwrite's old row goes: a filter thumb at an end of the domain the
+                // rider set it in has to be read against that domain to stay at the end.
+                let domainBefore = state.filterDomain
                 // An Overwrite keeps the route's id (#721): the old row and everything known about
                 // its geometry go, so the new file is drawn, looked up and narrated afresh.
                 state.routes.removeAll { $0.id == summary.id }
-                state.polylines[summary.id] = nil
-                state.thumbnails[summary.id] = nil
-                state.surfaceLookupsStarted.remove(summary.id)
-                state.narrativeRequestsStarted.remove(summary.id)
+                let forgotten = forgetReplacedRoute(summary.id, in: &state)
                 // Just imported, so it's new and goes first, badged, wherever it starts (#706). No
                 // second round trip to the store.
-                let domainBefore = state.filterDomain
                 state.routes.insert(summary, at: 0)
                 state.orderRoutes(now: date.now)
                 Self.refreshFilters(&state, from: domainBefore)
                 // Nothing else loads this one's geometry: the two other loaders run on the
                 // map toggle and on a re-read, and importing from the map does neither.
                 return .merge(
+                    forgotten,
                     state.showsMap ? loadMissingPolylines(state) : .none,
                     resolveMissingSurfaces(&state),
                     resolveMissingNarratives(&state),
@@ -696,6 +706,19 @@ struct RoutesFeature {
                 await send(.mapThumbnailsCaptured)
             }
         }
+    }
+
+    /// A route overwritten under its id (#721), from Routes' alert or from Shortcuts: its old
+    /// polyline goes, and its surface and narrative may be asked for again. A row that has read
+    /// its thumbnail reads it again — it won't appear a second time to ask — and finds the new
+    /// one, or none yet, which the capture's `.mapThumbnailsCaptured` then fills in.
+    private func forgetReplacedRoute(_ id: UUID, in state: inout State) -> Effect<Action> {
+        state.polylines[id] = nil
+        state.surfaceLookupsStarted.remove(id)
+        state.narrativeRequestsStarted.remove(id)
+        guard state.thumbnails[id] != nil else { return .none }
+        state.thumbnails[id] = .loading
+        return loadThumbnail(id)
     }
 
     /// Reads one route's stored image off the main thread; a failed read shows as missing.

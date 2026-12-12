@@ -4382,3 +4382,15 @@ Previous Rides stay linked, and resets the surface, narrative and thumbnail. Sho
   while the alert is up imports, and its outcome replaces the alert.
 - Accepted: a surface or narrative lookup still running from the first import can land on the overwritten route. A
   duplicate has the same name and nearly the same points, so the result is close.
+
+### Code review fixes
+
+- [x] Shortcuts' Overwrite: Routes' next read no longer carries the old file's surface and narrative onto the route,
+  and drops its polyline, lookups and thumbnail (`forgetReplacedRoute`), keyed on the changed `importedAt`.
+- [x] An Overwrite of a row already on screen reads its thumbnail again; it was left nil, and the row never re-appears
+  to ask.
+- [x] `importResponse` reads the filter domain before the overwritten row goes, so an end thumb stays at the end.
+- [x] `replaceRoute` rolls back a failed save, so a later route write can't commit the Overwrite the rider was told
+  failed.
+- [x] Three tests: `duplicateOverwriteRereadsThumbnail`, `shortcutsOverwriteIsLookedUpAgain`,
+  `overwritePastARaisedMinimumStaysInView`. Test build passes; not run yet.

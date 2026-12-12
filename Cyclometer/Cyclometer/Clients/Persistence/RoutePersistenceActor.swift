@@ -40,11 +40,20 @@ actor RoutePersistenceActor {
     /// column is derived once, in `Route.init`, and the surface, narrative and thumbnail start
     /// empty for their backfills to fill in for the new geometry. One save, so the store never
     /// holds both rows or neither. A route deleted while the rider was deciding is simply saved.
+    ///
+    /// A failed save is rolled back. Left pending in this long-lived context, the delete and the
+    /// insert would be committed by the next route write's save — a thumbnail, a surface — and
+    /// the Overwrite the rider was told failed would happen anyway, the old route gone with it.
     func replaceRoute(id: UUID, with imported: ImportedRoute) throws -> RouteSummary {
         let route = Route(imported: imported, id: id)
-        try savingChanges("replaceRoute", id: id, context: modelContext) {
-            if let old = try routeRow(id: id) { modelContext.delete(old) }
-            modelContext.insert(route)
+        do {
+            try savingChanges("replaceRoute", id: id, context: modelContext) {
+                if let old = try routeRow(id: id) { modelContext.delete(old) }
+                modelContext.insert(route)
+            }
+        } catch {
+            modelContext.rollback()
+            throw error
         }
         return route.summary
     }

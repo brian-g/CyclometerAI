@@ -532,6 +532,64 @@ struct RoutesFeatureTests {
         #expect(store.state.alert?.message == TextState("The route was read but couldn't be saved."))
     }
 
+    @Test("An Overwrite of a row on screen reads its thumbnail again: the row won't appear a second time to ask")
+    func duplicateOverwriteRereadsThumbnail() async {
+        let existing = Self.storedRiverLoop()
+        let reads = LockIsolated(0)
+        var client = PersistenceClient.mock(routes: [existing])
+        client.fetchRouteMapThumbnail = { _ in
+            reads.withValue { $0 += 1 }
+            return RideMapThumbnailData(light: Self.png, dark: Self.png)
+        }
+        let store = makeStore(persistenceClient: client)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.rowAppeared(existing.id))
+        await store.receive(\.thumbnailLoaded)
+
+        var replaced = existing
+        replaced.importedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        await store.send(.importResponse(.success(replaced))) { $0.thumbnails[existing.id] = .loading }
+        await store.receive(\.thumbnailLoaded)
+        await store.finish()
+
+        #expect(reads.value == 2)
+        #expect(Self.isLoaded(store.state.thumbnails[existing.id]))
+    }
+
+    @Test("A route overwritten from Shortcuts is looked up again on the next read, not left with the old file's surface")
+    func shortcutsOverwriteIsLookedUpAgain() async {
+        let route = Self.summary()
+        // Shortcuts' Overwrite: the same id, imported again, no surface yet.
+        var overwritten = route
+        overwritten.importedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let library = LockIsolated([route])
+        let lookups = LockIsolated(0)
+        var client = PersistenceClient.mock(routeDetails: Self.surveyedDetail(route))
+        client.fetchRoutes = { library.value }
+        let store = makeStore(
+            persistenceClient: client,
+            overpassClient: OverpassClient { _ in
+                lookups.withValue { $0 += 1 }
+                return [Self.asphalt]
+            }
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.task)
+        await store.receive(\.routesResponse)
+        await store.receive(\.surfaceResolved)
+
+        library.setValue([overwritten])
+        await store.send(.reloadRoutes)
+        await store.receive(\.routesResponse)
+        await store.receive(\.surfaceResolved)
+        await store.finish()
+
+        #expect(lookups.value == 2)
+        #expect(store.state.routes.map(\.importedAt) == [overwritten.importedAt])
+    }
+
     @Test("A cancelled or failed picker closes the sheet and says so")
     func pickerFailure() async {
         let store = makeStore()
@@ -1965,6 +2023,29 @@ struct RoutesFeatureFilterTests {
             $0.filter.distanceMeters = 30_000...grown.distance.upperBound
         }
         #expect(store.state.filteredRoutes.map(\.name) == ["Epic", "Far"])
+        await store.finish()
+    }
+
+    @Test("an Overwrite that lengthens the longest route past the domain's end stays in view (#721)")
+    func overwritePastARaisedMinimumStaysInView() async {
+        let routes = [Self.near, Self.far]
+        let store = makeStore(persistenceClient: .mock(routes: routes))
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        await store.send(.task)
+        await store.receive(\.routesResponse)
+
+        // Only the minimum raised; the upper thumb stays at the longest route, read as "no limit".
+        let upper = store.state.filterDomain!.distance.upperBound
+        await store.send(.distanceFilterChanged(30_000...upper))
+
+        // The same route re-exported a little longer, overwritten under its id.
+        var longer = Self.far
+        longer.distanceMeters = upper + 500
+        let grown = RouteFilterDomain.from([Self.near, longer])!
+        await store.send(.importResponse(.success(longer)))
+
+        #expect(store.state.filter.distanceMeters == 30_000...grown.distance.upperBound)
+        #expect(store.state.filteredRoutes.map(\.id) == [longer.id])
         await store.finish()
     }
 
