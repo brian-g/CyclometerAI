@@ -232,6 +232,16 @@ struct HRZonesView: View {
             }
         }
         .navigationTitle("HR Zones")
+        // Health's resting HR, max HR and zones, which the rows and every step resolve against.
+        // S12's own `.task` reads them too, but it ends when this page covers S12, so a read still
+        // in flight there would never land.
+        .task { await store.send(.task).finish() }
+        // Back with a field still focused takes its row away, and the row's commit on blur with it.
+        // Each commit does nothing without a draft, and leaves an invalid one as typed.
+        .onDisappear {
+            store.send(.restingOverrideCommitted)
+            store.send(.maxOverrideCommitted)
+        }
     }
 }
 

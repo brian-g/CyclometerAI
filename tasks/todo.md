@@ -4348,3 +4348,8 @@ Spec: issue #714 (narrower and newer than UX.md §S12, which still describes the
 - Not checked: VoiceOver on the summary rows, on device.
 - Brian ran it: moved Auto-dim and its slider under Auto-pause; references re-recorded. Full `CyclometerTests`: all
   pass but `RideDashboardSnapshotTests`, a different test each run (#666 glass flake; no dashboard code touched).
+- `/code-review --fix` (xhigh), 4 fixed: `HRZonesView` reads Health itself (S12's `.task` ends under a push, and a
+  step from default boundaries would override Health's); it commits both HR drafts on disappear (Back with a focused
+  field skipped the blur commit); the summary reference above was S12's first screen, byte-identical to
+  `testDefault` (the zones are below it), so it's gone, and `hrZoneScaleBoundariesFollowOverrides` pins the bar; the
+  bar's labels cap at xxxLarge, as they overlap at accessibility sizes. Settings suites pass after the fixes.

@@ -479,6 +479,13 @@ struct SettingsFeatureTests {
         #expect(store.state.hrZoneScaleBoundaries == ["60", "139", "151", "164", "177", "190"])
     }
 
+    /// The numbers the HR Zones page's rows show for these overrides (`testHRZoneOverridesSet`).
+    @Test("S12's HR bar follows the Resting and Max HR overrides")
+    func hrZoneScaleBoundariesFollowOverrides() {
+        let store = makeStore(riderProfile: RiderProfile(restingOverrideBPM: 52, maxOverrideBPM: 185))
+        #expect(store.state.hrZoneScaleBoundaries == ["52", "132", "146", "159", "172", "185"])
+    }
+
     @Test("S12's cadence bar reads each zone's start, Sprint's open-ended, and follows a step")
     func cadenceZoneScaleBoundaries() async {
         let store = makeStore()

@@ -28,6 +28,9 @@ struct ZoneScale: View {
             .font(.caption)
             .monospacedDigit()
             .foregroundStyle(Color.cyTextSecondary)
+            // The labels sit at fixed points a fifth of the bar apart, so at the accessibility
+            // sizes neighbours overlap. The pages list every range at full size.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         // The row reads the zones in words; the bar alone says nothing.
         .accessibilityHidden(true)

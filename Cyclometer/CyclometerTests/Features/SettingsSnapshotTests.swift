@@ -7,8 +7,9 @@ import ComposableArchitecture
 /// S12 — Settings, at the width `Design.sketch` draws the frame at.
 ///
 /// What these pin is the *layout*: the General section (units, wheel size, auto-pause,
-/// auto-dim, sensor count) and the Zones summary rows, one screen capture per state rather
-/// than one per section, then the HR Zones and Cadence Zones pages those rows push (#714).
+/// auto-dim, sensor count), one screen capture per state rather than one per section, the
+/// Zones summary rows on the full-height captures below it, then the HR Zones and Cadence
+/// Zones pages those rows push (#714).
 /// The behaviour behind them belongs to `SettingsFeatureTests`.
 ///
 /// Skipped in CI along with the other snapshot suites — the references were recorded
@@ -151,8 +152,8 @@ final class SettingsSnapshotTests: XCTestCase {
 
     // MARK: Tests
 
-    /// Default preferences and rider profile — a preset wheel size, nothing paired,
-    /// zone boundaries at their Karvonen defaults.
+    /// Default preferences and rider profile — a preset wheel size, nothing paired. The
+    /// frame ends at Sensors; `testSettingsFullHeight` reaches the zones.
     func testDefault() {
         assertBothSchemes(screen(), named: "default")
     }
@@ -191,11 +192,10 @@ final class SettingsSnapshotTests: XCTestCase {
 
     /// Both HR overrides set (#162) — the two fields show real committed numbers rather than the
     /// placeholder hint `testHRZonesEditor` exercises — and the zones moved to match. S12's bar
-    /// follows them too, so its reference is here as well.
+    /// sits below the first screen, so `SettingsFeatureTests` pins that it follows them.
     func testHRZoneOverridesSet() {
         let profile = RiderProfile(restingOverrideBPM: 52, maxOverrideBPM: 185)
         assertBothSchemes(page(HRZonesView(store: makeStore(riderProfile: profile))), named: "hrZoneOverridesSet")
-        assertBothSchemes(screen(riderProfile: profile), named: "hrZoneOverridesSetSummary")
     }
 
     /// Both HR override drafts out of range — the inputs `SettingsFeatureTests` pins to
