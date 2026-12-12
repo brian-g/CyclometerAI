@@ -186,6 +186,8 @@ struct GPXIntentTests {
         var loaded = AppFeature.State()
         loaded.routes.hasLoaded = true
         let store = TestStore(initialState: loaded) { AppFeature() } withDependencies: {
+            // The Routes list reads it to order (#706).
+            $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
             // No list rows, so the re-read starts no surface or narrative lookups: the thumbnail
             // backfill reads its own list of routes missing one.
             $0.persistenceClient = .mock(

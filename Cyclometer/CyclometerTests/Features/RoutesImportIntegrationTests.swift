@@ -65,6 +65,8 @@ struct RoutesImportIntegrationTests {
                         RoutesFeature()
                     } withDependencies: {
                         $0.persistenceClient = client
+                        // The Routes list reads it to order (#706).
+                        $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
                         $0.locationClient = .testValue
                         $0.permissionsClient = .mock(initial: [.locationWhenInUse: .denied])
                         $0.defaultFileStorage = storage

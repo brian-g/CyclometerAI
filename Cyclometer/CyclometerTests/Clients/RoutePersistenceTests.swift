@@ -83,6 +83,58 @@ struct RoutePersistenceTests {
         #expect(try await client.fetchRoute(summary.id) == nil)
     }
 
+    @Test("import stores the route's first point as its start, and it reads back (#706)")
+    func importStoresTheStart() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let imported = Self.climbingRoute()
+
+        let summary = try await client.importRoute(imported)
+        #expect(summary.start == Coordinate(latitude: 36.30, longitude: -80.40))
+        #expect(try await client.fetchRoutes().first?.start == summary.start)
+        // Already stored, so the backfill has nothing to do.
+        #expect(try await client.backfillRouteStarts() == 0)
+    }
+
+    @Test("a polyline that no longer decodes is given its box's centre as a start, once (#706)")
+    func backfillStartOfUndecodablePolyline() async throws {
+        let (client, stack) = Self.makeLiveClient()
+        // A pre-#706 row whose polyline this build can't read, written straight to the store so
+        // the client's context has no copy of it.
+        let row = Route(imported: Self.climbingRoute())
+        row.polylineData = Data("not a polyline".utf8)
+        row.startLatitude = nil
+        row.startLongitude = nil
+        let context = ModelContext(stack.container)
+        context.insert(row)
+        try context.save()
+        let bounds = RouteGeometry.boundingBox(Self.climbingRoute().coordinates)
+
+        #expect(try await client.backfillRouteStarts() == 1)
+        // Out of the predicate now, so the next visit doesn't decode it again.
+        #expect(try await client.backfillRouteStarts() == 0)
+        let start = try #require(try await client.fetchRoutes().first?.start)
+        #expect(abs(start.latitude - (bounds.minLatitude + bounds.maxLatitude) / 2) < 1e-9)
+        #expect(abs(start.longitude - (bounds.minLongitude + bounds.maxLongitude) / 2) < 1e-9)
+    }
+
+    @Test("the start backfill works through more routes than one batch holds (#706)")
+    func backfillStartsAcrossBatches() async throws {
+        let (client, stack) = Self.makeLiveClient()
+        // Pre-#706 rows, written straight to the store: more than two batches, the last one short.
+        let context = ModelContext(stack.container)
+        for _ in 0..<45 {
+            let row = Route(imported: Self.climbingRoute())
+            row.startLatitude = nil
+            row.startLongitude = nil
+            context.insert(row)
+        }
+        try context.save()
+
+        #expect(try await client.backfillRouteStarts() == 45)
+        #expect(try await client.backfillRouteStarts() == 0)
+        #expect(try await client.fetchRoutes().allSatisfy { $0.start == Coordinate(latitude: 36.30, longitude: -80.40) })
+    }
+
     @Test("import derives distance, elevation and bounds from the polyline")
     func importDerivesGeometry() async throws {
         let (client, _) = Self.makeLiveClient()

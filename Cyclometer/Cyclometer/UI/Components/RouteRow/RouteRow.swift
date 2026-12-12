@@ -12,18 +12,26 @@ struct RouteRow: View {
     /// one placeholder.
     let thumbnail: MapThumbnail?
     let unitSystem: UnitSystem
+    /// Imported in the last half hour (#706): a "New" badge on the thumbnail's top-right corner,
+    /// which says why the route is listed first rather than by distance.
+    let isNew: Bool
 
-    init(name: String, subtitle: String?, distanceMeters: Double, thumbnail: MapThumbnail?, unitSystem: UnitSystem) {
+    init(name: String, subtitle: String?, distanceMeters: Double, thumbnail: MapThumbnail?, unitSystem: UnitSystem,
+         isNew: Bool = false) {
         self.name = name
         self.subtitle = subtitle
         self.distanceMeters = distanceMeters
         self.thumbnail = thumbnail
         self.unitSystem = unitSystem
+        self.isNew = isNew
     }
 
     var body: some View {
         HStack(spacing: Spacing.md) {
             MapThumbnailView(thumbnail: thumbnail)
+                .overlay(alignment: .topTrailing) {
+                    if isNew { NewBadge().padding(Spacing.xs) }
+                }
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(name).font(.headline)
                 if let subtitle {
@@ -48,13 +56,14 @@ extension RouteRow {
     /// A route saved on the device (#273). The subtitle is its summary line without the distance,
     /// which sits on the trailing edge, falling back to the file's own `<desc>` for a route with
     /// no elevation whose surface has not been looked up, which has nothing else to say about itself.
-    init(route: RouteSummary, thumbnail: MapThumbnail?, unitSystem: UnitSystem) {
+    init(route: RouteSummary, thumbnail: MapThumbnail?, unitSystem: UnitSystem, isNew: Bool = false) {
         self.init(
             name: route.name,
             subtitle: Self.subtitle(for: route, unitSystem: unitSystem),
             distanceMeters: route.distanceMeters,
             thumbnail: thumbnail,
-            unitSystem: unitSystem
+            unitSystem: unitSystem,
+            isNew: isNew
         )
     }
 
@@ -63,6 +72,19 @@ extension RouteRow {
         if !line.isEmpty { return line }
         guard let terrain = route.terrainDescription, !terrain.isEmpty else { return nil }
         return terrain
+    }
+}
+
+/// The app's capsule badge (`SensorStatusBadge`'s Connected colours), a size down to sit inside
+/// the 56 pt thumbnail. Capped below the accessibility sizes, where it would cover the map.
+private struct NewBadge: View {
+    var body: some View {
+        Text("New")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, Spacing.xs)
+            .foregroundStyle(Color.cyTextOnPrimary)
+            .background(Color.cyPrimary, in: Capsule())
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -75,4 +97,21 @@ extension RouteRow {
         RouteRow(name: "Coffee Run", subtitle: nil, distanceMeters: 8_500,
                  thumbnail: .loading, unitSystem: .metric)
     }
+}
+
+#Preview("New route") {
+    List {
+        RouteRow(name: "Tour de Tahoe", subtitle: "3,900 ft gain · hilly", distanceMeters: 116_000,
+                 thumbnail: .missing, unitSystem: .imperial, isNew: true)
+        RouteRow(name: "River Hill Loop", subtitle: "1,240 ft gain · rolling", distanceMeters: 42_000,
+                 thumbnail: .missing, unitSystem: .imperial)
+    }
+}
+
+#Preview("New route, dark") {
+    List {
+        RouteRow(name: "Tour de Tahoe", subtitle: "3,900 ft gain · hilly", distanceMeters: 116_000,
+                 thumbnail: .missing, unitSystem: .imperial, isNew: true)
+    }
+    .preferredColorScheme(.dark)
 }

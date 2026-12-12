@@ -51,6 +51,7 @@ extension PersistenceClient {
         onDeleteStravaRoute: @escaping @Sendable (String) -> Void = { _ in },
         onDeleteStravaRoutesNotIn: @escaping @Sendable (Set<String>) -> Void = { _ in },
         backfilledRouteCount: Int = 0,
+        backfilledRouteStartCount: Int = 0,
         storeStatus: PersistentStoreStatus = .available,
         storeReset: PersistentStoreReset = PersistentStoreReset(preservedStores: [], status: .available)
     ) -> PersistenceClient {
@@ -114,6 +115,7 @@ extension PersistenceClient {
             saveRouteSurface: { onSaveRouteSurface($0, $1) },
             saveRouteNarrative: { onSaveRouteNarrative($0, $1) },
             backfillRouteTerrain: { backfilledRouteCount },
+            backfillRouteStarts: { backfilledRouteStartCount },
             saveRouteMapThumbnail: { onSaveRouteMapThumbnail($0, $1, $2) },
             fetchRouteIdsMissingMapThumbnail: { routeIdsMissingMapThumbnail },
             fetchRouteMapThumbnail: { routeMapThumbnails[$0] },

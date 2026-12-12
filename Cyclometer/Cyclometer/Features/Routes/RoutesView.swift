@@ -169,7 +169,7 @@ struct RoutesView: View {
                     // distance and climb from its first frame and reads only the geometry.
                     NavigationLink(state: RideRoutePath.State.route(RouteDetailFeature.State(summary: route))) {
                         RouteRow(route: route, thumbnail: store.thumbnails[route.id],
-                                 unitSystem: store.unitSystem)
+                                 unitSystem: store.unitSystem, isNew: store.newRouteIDs.contains(route.id))
                     }
                     .onAppear { store.send(.rowAppeared(route.id)) }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {

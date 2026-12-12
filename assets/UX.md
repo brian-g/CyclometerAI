@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-11 — §S19 and §S05.2 (#706): the Local list starts with the route whose start is nearest the rider, in a straight line. It's newest first without a location fix. A route imported in the last half hour goes first, with a "New" badge on its thumbnail. The Strava tabs stay newest first.  
 **Updated:** 2026-12-10 — §S05.1 (#709): the Bike row isn't shown until Phase 2 builds the bike picker; Design.sketch's frame still draws it.  
 **Updated:** 2026-11-30 — §S19 From the share sheet, §S20 and §S12.1 (#678): Acme Ride is a share-sheet destination for a Strava route link. The extension says "Route Ready — Open Acme Ride to see it." (iOS won't let it open the app), and the app opens the route's S20 from the Strava tab when it next becomes active, within ten minutes. Not connected: S12.1 first, with "Connect Strava to open the route you shared." under the button. Any other link: "Can't Open This".  
 **Updated:** 2026-11-30 — §S10 can't be swiped away (#670): only Finish Ride sends the ride (and saves the title, notes and Sync To defaults); Delete throws it away. No grabber.  
@@ -469,7 +470,7 @@ pair *from*.
 
 - Pushed from S05.1's Route row, on the Start sheet's own navigation stack
 - **None** — a toolbar button at the top right, on every tab (#636), whatever the read did: a ride without a route, and the way to clear a route S20's "Use This Route" chose. Choosing it pops back to S05.1 as choosing a route does
-- Saved routes, one row each as on S19 (name, terrain line, distance); a checkmark marks the chosen route
+- Saved routes, one row each as on S19 (name, terrain line, distance), in S19's order: routes imported in the last 30 minutes first with S19's New badge, then nearest start first, or newest first without a fix (#706). The list waits up to a second for the rider's location before it shows, and its rows never reorder once they're on screen: one tap here picks the route, so a row moving under the rider's finger would pick the wrong one. A location that comes later is ignored until the picker next opens. The picker doesn't fill in the starts of routes imported before #706 (S19 does), so until the Routes tab has been opened once after the update, those routes are listed last. A checkmark marks the chosen route
 - Choosing pops back to S05.1, whose Route row shows the route's name, or "None"
 - Empty library: "No Routes", pointing to the Routes tab — the picker does not import files; that is S19's
 - **Source tabs** (Phase 2, PRD §8.12), as Design.sketch — S05.2 draws them: a segmented control under the title, **Local** (the saved routes above) and then one tab per connected service (**Strava**; **Ride with GPS** once it ships). With no service connected there are no tabs, only the saved routes
@@ -1689,6 +1690,7 @@ Sections appear on screen in the order listed below.
 ### Key Components
 - List / map toggle (`list.bullet` / `map` SF Symbol): a glass circle floating on the trailing edge at the bottom of the screen, just above the tab bar and clear of a minimised ride's accessory, styled like the map sheet's buttons — not in the toolbar (#331). The toolbar keeps Import, Filter and Start Ride
 - List view: route rows map thumbnail, name, distance, and the route's summary line without its distance (#252) — gain, the hardest climbs, max grade, character and surface, two lines at most. A route with neither elevation nor a surface falls back to the file's own `<desc>`
+- Order (#706): the route whose start is nearest the rider comes first, in a straight line from the rider's location. Without a fix (location denied, or not in yet) it's newest first, and the list reorders once if the fix arrives after the routes do. A route imported in the last 30 minutes goes first instead, newest first, with a **New** badge on its thumbnail's top-right corner: a `brPrimary` capsule with "New" in `textOnPrimary`, caption 2 semibold. That way an import for a trip far away can't land out of sight below the fold. On the first read after the 30 minutes (the next visit to the tab), it takes its place by distance and the badge goes. A filtered list keeps the order. The location is read, never asked for: S01 asks
 - Map view: all routes as polylines on a `Map` view; user location centered; `MapUserLocationButton`, `MapCompass`, `MapScaleView` controls. The map can act as a filter. When switching back to the list will show only those routes displayed on the map. Map will initially zoom to a 50 mile radius around the user's current location. Direction arrows follow S20's rules, so the 50-mile opening view shows none until the rider zooms in (#341)
 - Tap a route → navigates to S20
 - Swipe a route row left to right → "Use Route" (`play.fill`, a full swipe allowed): opens the Start Sheet with that route in S05.1's Route row, as S20's toolbar button does. Absent while a ride is recording.
