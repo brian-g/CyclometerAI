@@ -21,14 +21,29 @@ actor RoutePersistenceActor {
     /// Persists a parsed file. Returns the stored summary because the importing screen
     /// needs the new id to select or navigate to what it just imported.
     ///
-    /// No de-duplication, deliberately: importing the same `.gpx` twice yields two rows.
-    /// A rider may well import a deliberate variant of a route they already have, and
-    /// there is no identity in a GPX file to key on that would tell the two apart. If
-    /// duplicates turn out to be a nuisance in practice, the decision belongs in S19's
-    /// import flow (#193), which is the only place that knows the file it came from.
+    /// Always a new row. Whether the file duplicates a route already here is the importing
+    /// screen's question (#721, `RouteDuplicate`), since only it can ask the rider; an Overwrite
+    /// comes back through `replaceRoute`.
     func importRoute(_ imported: ImportedRoute) throws -> RouteSummary {
         let route = Route(imported: imported)
         try savingChanges("importRoute", id: route.id, context: modelContext) {
+            modelContext.insert(route)
+        }
+        return route.summary
+    }
+
+    /// An import's Overwrite (#721): the route under `id` becomes the file, imported now. The id
+    /// stays, so rides on the route keep it in S20's Previous Rides; everything else is the new
+    /// file's.
+    ///
+    /// A fresh row under the same id rather than the old row's fields rewritten, so every derived
+    /// column is derived once, in `Route.init`, and the surface, narrative and thumbnail start
+    /// empty for their backfills to fill in for the new geometry. One save, so the store never
+    /// holds both rows or neither. A route deleted while the rider was deciding is simply saved.
+    func replaceRoute(id: UUID, with imported: ImportedRoute) throws -> RouteSummary {
+        let route = Route(imported: imported, id: id)
+        try savingChanges("replaceRoute", id: id, context: modelContext) {
+            if let old = try routeRow(id: id) { modelContext.delete(old) }
             modelContext.insert(route)
         }
         return route.summary

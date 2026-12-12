@@ -199,6 +199,8 @@ struct RoutesFeature {
         case fileSelected(URL)
         case filePickerFailed
         case importResponse(Result<RouteSummary, RouteImportFailure>)
+        /// The parsed file matches `existing` (#721): the rider chooses Overwrite or Cancel.
+        case duplicateFound(existing: RouteSummary, imported: ImportedRoute)
 
         case deleteButtonTapped(UUID)
         case deleteFailed
@@ -216,7 +218,11 @@ struct RoutesFeature {
         case path(StackActionOf<RideRoutePath>)
         case delegate(Delegate)
 
-        enum Alert: Equatable {}
+        enum Alert: Equatable {
+            /// The duplicate alert's Overwrite (#721). The parsed file rides in the button, so no
+            /// state has to hold it while the alert is up.
+            case overwriteDuplicate(existingID: UUID, ImportedRoute)
+        }
 
         @CasePathable
         enum Delegate: Equatable {
@@ -510,6 +516,12 @@ struct RoutesFeature {
                     do {
                         // Named after the file when the GPX names itself nowhere.
                         let imported = try GPXRouteImporter.route(contentsOf: url)
+                        // From the store, not `state.routes`: "Open in Cyclometer" can arrive
+                        // before the list has loaded (#721).
+                        if let existing = RouteDuplicate.match(for: imported, in: try await persistenceClient.fetchRoutes()) {
+                            await send(.duplicateFound(existing: existing, imported: imported))
+                            return
+                        }
                         let summary = try await persistenceClient.importRoute(imported)
                         await send(.importResponse(.success(summary)))
                     } catch {
@@ -518,8 +530,44 @@ struct RoutesFeature {
                     }
                 }
 
+            // Nothing is in flight while the rider decides, so `isImporting` is cleared: a stuck
+            // flag would refuse every later file. A second "Open in Cyclometer" meanwhile imports,
+            // and its outcome replaces this alert; the rider opened the newer file last.
+            case let .duplicateFound(existing, imported):
+                state.isImporting = false
+                state.alert = AlertState {
+                    TextState("Duplicate Route")
+                } actions: {
+                    ButtonState(role: .destructive, action: .overwriteDuplicate(existingID: existing.id, imported)) {
+                        TextState("Overwrite")
+                    }
+                    ButtonState(role: .cancel) { TextState("Cancel") }
+                } message: {
+                    TextState("This route has already been imported.")
+                }
+                return .none
+
+            case let .alert(.presented(.overwriteDuplicate(id, imported))):
+                state.isImporting = true
+                return .run { send in
+                    do {
+                        let summary = try await persistenceClient.replaceRoute(id, imported)
+                        await send(.importResponse(.success(summary)))
+                    } catch {
+                        logger.error("route overwrite failed: \(error.localizedDescription, privacy: .public)")
+                        await send(.importResponse(.failure(RouteImportFailure(error))))
+                    }
+                }
+
             case .importResponse(.success(let summary)):
                 state.isImporting = false
+                // An Overwrite keeps the route's id (#721): the old row and everything known about
+                // its geometry go, so the new file is drawn, looked up and narrated afresh.
+                state.routes.removeAll { $0.id == summary.id }
+                state.polylines[summary.id] = nil
+                state.thumbnails[summary.id] = nil
+                state.surfaceLookupsStarted.remove(summary.id)
+                state.narrativeRequestsStarted.remove(summary.id)
                 // Just imported, so it's new and goes first, badged, wherever it starts (#706). No
                 // second round trip to the store.
                 let domainBefore = state.filterDomain
