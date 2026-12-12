@@ -4221,3 +4221,11 @@ thumbnail's top-right corner; then by distance. On S19 and S05.2, in PR #720.
 Review: full `CyclometerTests` had 3271 tests, 3247 passed and 5 failed. Four of the failures were suites that load routes without a fixed `date`
 (AppStoreRecovery ×2, RoutesImportIntegration, GPXIntent), now pinned. The fifth was `LocationOneShotTests` timing
 out under load (tests took ~150 s each in that run). All four suites pass when rerun.
+
+### #706 follow-up: S05.2 never reorders rows on screen (review finding, Brian chose option 1)
+
+- [x] `LocationClient.currentCoordinateWithin(Duration)` (live: `currentCoordinate(timeout:)`; default nil)
+- [x] Picker `.task`: one effect: read ∥ fix (≤ `fixWait`, 1 s) → fix → routes. A later fix is stored, never re-sorts. No start backfill in the picker.
+- [x] Picker tests rewritten (fix first, 1 s wait, late fix, denied, no backfill); UX.md §S05.2
+- [ ] Brian runs it on device (he asked for tests first)
+- [x] Full `CyclometerTests`: 3272 tests, 3253 passed, 10 expected failures, 9 skipped, 0 failed; commit + push to #720

@@ -68,6 +68,10 @@ struct LocationClient: Sendable {
     /// the manager for everyone — so a browse screen must never open and close the stream
     /// while a ride is recording.
     var currentCoordinate: @Sendable () async -> Coordinate?
+    /// `currentCoordinate`, giving up after the duration rather than the usual five seconds: for
+    /// a screen that holds its content for the answer (S05.2, #706). Nil by default, so a client
+    /// built for a test that never asks needn't say.
+    var currentCoordinateWithin: @Sendable (Duration) async -> Coordinate? = { _ in nil }
 }
 
 // MARK: - DependencyKey
@@ -76,7 +80,8 @@ extension LocationClient: DependencyKey {
     static let liveValue = LocationClient(
         startUpdates: { LocationManagerState.shared.makeUpdateStream() },
         stopUpdates:  { await LocationManagerState.shared.stopUpdates() },
-        currentCoordinate: { await LocationManagerState.shared.currentCoordinate() }
+        currentCoordinate: { await LocationManagerState.shared.currentCoordinate() },
+        currentCoordinateWithin: { await LocationManagerState.shared.currentCoordinate(timeout: $0) }
     )
 
     static let testValue = LocationClient(

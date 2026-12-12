@@ -37,8 +37,8 @@ struct RoutePickerFeature {
 
         var library: Library = .loading
 
-        /// The rider's fix, which orders the Local list as S19's (#706). Nil until it arrives, and
-        /// for good when location is denied: the list stays newest first.
+        /// The rider's fix, which orders the Local list as S19's (#706). Nil when location is denied
+        /// or no fix came within `fixWait`: the list is newest first.
         var riderCoordinate: Coordinate?
 
         /// Map thumbnails of the rows that have been on screen (#273), read as S19 reads them.
@@ -79,6 +79,7 @@ struct RoutePickerFeature {
         case task
         case retryButtonTapped
         case routesResponse(Result<[RouteSummary], PersistenceFailure>)
+        /// Before the first read's `routesResponse`, never after it (`.task`).
         case riderCoordinateResponse(Coordinate)
         /// Nil is the None button.
         case routeTapped(RouteSummary?)
@@ -102,6 +103,10 @@ struct RoutePickerFeature {
     @Dependency(\.permissionsClient) var permissionsClient
     @Dependency(\.date) var date
 
+    /// How long the list waits for the rider's fix before showing newest first (#706). CoreLocation
+    /// answers at once from a fix under an hour old; this only bounds the wait for a fresh one.
+    static let fixWait: Duration = .seconds(1)
+
     var body: some ReducerOf<Self> {
         Scope(state: \.strava, action: \.strava) {
             StravaRoutesFeature()
@@ -110,24 +115,21 @@ struct RoutePickerFeature {
             switch action {
 
             case .task:
-                return .merge(
-                    load(),
-                    // As S19's `.task`: status, never `request`, so the picker raises no prompt.
-                    .run { [permissionsClient, locationClient] send in
-                        guard await permissionsClient.status(.locationWhenInUse).isGranted,
-                              let fix = await locationClient.currentCoordinate() else { return }
+                // The rows appear once, already in their order (#706). A fix that landed after them
+                // would move them under the rider's finger, and one tap here picks the route. So the
+                // read waits for the fix, for `fixWait` at most, and nothing re-sorts the rows after
+                // they show: no fix afterwards, and no start backfill here (S19 runs that), whose
+                // re-read would reorder too.
+                //
+                // As S19's `.task`: status, never `request`, so the picker raises no prompt.
+                return .run { [permissionsClient, locationClient, persistenceClient] send in
+                    async let routes = persistenceClient.loadRoutes()
+                    if await permissionsClient.status(.locationWhenInUse).isGranted,
+                       let fix = await locationClient.currentCoordinateWithin(Self.fixWait) {
                         await send(.riderCoordinateResponse(fix))
-                    },
-                    // Routes imported before #706 have no start to order by; read again once filled.
-                    // Only a read that succeeds is sent: this one only reorders, and a failure
-                    // (logged by `loadRoutes`) must not put the failed screen over a loaded list.
-                    .run { [persistenceClient] send in
-                        if await persistenceClient.backfillLibraryStarts(),
-                           case .success(let routes) = await persistenceClient.loadRoutes() {
-                            await send(.routesResponse(.success(routes)))
-                        }
                     }
-                )
+                    await send(.routesResponse(await routes))
+                }
 
             case .retryButtonTapped:
                 // Back to the not-read-yet screen while the read runs, rather than leaving the failure
@@ -140,8 +142,8 @@ struct RoutePickerFeature {
                 return .none
 
             case .riderCoordinateResponse(let fix):
+                // Stored, not applied to rows already showing (`.task`); Try Again's read uses it.
                 state.riderCoordinate = fix
-                if case .loaded(let routes) = state.library { state.setLibrary(routes, now: date.now) }
                 return .none
 
             case .routesResponse(.failure):

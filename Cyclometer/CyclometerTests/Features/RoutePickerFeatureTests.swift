@@ -85,39 +85,51 @@ struct RoutePickerFeatureTests {
         return summary
     }
 
-    @Test("With a fix, the library is listed nearest start first, as S19's")
+    @Test("With a fix, the library is listed nearest start first, as S19's, the fix landing first")
     func fixOrdersTheLibrary() async {
         var location = LocationClient.testValue
-        location.currentCoordinate = { Self.rider }
+        location.currentCoordinateWithin = { _ in Self.rider }
         let store = makeStore(persistenceClient: .mock(routes: Self.nearestLast),
                               locationClient: location, locationPermission: .granted)
-        // The fix and the read race; the list ends ordered whichever lands first. `finish()` lets
-        // both land and `skipReceivedActions()` applies them (`RouteDetailFeatureTests`).
-        store.exhaustivity = .off
 
         await store.send(.task)
-        await store.finish()
-        await store.skipReceivedActions()
-
-        #expect(store.state.riderCoordinate == Self.rider)
-        #expect(store.state.library == .loaded(Self.nearestLast.reversed()))
+        await store.receive(.riderCoordinateResponse(Self.rider)) { $0.riderCoordinate = Self.rider }
+        await store.receive(.routesResponse(.success(Self.nearestLast))) {
+            $0.library = .loaded(Self.nearestLast.reversed())
+        }
     }
 
-    @Test("A fix landing after the read reorders the loaded library")
-    func fixAfterReadReorders() async {
+    @Test("The list waits a second at most for the fix, then shows newest first")
+    func waitsASecondForTheFix() async {
+        let wait = LockIsolated<Duration?>(nil)
+        var location = LocationClient.testValue
+        // What the live client answers when no fix comes within the wait.
+        location.currentCoordinateWithin = { wait.setValue($0); return nil }
+        let store = makeStore(persistenceClient: .mock(routes: Self.nearestLast),
+                              locationClient: location, locationPermission: .granted)
+
+        await store.send(.task)
+        await store.receive(.routesResponse(.success(Self.nearestLast))) {
+            $0.library = .loaded(Self.nearestLast)
+        }
+        #expect(wait.value == .seconds(1))
+    }
+
+    @Test("A fix landing once the rows show never moves them")
+    func lateFixDoesNotReorder() async {
         let store = makeStore(library: .loaded(Self.nearestLast))
 
         await store.send(.riderCoordinateResponse(Self.rider)) {
             $0.riderCoordinate = Self.rider
-            $0.library = .loaded(Self.nearestLast.reversed())
         }
+        #expect(store.state.library == .loaded(Self.nearestLast))
     }
 
     @Test("With location denied, no fix is asked for and the store's order stands")
     func deniedKeepsStoreOrder() async {
         let asked = LockIsolated(false)
         var location = LocationClient.testValue
-        location.currentCoordinate = { asked.setValue(true); return Self.rider }
+        location.currentCoordinateWithin = { _ in asked.setValue(true); return Self.rider }
         let store = makeStore(persistenceClient: .mock(routes: Self.nearestLast),
                               locationClient: location, locationPermission: .denied)
 
@@ -143,49 +155,18 @@ struct RoutePickerFeatureTests {
         }
     }
 
-    @Test("Routes imported before #706 are given a start, then read again")
-    func startBackfillRereads() async {
-        let reads = LockIsolated(0)
-        var client = PersistenceClient.mock(backfilledRouteStartCount: 1)
-        client.fetchRoutes = {
-            reads.withValue { $0 += 1 }
-            return []
-        }
+    @Test("The picker leaves the start backfill to S19: its re-read would reorder rows on screen")
+    func noStartBackfill() async {
+        let backfilled = LockIsolated(false)
+        var client = PersistenceClient.mock(routes: Self.nearestLast)
+        client.backfillRouteStarts = { backfilled.setValue(true); return 1 }
         let store = makeStore(persistenceClient: client)
-        store.exhaustivity = .off
 
         await store.send(.task)
-        await store.finish()
-
-        #expect(reads.value == 2)
-    }
-
-    @Test("A failed read after the start backfill leaves the loaded list up")
-    func failedReadAfterBackfillKeepsTheList() async {
-        let reads = LockIsolated(0)
-        // The backfill finishes only once the first read has, so that read is always the one
-        // that succeeds and the re-read the one that fails.
-        let (firstRead, firstReadDone) = AsyncStream<Void>.makeStream()
-        var client = PersistenceClient.mock()
-        client.fetchRoutes = {
-            let read = reads.withValue { $0 += 1; return $0 }
-            guard read == 1 else { throw PersistenceError.rideNotFound }
-            firstReadDone.finish()
-            return Self.routes
+        await store.receive(.routesResponse(.success(Self.nearestLast))) {
+            $0.library = .loaded(Self.nearestLast)
         }
-        client.backfillRouteStarts = {
-            for await _ in firstRead {}
-            return 1
-        }
-        let store = makeStore(persistenceClient: client)
-        store.exhaustivity = .off
-
-        await store.send(.task)
-        await store.finish()
-        await store.skipReceivedActions()
-
-        #expect(reads.value == 2)
-        #expect(store.state.library == .loaded(Self.routes))
+        #expect(backfilled.value == false)
     }
 
     @Test("An empty library is loaded and empty, not failed")
