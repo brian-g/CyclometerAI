@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-12 — §S12 is shorter (#714): HR Zones and Cadence Zones are one Zones section of two summary rows, each a colour bar of the five zones with their boundaries, pushing a page that holds the old section (Resting and Max HR, the steppers, Reset). Place Names and Show Live Activity say what they do in their subtitles. Auto-dim and its slider move up under Auto-pause.  
 **Updated:** 2026-12-11 — §S19 and §S05.2 (#706): the Local list starts with the route whose start is nearest the rider, in a straight line. It's newest first without a location fix. A route imported in the last half hour goes first, with a "New" badge on its thumbnail. The Strava tabs stay newest first.  
 **Updated:** 2026-12-10 — §S05.1 (#709): the Bike row isn't shown until Phase 2 builds the bike picker; Design.sketch's frame still draws it.  
 **Updated:** 2026-11-30 — §S19 From the share sheet, §S20 and §S12.1 (#678): Acme Ride is a share-sheet destination for a Strava route link. The extension says "Route Ready — Open Acme Ride to see it." (iOS won't let it open the app), and the app opens the route's S20 from the Strava tab when it next becomes active, within ten minutes. Not connected: S12.1 first, with "Connect Strava to open the route you shared." under the button. Any other link: "Can't Open This".  
@@ -1376,20 +1377,28 @@ a confirmation:
   "Bikes" navigation link — or to move into the per-sensor detail under Sensors (S11) — rather than gaining
   more controls in place
 - Auto-pause (toggle)
-- Resume When Moving (toggle, off) — motion also resumes a ride the rider paused themselves, once the ride has
-  read as stopped since the pause or 15 s have passed, so a Pause tapped while coasting holds while the bike rolls
-  to a stop (#267, #504). Independent of Auto-pause. The
-  toggle's label carries, as a subtitle VoiceOver reads with it, "Also resumes a ride you paused yourself. Walking the bike counts as moving."
 - Auto-dim (toggle)
 - Dimmed Brightness (slider, only while Auto-dim is on) — the backlight level the dim drops to, 0–50%, default 10%,
   with `sun.min` / `sun.max` at its ends (#471). A rider already darker than it isn't brightened. Dragging previews
   the dim on the real backlight and letting go restores the rider's brightness, as does leaving Settings or the app
-- Place Names (toggle, on) — whether S10 reverse-geocodes a free ride's start for its default name (#283, §S10). Off, nothing is sent and the name is the offline one
-- Show Live Activity (toggle, on) — whether a ride shows its §S22 Live Activity (#313, PRD §8.10). Takes effect mid-ride: off ends the activity, on starts one. When iOS has Live Activities off for the app, the toggle is disabled, keeping its value, and the toggle's label gains the subtitle "Live Activities are turned off for Cyclometer in iOS Settings.", with an Open Settings link under it (#313 review: in the row, not the section footer; a subtitle since #267, so VoiceOver reads it with the toggle)
+- Resume When Moving (toggle, off) — motion also resumes a ride the rider paused themselves, once the ride has
+  read as stopped since the pause or 15 s have passed, so a Pause tapped while coasting holds while the bike rolls
+  to a stop (#267, #504). Independent of Auto-pause. The
+  toggle's label carries, as a subtitle VoiceOver reads with it, "Also resumes a ride you paused yourself. Walking the bike counts as moving."
+- Place Names (toggle, on) — whether S10 reverse-geocodes a free ride's start for its default name (#283, §S10). Off, nothing is sent and the name is the offline one. Subtitle (#714): "Starts a new ride's name with the town it began in, like “Fargo Morning Loop”. Finding the town sends the ride's start location to Apple."
+- Show Live Activity (toggle, on) — whether a ride shows its §S22 Live Activity (#313, PRD §8.10). Subtitle (#714): "Shows the ride's time, distance and speed on the Lock Screen and in the Dynamic Island." Takes effect mid-ride: off ends the activity, on starts one. When iOS has Live Activities off for the app, the toggle is disabled, keeping its value, and the subtitle gains a line, "Live Activities are turned off for Acme Ride in iOS Settings.", with an Open Settings link under it (#313 review: in the row, not the section footer; a subtitle since #267, so VoiceOver reads it with the toggle)
 - Sensors — navigates to S11, with the count of paired sensors as the trailing value
 
-**HR Zones**
-- Five rows: Recovery/Light, Endurance, Aerobic, Threshold, Anaerobic
+**Zones** (#714)
+- Two rows, HR Zones and Cadence Zones, each pushing its page below. A row is its title with the unit (bpm, rpm)
+  trailing, over a bar of five equal segments in the HR zone colours, and each zone's start under the join where
+  it begins: the first under the bar's start, Anaerobic's top under its end, and Sprint's start as "110+", having
+  no top. The segments are equal, not to scale, so a narrow zone still shows. VoiceOver reads each zone's name and
+  range
+- No Resting HR, Max HR or Reset on S12: they are on the pages
+
+**HR Zones** (page, #714)
+- Resting HR and Max HR fields, then five rows: Recovery/Light, Endurance, Aerobic, Threshold, Anaerobic
 - Each shows its bpm range and carries a Stepper for adjustment
 - Footer: "HR Zone data is derived from data collected by Apple Health."
 - **Since #238 the zones are Apple Health's** (iOS 27's preferred zone configuration: set by the rider in Health, or
@@ -1402,7 +1411,7 @@ a confirmation:
   there is nothing for it to defer to until M5 can offer 220 − age. The footer copy is therefore
   accurate only from M5 onward
 
-**Cadence Zones** (#79)
+**Cadence Zones** (page, #79, #714)
 - Five rows: Recovery, Endurance, Steady State, Race Pace, Sprint. Each shows its rpm range ("60–69 rpm", and "110+ rpm" for Sprint)
 - Rows 1–4 carry a Stepper on that zone's upper boundary, 1 rpm per step, as the HR Zones rows do. Sprint is display-only
 - A step that would empty a zone, take Recovery's upper boundary below 60, or take Sprint's lower boundary up to 150 (the §W5 chart's ceiling) does nothing
@@ -1425,7 +1434,7 @@ the service's side) stays listed, its row reading "Reconnect".
 
 As built (#629): one row per *supported* service, connected or not, so there is no Add account yet: just Strava,
 its mark in the label colour, its name, and a chevron to S12.1, which shows Connect or the account. The section sits
-after Cadence Zones, which Design.sketch predates, and before About.
+after the zones (Zones since #714), which Design.sketch predates, and before About.
 
 ### S12.1 — Strava Account
 
