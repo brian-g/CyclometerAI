@@ -6,14 +6,13 @@ import WidgetKit
 /// `RideLockScreenView` (#309) on a `cyBgPrimary` card. The Dynamic Island (#310, Sketch "S22 -
 /// Dynamic Island" and "S22 - Expanded Dynamic Island"): compact is the status mark and the speed,
 /// minimal the status mark, expanded the Lock Screen's row with distance's unit beside it. The
-/// island is always black, so its views take the dark scheme whatever the phone's appearance.
+/// island is always black, so its views take the dark scheme whatever the phone's appearance. The
+/// Apple Watch Smart Stack and CarPlay get `RideSmallActivityView`, the `.small` family (#712).
 struct RideLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RideActivityAttributes.self) { context in
             LockScreenCard {
-                RideLockScreenView(state: context.state, units: context.attributes.units,
-                                   isStale: context.isStale)
-                    .padding(Spacing.lg)
+                RideActivityContent(context: context)
             }
         } dynamicIsland: { context in
             DynamicIsland {
@@ -39,6 +38,30 @@ struct RideLiveActivity: Widget {
             // Sketch's 15pt, near enough, for the Lock Screen card's padding. The system's ~18pt
             // left the row ~338pt, near its 337pt worst case (simulator, #310).
             .contentMargins(.horizontal, Spacing.lg, for: .expanded)
+        }
+        // The Apple Watch Smart Stack, and CarPlay, which draws the same family (#712). Without it
+        // both show the island's compact views. The Mac menu bar keeps the island's.
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+/// The Lock Screen (`.medium`), or the two-row layout for the Watch and CarPlay (`.small`, #712).
+private struct RideActivityContent: View {
+    let context: ActivityViewContext<RideActivityAttributes>
+    @Environment(\.activityFamily) private var activityFamily
+    /// A Watch out of the phone's range gets only alerting updates, and the ride sends none.
+    @Environment(\.isActivityUpdateReduced) private var isActivityUpdateReduced
+
+    var body: some View {
+        switch activityFamily {
+        case .small:
+            RideSmallActivityView(state: context.state, units: context.attributes.units,
+                                  isStale: context.isStale || isActivityUpdateReduced)
+                .padding(Spacing.sm)
+        default:
+            RideLockScreenView(state: context.state, units: context.attributes.units,
+                               isStale: context.isStale)
+                .padding(Spacing.lg)
         }
     }
 }
