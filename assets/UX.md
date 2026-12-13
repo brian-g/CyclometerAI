@@ -1808,7 +1808,7 @@ Dynamic Island, as built (#310, Sketch "S22 - Dynamic Island" and "S22 - Expande
 Apple Watch and CarPlay, as built (#712, the `.small` family; no Sketch frame):
 
 - **Top row:** the status mark, 26 pt with no percentage, as in the island; speed on the right at small hero size with its unit beside it. Speed drops its decimal rather than being cut.
-- **Bottom row:** elapsed time on the left, distance on the right, in `.body` medium with monospaced digits, stepping down to `.subheadline` then `.footnote` when a long metric ride or a larger text size doesn't fit, rather than cutting either value; distance's unit is footnote `textSecondary`, matching speed's. D-DIN's smallest hero is too tall for a second row in the tile.
+- **Bottom row:** elapsed time on the left, distance on the right, in `.body` medium with monospaced digits, stepping down to `.subheadline` then `.footnote` when a long metric ride or a larger text size doesn't fit, rather than cutting either value. Text size stops growing at XXX Large (`cyCaptionMax`), digits included, since the tile can't grow (#712 review). There, a 9 h+ metric ride is wider than any text style allows, so the footnote step may shrink to 70% rather than cut; distance's unit is footnote `textSecondary`, matching speed's. D-DIN's smallest hero is too tall for a second row in the tile.
 - **Stale:** values dim to `textSecondary`, with no room for "Reconnecting…" (VoiceOver says it). A Watch out of the phone's range, which gets no updates, dims the same way.
 - **CarPlay:** draws the same `.small` view; a view can't tell it from the Watch. The Mac menu bar keeps the island's views.
 

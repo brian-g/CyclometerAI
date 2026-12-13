@@ -75,4 +75,12 @@ final class RideSmallActivitySnapshotTests: XCTestCase {
         snap(tile(state(status: .paused, speedMPS: 12.5, distanceMeters: 125_300), units: .metric),
              traits: .snapshot(.dark) { $0.preferredContentSizeCategory = .extraExtraLarge })
     }
+
+    /// The largest accessibility size draws as XXX Large (`cyCaptionMax`): the tile can't grow,
+    /// and uncapped, speed's digits ran into the time row and the values were cut (#712 review).
+    func testLiveActivitySmallAccessibilityText() {
+        snap(tile(state(status: .paused, speedMPS: 12.5, distanceMeters: 125_300, elapsed: 34_200),
+                  units: .metric),
+             traits: .snapshot(.dark) { $0.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge })
+    }
 }

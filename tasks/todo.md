@@ -4417,5 +4417,13 @@ rows: the status mark and speed, then elapsed time and distance. CarPlay draws t
 - The first recording caught the bottom row cutting values: "125.3 k…" on a 9 h metric ride, and time and distance at
   XX Large text. The row now steps down `.body` → `.subheadline` → `.footnote` (`ViewThatFits`), as the Lock Screen's
   speed drops its decimal; re-recorded, nothing cut.
-- Open: the 170×76 canvas is a guess at the Smart Stack tile. A Watch screenshot fixes it; CarPlay is untested.
+- Open: the 170×76 canvas is a guess at the Smart Stack tile. A Watch screenshot fixes it. (CarPlay: Brian doesn't care.)
+
+### Code review
+
+- [ ] Downloads GPX paths in `project.xcproj`: Brian's uncommitted change, left alone (Brian: leave)
+- [x] Accessibility sizes overran the tile: text, digits included, capped at `cyCaptionMax`. At the cap a 9 h+ metric
+  row overruns every text style (~17pt minimum, fits ~15pt), so the footnote step may shrink to 70%.
+  `testLiveActivitySmallAccessibilityText` (AX5); Live Activity suites 37 passed
+- [ ] Watch colour scheme with the phone in Light: left for the device check (Brian: leave)
 

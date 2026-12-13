@@ -190,13 +190,23 @@ struct RideSmallActivityView: View {
             ViewThatFits(in: .horizontal) {
                 timeAndDistance(.body)
                 timeAndDistance(.subheadline)
-                timeAndDistance(.footnote)
+                // A 9 h+ metric ride at the cap ("44:44:44", "125.3 km") overruns every text style:
+                // the smallest is ~17pt there and the row fits ~15pt. So the last step shrinks.
+                timeAndDistance(.footnote, minimumScale: Self.lastStepMinimumScale)
             }
             .accessibilityElement(children: .combine)
         }
+        // The tile is a fixed size the system gives us, so it can't grow with the text the way a
+        // dashboard can. Past XXX Large, speed's digits ran into the time row and even `.footnote`
+        // cut the values (#712 review). The cap holds the digits too, unlike #499's dashboard.
+        .dynamicTypeSize(...DynamicTypeSize.cyCaptionMax)
     }
 
-    private func timeAndDistance(_ style: Font.TextStyle) -> some View {
+    /// How far the last step may shrink before it cuts: footnote's ~19pt at the cap to ~13pt, under
+    /// the ~15pt the widest row needs.
+    private static let lastStepMinimumScale: CGFloat = 0.7
+
+    private func timeAndDistance(_ style: Font.TextStyle, minimumScale: CGFloat = 1) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
             // A timer takes far more width than it shows (#309), so it's laid over its widest
             // slot, as on the Lock Screen.
@@ -212,6 +222,7 @@ struct RideSmallActivityView: View {
         .font(.system(style).weight(.medium))
         .monospacedDigit()
         .lineLimit(1)
+        .minimumScaleFactor(minimumScale)
     }
 
     /// Distance with its unit after it, on one baseline. The unit is `HeroNumber`'s: footnote,
