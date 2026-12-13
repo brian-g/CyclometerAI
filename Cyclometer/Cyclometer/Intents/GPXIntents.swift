@@ -71,25 +71,44 @@ enum RouteImport {
     /// `data` is read only once the file has passed the library check and, when it reports one,
     /// the size check: `IntentFile.data` reads the whole file into memory, and a file too large
     /// to import is refused from its size as `GPXRouteImporter.route(contentsOf:)` refuses it.
+    ///
+    /// A file that duplicates a library route (#721, `RouteDuplicate`) is passed to
+    /// `confirmOverwrite` with the route it matches: returning overwrites that route, as Routes'
+    /// Overwrite does, and throwing imports nothing and ends the import with that error.
     static func importRoute(
         data: @autoclosure () -> Data,
         fileName: String,
         declaredSize: Int? = nil,
-        maximumFileSizeBytes: Int = GPXRouteImporter.maximumFileSizeBytes
+        maximumFileSizeBytes: Int = GPXRouteImporter.maximumFileSizeBytes,
+        confirmOverwrite: (RouteSummary) async throws -> Void
     ) async throws -> RouteSummary {
         @Dependencies.Dependency(\.persistenceClient) var persistenceClient
         // The client, not `.persistentStoreStatus`: a background launch may not have written it yet.
         guard persistenceClient.storeStatus().history == nil else { throw RouteImportError.libraryUnavailable }
+        let imported: ImportedRoute
+        let existing: RouteSummary?
         do {
             if let declaredSize, declaredSize > maximumFileSizeBytes { throw GPXImportError.fileTooLarge }
-            let imported = try GPXRouteImporter.route(
+            imported = try GPXRouteImporter.route(
                 from: data(), fileName: fileName, maximumFileSizeBytes: maximumFileSizeBytes
             )
+            existing = RouteDuplicate.match(for: imported, in: try await persistenceClient.fetchRoutes())
+        } catch {
+            throw failed(error)
+        }
+        // Outside the `do`: the rider's Cancel is theirs to pass on, not a failed import.
+        if let existing { try await confirmOverwrite(existing) }
+        do {
+            if let existing { return try await persistenceClient.replaceRoute(existing.id, imported) }
             return try await persistenceClient.importRoute(imported)
         } catch {
-            logger.error("Shortcuts route import failed: \(error.localizedDescription, privacy: .public)")
-            throw RouteImportError.failed(RouteImportFailure(error))
+            throw failed(error)
         }
+    }
+
+    private static func failed(_ error: any Error) -> RouteImportError {
+        logger.error("Shortcuts route import failed: \(error.localizedDescription, privacy: .public)")
+        return .failed(RouteImportFailure(error))
     }
 
     /// A Shortcuts file's size from its metadata. Nil for a file passed as bytes, with no URL, or
@@ -139,7 +158,13 @@ struct ImportRouteIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<RouteEntity> {
         let summary = try await RouteImport.importRoute(
             data: file.data, fileName: file.filename, declaredSize: RouteImport.declaredSize(of: file.fileURL)
-        )
+        ) { _ in
+            // Routes' duplicate alert (#721), as Shortcuts asks. Cancel throws, ending the shortcut.
+            let overwrite = Option(title: "Overwrite", style: .destructive)
+            _ = try await requestChoice(
+                between: [overwrite, .cancel], dialog: "This route has already been imported."
+            )
+        }
         // A Routes list already on screen shows it.
         await commandCenter.send(.routeLibraryChanged)
         return .result(value: RouteEntity(summary, unitSystem: RideQuery.unitSystem))

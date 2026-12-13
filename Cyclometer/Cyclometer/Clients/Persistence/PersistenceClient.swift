@@ -104,6 +104,8 @@ struct PersistenceClient: Sendable {
     /// Persists a parsed `.gpx` (#191) and hands back the stored summary, whose id the
     /// importing screen needs to select what it just imported.
     var importRoute: @Sendable (ImportedRoute) async throws -> RouteSummary
+    /// An import's Overwrite (#721): the route under the id becomes the file, keeping the id.
+    var replaceRoute: @Sendable (UUID, ImportedRoute) async throws -> RouteSummary
     /// Every library route, newest first, without geometry — S19's list and filters. Never a
     /// cached Strava route (#634).
     var fetchRoutes: @Sendable () async throws -> [RouteSummary]
@@ -287,6 +289,12 @@ extension PersistenceClient: DependencyKey {
                 await searchIndex.routeChanged(route.id)
                 return route
             },
+            replaceRoute: {
+                let route = try await stores.routeActor.replaceRoute(id: $0, with: $1)
+                CyclometerShortcuts.routeLibraryChanged()
+                await searchIndex.routeChanged(route.id)
+                return route
+            },
             fetchRoutes: { try await stores.routeActor.fetchRoutes() },
             fetchRoute: { try await stores.routeActor.fetchRoute(id: $0) },
             fetchRouteSummary: { try await stores.routeActor.fetchRouteSummary(id: $0) },
@@ -410,6 +418,7 @@ extension PersistenceClient: DependencyKey {
         fetchRides: { [] },
         fetchRideSummary: { _ in nil },
         importRoute: { _ in RouteSummary.empty },
+        replaceRoute: { _, _ in RouteSummary.empty },
         fetchRoutes: { [] },
         fetchRoute: { _ in nil },
         fetchRouteSummary: { _ in nil },

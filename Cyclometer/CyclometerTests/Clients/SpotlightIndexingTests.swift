@@ -86,6 +86,17 @@ struct SpotlightIndexingTests {
         #expect(await sink.routes.isEmpty)
     }
 
+    @Test("An overwritten route is indexed under its id with the new file's name (#721)")
+    func overwrittenRoute() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+
+        let route = try await client.importRoute(RoutePersistenceTests.climbingRoute())
+        _ = try await client.replaceRoute(route.id, RoutePersistenceTests.climbingRoute(name: "SAURATOWN RIDGE"))
+        await client.waitForSearchIndex()
+        #expect(await sink.routes == [route.id: "SAURATOWN RIDGE"])
+    }
+
     @Test("A rebuild clears what the index held and indexes exactly what the stores hold")
     func rebuild() async throws {
         let sink = RecordingSearchIndexSink()

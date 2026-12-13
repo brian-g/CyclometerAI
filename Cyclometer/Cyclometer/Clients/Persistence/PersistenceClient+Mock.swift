@@ -40,6 +40,7 @@ extension PersistenceClient {
         onAppendVehiclePassEvents: @escaping @Sendable ([VehiclePassEventDTO]) -> Void = { _ in },
         onDeleteRide: @escaping @Sendable (UUID) -> Void = { _ in },
         onImportRoute: @escaping @Sendable (ImportedRoute) -> Void = { _ in },
+        onReplaceRoute: @escaping @Sendable (UUID, ImportedRoute) -> Void = { _, _ in },
         onDeleteRoute: @escaping @Sendable (UUID) -> Void = { _ in },
         onSaveRouteSurface: @escaping @Sendable (UUID, RouteSurfaceBreakdown) -> Void = { _, _ in },
         onSaveRouteNarrative: @escaping @Sendable (UUID, String) -> Void = { _, _ in },
@@ -105,6 +106,10 @@ extension PersistenceClient {
                 // known id back: the live path mints a fresh UUID below the dependency
                 // boundary, so `$0.uuid = .incrementing` cannot reach it.
                 return importResult ?? RouteSummary(imported: $0)
+            },
+            replaceRoute: {
+                onReplaceRoute($0, $1)
+                return RouteSummary(imported: $1, id: $0)
             },
             fetchRoutes: { routes },
             fetchRoute: { routeDetails[$0] },

@@ -105,9 +105,60 @@ struct GPXIntentTests {
         let summary = try await withDependencies {
             $0.persistenceClient = .mock(onImportRoute: { route in saved.setValue(route) }, storeStatus: status)
         } operation: {
-            try await RouteImport.importRoute(data: Data(xml.utf8), fileName: fileName)
+            try await RouteImport.importRoute(data: Data(xml.utf8), fileName: fileName, confirmOverwrite: Self.neverAsked)
         }
         return (summary, saved.value)
+    }
+
+    /// `confirmOverwrite` for a file that duplicates nothing.
+    static func neverAsked(_ route: RouteSummary) {
+        Issue.record("asked to overwrite \(route.name), which the file doesn't duplicate")
+    }
+
+    /// A library route `namelessTrack` imported as "Morning Loop.gpx" duplicates (#721).
+    static func morningLoop() throws -> RouteSummary {
+        RouteSummary(imported: try GPXRouteImporter.route(from: Data(namelessTrack.utf8), fileName: "Morning Loop.gpx"))
+    }
+
+    struct Declined: Error, Equatable {}
+
+    @Test("A duplicate asks first: going on overwrites the matched route under its id, and nothing is added")
+    func duplicateOverwritesWhenConfirmed() async throws {
+        let existing = try Self.morningLoop()
+        let asked = LockIsolated<[UUID]>([])
+        let replaced = LockIsolated<[UUID]>([])
+        let summary = try await withDependencies {
+            $0.persistenceClient = .mock(
+                routes: [existing],
+                onImportRoute: { _ in Issue.record("added a second copy of a duplicate") },
+                onReplaceRoute: { id, _ in replaced.withValue { $0.append(id) } }
+            )
+        } operation: {
+            try await RouteImport.importRoute(
+                data: Data(Self.namelessTrack.utf8), fileName: "morning loop .gpx"
+            ) { route in asked.withValue { $0.append(route.id) } }
+        }
+        #expect(asked.value == [existing.id])
+        #expect(replaced.value == [existing.id])
+        #expect(summary.id == existing.id)
+    }
+
+    @Test("A duplicate's Cancel passes through as itself and saves nothing")
+    func duplicateDeclinedSavesNothing() async throws {
+        let existing = try Self.morningLoop()
+        await #expect(throws: Declined()) {
+            _ = try await withDependencies {
+                $0.persistenceClient = .mock(
+                    routes: [existing],
+                    onImportRoute: { _ in Issue.record("imported a declined duplicate") },
+                    onReplaceRoute: { _, _ in Issue.record("overwrote a declined duplicate") }
+                )
+            } operation: {
+                try await RouteImport.importRoute(
+                    data: Data(Self.namelessTrack.utf8), fileName: "Morning Loop.gpx"
+                ) { _ in throw Declined() }
+            }
+        }
     }
 
     @Test("An imported file saves the route Files would: same name, geometry, and so distance and terrain")
@@ -160,7 +211,8 @@ struct GPXIntentTests {
                 $0.persistenceClient = .mock()
             } operation: {
                 try await RouteImport.importRoute(
-                    data: Self.unreadBytes(), fileName: "a.gpx", declaredSize: 33, maximumFileSizeBytes: 32
+                    data: Self.unreadBytes(), fileName: "a.gpx", declaredSize: 33, maximumFileSizeBytes: 32,
+                    confirmOverwrite: Self.neverAsked
                 )
             }
         }

@@ -199,6 +199,8 @@ struct RoutesFeature {
         case fileSelected(URL)
         case filePickerFailed
         case importResponse(Result<RouteSummary, RouteImportFailure>)
+        /// The parsed file matches `existing` (#721): the rider chooses Overwrite or Cancel.
+        case duplicateFound(existing: RouteSummary, imported: ImportedRoute)
 
         case deleteButtonTapped(UUID)
         case deleteFailed
@@ -216,7 +218,11 @@ struct RoutesFeature {
         case path(StackActionOf<RideRoutePath>)
         case delegate(Delegate)
 
-        enum Alert: Equatable {}
+        enum Alert: Equatable {
+            /// The duplicate alert's Overwrite (#721). The parsed file rides in the button, so no
+            /// state has to hold it while the alert is up.
+            case overwriteDuplicate(existingID: UUID, ImportedRoute)
+        }
 
         @CasePathable
         enum Delegate: Equatable {
@@ -296,16 +302,26 @@ struct RoutesFeature {
                 // after `.surfaceResolved` / `.narrativeResolved`; keep what state already knows
                 // rather than blanking it.
                 let known = Dictionary(state.routes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var replaced: [UUID] = []
                 for index in routes.indices {
                     let id = routes[index].id
-                    if routes[index].surface == nil { routes[index].surface = known[id]?.surface }
-                    if routes[index].narrative == nil { routes[index].narrative = known[id]?.narrative }
+                    guard let previous = known[id] else { continue }
+                    // Overwritten from Shortcuts (#721): the id stays and the import time moves,
+                    // so nothing known about the old file carries over.
+                    guard previous.importedAt == routes[index].importedAt else {
+                        replaced.append(id)
+                        continue
+                    }
+                    if routes[index].surface == nil { routes[index].surface = previous.surface }
+                    if routes[index].narrative == nil { routes[index].narrative = previous.narrative }
                 }
                 let domainBefore = state.filterDomain
                 state.routes = routes
                 state.orderRoutes(now: date.now)
+                let forgotten = replaced.map { forgetReplacedRoute($0, in: &state) }
                 Self.refreshFilters(&state, from: domainBefore)
                 return .merge(
+                    .merge(forgotten),
                     state.showsMap ? loadMissingPolylines(state) : .none,
                     resolveMissingSurfaces(&state),
                     resolveMissingNarratives(&state)
@@ -510,6 +526,12 @@ struct RoutesFeature {
                     do {
                         // Named after the file when the GPX names itself nowhere.
                         let imported = try GPXRouteImporter.route(contentsOf: url)
+                        // From the store, not `state.routes`: "Open in Cyclometer" can arrive
+                        // before the list has loaded (#721).
+                        if let existing = RouteDuplicate.match(for: imported, in: try await persistenceClient.fetchRoutes()) {
+                            await send(.duplicateFound(existing: existing, imported: imported))
+                            return
+                        }
                         let summary = try await persistenceClient.importRoute(imported)
                         await send(.importResponse(.success(summary)))
                     } catch {
@@ -518,17 +540,53 @@ struct RoutesFeature {
                     }
                 }
 
+            // Nothing is in flight while the rider decides, so `isImporting` is cleared: a stuck
+            // flag would refuse every later file. A second "Open in Cyclometer" meanwhile imports,
+            // and its outcome replaces this alert; the rider opened the newer file last.
+            case let .duplicateFound(existing, imported):
+                state.isImporting = false
+                state.alert = AlertState {
+                    TextState("Duplicate Route")
+                } actions: {
+                    ButtonState(role: .destructive, action: .overwriteDuplicate(existingID: existing.id, imported)) {
+                        TextState("Overwrite")
+                    }
+                    ButtonState(role: .cancel) { TextState("Cancel") }
+                } message: {
+                    TextState("This route has already been imported.")
+                }
+                return .none
+
+            case let .alert(.presented(.overwriteDuplicate(id, imported))):
+                state.isImporting = true
+                return .run { send in
+                    do {
+                        let summary = try await persistenceClient.replaceRoute(id, imported)
+                        await send(.importResponse(.success(summary)))
+                    } catch {
+                        logger.error("route overwrite failed: \(error.localizedDescription, privacy: .public)")
+                        await send(.importResponse(.failure(RouteImportFailure(error))))
+                    }
+                }
+
             case .importResponse(.success(let summary)):
                 state.isImporting = false
+                // Before an Overwrite's old row goes: a filter thumb at an end of the domain the
+                // rider set it in has to be read against that domain to stay at the end.
+                let domainBefore = state.filterDomain
+                // An Overwrite keeps the route's id (#721): the old row and everything known about
+                // its geometry go, so the new file is drawn, looked up and narrated afresh.
+                state.routes.removeAll { $0.id == summary.id }
+                let forgotten = forgetReplacedRoute(summary.id, in: &state)
                 // Just imported, so it's new and goes first, badged, wherever it starts (#706). No
                 // second round trip to the store.
-                let domainBefore = state.filterDomain
                 state.routes.insert(summary, at: 0)
                 state.orderRoutes(now: date.now)
                 Self.refreshFilters(&state, from: domainBefore)
                 // Nothing else loads this one's geometry: the two other loaders run on the
                 // map toggle and on a re-read, and importing from the map does neither.
                 return .merge(
+                    forgotten,
                     state.showsMap ? loadMissingPolylines(state) : .none,
                     resolveMissingSurfaces(&state),
                     resolveMissingNarratives(&state),
@@ -648,6 +706,19 @@ struct RoutesFeature {
                 await send(.mapThumbnailsCaptured)
             }
         }
+    }
+
+    /// A route overwritten under its id (#721), from Routes' alert or from Shortcuts: its old
+    /// polyline goes, and its surface and narrative may be asked for again. A row that has read
+    /// its thumbnail reads it again — it won't appear a second time to ask — and finds the new
+    /// one, or none yet, which the capture's `.mapThumbnailsCaptured` then fills in.
+    private func forgetReplacedRoute(_ id: UUID, in state: inout State) -> Effect<Action> {
+        state.polylines[id] = nil
+        state.surfaceLookupsStarted.remove(id)
+        state.narrativeRequestsStarted.remove(id)
+        guard state.thumbnails[id] != nil else { return .none }
+        state.thumbnails[id] = .loading
+        return loadThumbnail(id)
     }
 
     /// Reads one route's stored image off the main thread; a failed read shows as missing.

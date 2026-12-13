@@ -248,6 +248,47 @@ struct RoutePersistenceTests {
         #expect(try await client.fetchRouteMapThumbnail(UUID()) == nil)
     }
 
+    // MARK: Overwrite (#721)
+
+    @Test("an overwrite keeps the id and becomes the new file, with its surface, narrative and thumbnail cleared")
+    func replaceKeepsIdAndClearsDerived() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let other = try await client.importRoute(Self.flatlandTrackWithoutElevation())
+        let original = try await client.importRoute(Self.climbingRoute())
+        try await client.saveRouteSurface(original.id, RouteSurfaceBreakdown(pavedMeters: 1_200))
+        try await client.saveRouteNarrative(original.id, "A steady climb.")
+        try await client.saveRouteMapThumbnail(original.id, Data("light".utf8), Data("dark".utf8))
+
+        var revised = Self.climbingRoute(name: "sauratown ridge")
+        revised.coordinates.append(RouteCoordinate(latitude: 36.36, longitude: -80.34, elevationMeters: 500))
+        let replaced = try await client.replaceRoute(original.id, revised)
+
+        #expect(replaced.id == original.id)
+        #expect(replaced.name == "sauratown ridge")
+        #expect(replaced.coordinateCount == revised.coordinates.count)
+        #expect(replaced.distanceMeters > original.distanceMeters)
+        #expect(replaced.importedAt >= original.importedAt)
+        let listed = try await client.fetchRoutes()
+        #expect(listed.map(\.id).sorted() == [original.id, other.id].sorted())
+        let stored = try #require(listed.first { $0.id == original.id })
+        #expect(stored == replaced)
+        #expect(stored.surface == nil)
+        #expect(stored.narrative == nil)
+        #expect(try await client.fetchRouteMapThumbnail(original.id) == nil)
+        #expect(try await client.fetchRouteIdsMissingMapThumbnail().contains(original.id))
+        #expect(try await client.fetchRoute(original.id)?.coordinates == revised.coordinates)
+    }
+
+    @Test("an overwrite of a route deleted while the rider decided saves the file")
+    func replaceOfADeletedRouteSaves() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let original = try await client.importRoute(Self.climbingRoute())
+        try await client.deleteRoute(original.id)
+
+        let replaced = try await client.replaceRoute(original.id, Self.climbingRoute())
+        #expect(try await client.fetchRoutes() == [replaced])
+    }
+
     @Test("routes missing a map thumbnail are listed newest first, and one that has it is not")
     func routesMissingMapThumbnail() async throws {
         let (client, _) = Self.makeLiveClient()
