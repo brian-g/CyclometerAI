@@ -4450,3 +4450,10 @@ detail appears. S15's ride maps are not route maps, and are unchanged.
 - Full CyclometerTests: 3,839 passed, 2 failed: `RideDashboardSnapshotTests.testRideDashboardBanner` and
   `RideLockScreenSnapshotTests.testLockScreenRouteLight`. Neither draws `RouteMapContent`. Both pass when rerun alone,
   and in the full run they took 7 s and 23 s, against about 3 s and 0.1 s alone, so the simulator was slow.
+
+### Code review
+
+- [x] W10's wind map on a route drew `RouteMapContent` without `metersPerPoint`, so after #715 it lost its flags at
+  every zoom. It now passes the scale it already measured, so its flags come in at the same zoom as on S19 and S20.
+- [ ] Left: on a zoomed-out S19, a route whose geometry read fails draws nothing, but the map filter still lists it.
+  This needs a failed read (corrupt route), and zoomed in, its stand-in pin still shows.

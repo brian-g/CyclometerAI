@@ -2,7 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
-**Updated:** 2026-12-13 — §S19 and §S20 maps (#715): start and finish flags hide past the direction arrows' cutoff, so a zoomed-out map shows the polylines alone. S19 opens with no flags or route names until the rider zooms in; a route framed whole on S20 that runs past the cutoff shows none.  
+**Updated:** 2026-12-13 — §S19 and §S20 maps, and §W10's wind map on a route (#715): start and finish flags hide past the direction arrows' cutoff, so a zoomed-out map shows the polylines alone. S19 opens with no flags or route names until the rider zooms in; a route framed whole on S20 that runs past the cutoff shows none.  
 **Updated:** 2026-12-13 — §S22 on Apple Watch (#712): the Smart Stack gets the Lock Screen's content in two rows, the status mark and speed, then elapsed time and distance, instead of the island's compact views. CarPlay draws the same layout.  
 **Updated:** 2026-12-12 — §S19 import (#721): a file that matches a saved route (same name, point count within 2%) asks "Duplicate Route" / "This route has already been imported." with Overwrite and Cancel. Overwrite replaces the saved route and keeps it linked to its rides; Shortcuts' Import Route asks the same.  
 **Updated:** 2026-12-12 — §S12 is shorter (#714): HR Zones and Cadence Zones are one Zones section of two summary rows, each a colour bar of the five zones with their boundaries, pushing a page that holds the old section (Resting and Max HR, the steppers, Reset). Place Names and Show Live Activity say what they do in their subtitles. Auto-dim and its slider move up under Auto-pause.  
