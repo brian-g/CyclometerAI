@@ -4427,3 +4427,33 @@ rows: the status mark and speed, then elapsed time and distance. CarPlay draws t
   `testLiveActivitySmallAccessibilityText` (AX5); Live Activity suites 37 passed
 - [ ] Watch colour scheme with the phone in Light: left for the device check (Brian: leave)
 
+
+---
+
+## #715 — Route flags hide when the map is zoomed out
+
+Every saved route's start and finish flags cluttered S19's zoomed-out map. Flags now share the direction arrows'
+50 m/pt cutoff, on every map `RouteMapContent` draws (S19, S20 header, S20 map sheet), per Brian: one zoom where route
+detail appears. S15's ride maps are not route maps, and are unchanged.
+
+- [x] `RouteMapContent.drawsFlags(atMetersPerPoint:)`, which is the arrows' predicate; the start and finish markers sit behind it
+- [x] S19's stand-in pin, shown while geometry loads, sits behind the same check
+- [x] `RouteMapContentTests`: nil, invalid and zoomed-out scales show no flags; flags match the arrows at every scale
+- [x] UX.md §S19, §S20 header and changelog
+- [x] Build, and build-for-testing
+- [x] Brian ran it (verified): S19 opens flag-free and the flags come in with the arrows; S20 header, short vs long route; map sheet
+- [x] `RouteMapContentTests`, `RouteDirectionMarkersTests`, then full CyclometerTests (shared path)
+
+### Review
+
+- `RouteMapContentTests` (4) and `RouteDirectionMarkersTests` pass.
+- Full CyclometerTests: 3,839 passed, 2 failed: `RideDashboardSnapshotTests.testRideDashboardBanner` and
+  `RideLockScreenSnapshotTests.testLockScreenRouteLight`. Neither draws `RouteMapContent`. Both pass when rerun alone,
+  and in the full run they took 7 s and 23 s, against about 3 s and 0.1 s alone, so the simulator was slow.
+
+### Code review
+
+- [x] W10's wind map on a route drew `RouteMapContent` without `metersPerPoint`, so after #715 it lost its flags at
+  every zoom. It now passes the scale it already measured, so its flags come in at the same zoom as on S19 and S20.
+- [ ] Left: on a zoomed-out S19, a route whose geometry read fails draws nothing, but the map filter still lists it.
+  This needs a failed read (corrupt route), and zoomed in, its stand-in pin still shows.
