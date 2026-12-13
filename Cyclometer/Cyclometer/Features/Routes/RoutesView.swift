@@ -646,8 +646,10 @@ private struct RoutesMapView: View {
                                     startTitle: route.name,
                                     arrows: arrowsByRoute[route.id] ?? .none,
                                     metersPerPoint: metersPerPoint)
-                } else {
-                    // Geometry arrives after the routes do, so a pin stands in until it lands.
+                } else if RouteMapContent.drawsFlags(atMetersPerPoint: metersPerPoint) {
+                    // Geometry arrives after the routes do, so a pin stands in until it lands —
+                    // only where the route's own flag would draw (#715), or a zoomed-out map
+                    // flashes pins that vanish as the geometry lands.
                     Marker(route.name, systemImage: "flag.fill",
                            coordinate: markerCoordinate(for: route))
                         .tint(.cyPrimary)
@@ -682,7 +684,8 @@ private struct RoutesMapView: View {
     }
 
     /// The route's first point once its polyline is loaded; until then the centre of the
-    /// bounding box `RouteSummary` already carries, so every route has a pin immediately.
+    /// bounding box `RouteSummary` already carries, so every route has a pin immediately once the
+    /// map is zoomed in far enough for flags.
     private func markerCoordinate(for route: RouteSummary) -> CLLocationCoordinate2D {
         if let first = polylines[route.id]?.first { return first.coordinate2D }
         let center = route.bounds.center
