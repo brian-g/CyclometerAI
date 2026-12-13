@@ -4394,3 +4394,28 @@ Previous Rides stay linked, and resets the surface, narrative and thumbnail. Sho
   failed.
 - [x] Three tests: `duplicateOverwriteRereadsThumbnail`, `shortcutsOverwriteIsLookedUpAgain`,
   `overwritePastARaisedMinimumStaysInView`. All pass, with every RoutesFeature, route persistence, GPX intent and Spotlight suite.
+
+---
+
+## #712 — A Watch layout for the ride's Live Activity
+
+The Watch Smart Stack showed the island's compact views. Declare `.small` and give it the Lock Screen's content in two
+rows: the status mark and speed, then elapsed time and distance. CarPlay draws the same `.small` view (Brian: OK).
+
+- [x] `.supplementalActivityFamilies([.small])`; the content closure branches on `activityFamily`
+- [x] `RideSmallActivityView` in the shared `RideLockScreenView.swift`; stale, and reduced updates, dim the values
+- [x] `RideSmallActivitySnapshotTests`
+- [x] PRD §8.10 (+ §6 / §13, changelog 0.6.44), UX.md §S22
+- [x] Build + build-for-testing pass; previews (route, stale, metric) render as agreed
+- [ ] Watch Smart Stack and CarPlay on device: tile size (snapshot canvas is a provisional 170×76), tint, timer width
+- [x] Brian ran it: Lock Screen verified. Watch tile not yet seen on a Watch
+- [x] Run the Live Activity suites
+
+### Review
+
+- Live Activity suites: 36 passed (7 new `RideSmallActivitySnapshotTests`, 29 Lock Screen / island / contrast unchanged).
+- The first recording caught the bottom row cutting values: "125.3 k…" on a 9 h metric ride, and time and distance at
+  XX Large text. The row now steps down `.body` → `.subheadline` → `.footnote` (`ViewThatFits`), as the Lock Screen's
+  speed drops its decimal; re-recorded, nothing cut.
+- Open: the 170×76 canvas is a guess at the Smart Stack tile. A Watch screenshot fixes it; CarPlay is untested.
+

@@ -157,6 +157,85 @@ struct RideIslandSpeed: View {
     }
 }
 
+/// The Live Activity's `.small` family (#712): the Apple Watch Smart Stack, and the CarPlay Home
+/// Screen, which draws the same family. Without it both showed the island's compact views. The
+/// Lock Screen's content in two rows, since its one row doesn't fit the tile: the status mark and
+/// speed, the largest as on the Lock Screen, then elapsed time and distance. Those two are system
+/// type, as `RideIslandSpeed` is: D-DIN's smallest hero is too tall for a second row here.
+///
+/// No margins of its own, like `RideLockScreenView`; `RideLiveActivity` pads it.
+struct RideSmallActivityView: View {
+    let state: RideActivityAttributes.ContentState
+    let units: UnitSystem
+    /// `ActivityViewContext.isStale`, or a Watch that isn't receiving the phone's updates
+    /// (`isActivityUpdateReduced`): either way the values may be old. Too small for
+    /// "Reconnecting…", so the values dim and VoiceOver says it, as in the compact island.
+    let isStale: Bool
+
+    private var valueColor: Color { isStale ? .cyTextSecondary : .cyTextPrimary }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(alignment: .center, spacing: Spacing.sm) {
+                RideStatusMark(state: state, showsPercent: false)
+                    .frame(width: Spacing.islandStatusMark, height: Spacing.islandStatusMark)
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    speed(decimals: 1)
+                    speed(decimals: 0)
+                }
+            }
+            // A long metric ride ("44:44:44", "125.3 km") or a larger text size is wider than
+            // the tile: the row steps down a text style rather than cut either value.
+            ViewThatFits(in: .horizontal) {
+                timeAndDistance(.body)
+                timeAndDistance(.subheadline)
+                timeAndDistance(.footnote)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func timeAndDistance(_ style: Font.TextStyle) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+            // A timer takes far more width than it shows (#309), so it's laid over its widest
+            // slot, as on the Lock Screen.
+            Text(verbatim: ElapsedTime.widest(state))
+                .hidden()
+                .overlay(alignment: .leading) {
+                    ElapsedTime.text(state).foregroundStyle(valueColor)
+                }
+            Spacer(minLength: 0)
+            distance
+                .accessibilityLabel(units.spokenDistance(fromMeters: state.distanceMeters))
+        }
+        .font(.system(style).weight(.medium))
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+
+    /// Distance with its unit after it, on one baseline. The unit is `HeroNumber`'s: footnote,
+    /// secondary, so it matches speed's.
+    private var distance: Text {
+        let value = Text(units.distance(fromMeters: state.distanceMeters),
+                         format: .number.precision(.fractionLength(1)))
+            .foregroundStyle(valueColor)
+        let unit = Text(verbatim: units.distanceLabel)
+            .font(.footnote)
+            .foregroundStyle(.cyTextSecondary)
+        return Text("\(value) \(unit)")
+    }
+
+    private func speed(decimals: Int) -> some View {
+        HeroNumber(units.speed(fromMPS: state.speedMPS), decimals: decimals, unit: units.speedLabel)
+            .heroNumberSize(.small)
+            .valueColor(valueColor)
+            .foregroundStyle(.cyTextSecondary)   // the unit
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(isStale ? "Reconnecting" : "")
+    }
+}
+
 /// The ride's elapsed time: counts up from `startDate` on its own while riding, frozen while
 /// paused. One timer for both, so the frozen value is formatted exactly as the running one.
 enum ElapsedTime {
@@ -234,6 +313,22 @@ private struct IslandPreview: View {
     }
 }
 
+/// The Watch's Smart Stack tile (#712): the small family on black, as the Watch draws it.
+private struct SmallPreview: View {
+    var state = RideActivityAttributes.ContentState.preview()
+    var units = UnitSystem.imperial
+    var isStale = false
+
+    var body: some View {
+        RideSmallActivityView(state: state, units: units, isStale: isStale)
+            .padding(Spacing.sm)
+            .frame(width: 170, alignment: .leading)
+            .background(.black, in: .rect(cornerRadius: Spacing.cornerLg))
+            .environment(\.colorScheme, .dark)
+            .padding()
+    }
+}
+
 #Preview("Lock Screen route") { LockScreenPreview() }
 #Preview("Lock Screen no route") { LockScreenPreview(state: .preview(routeProgress: nil)) }
 #Preview("Lock Screen paused") { LockScreenPreview(state: .preview(status: .paused)) }
@@ -247,3 +342,9 @@ private struct IslandPreview: View {
 #Preview("Island stale") { IslandPreview(isStale: true) }
 // Metric is wider than the island with the unit inline, so distance's unit drops under it.
 #Preview("Island metric") { IslandPreview(units: .metric) }
+
+#Preview("Small route") { SmallPreview() }
+#Preview("Small no route") { SmallPreview(state: .preview(routeProgress: nil)) }
+#Preview("Small paused") { SmallPreview(state: .preview(status: .paused)) }
+#Preview("Small stale") { SmallPreview(isStale: true) }
+#Preview("Small metric") { SmallPreview(units: .metric) }

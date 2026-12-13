@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-13 — §S22 on Apple Watch (#712): the Smart Stack gets the Lock Screen's content in two rows, the status mark and speed, then elapsed time and distance, instead of the island's compact views. CarPlay draws the same layout.  
 **Updated:** 2026-12-12 — §S19 import (#721): a file that matches a saved route (same name, point count within 2%) asks "Duplicate Route" / "This route has already been imported." with Overwrite and Cancel. Overwrite replaces the saved route and keeps it linked to its rides; Shortcuts' Import Route asks the same.  
 **Updated:** 2026-12-12 — §S12 is shorter (#714): HR Zones and Cadence Zones are one Zones section of two summary rows, each a colour bar of the five zones with their boundaries, pushing a page that holds the old section (Resting and Max HR, the steppers, Reset). Place Names and Show Live Activity say what they do in their subtitles. Auto-dim and its slider move up under Auto-pause.  
 **Updated:** 2026-12-11 — §S19 and §S05.2 (#706): the Local list starts with the route whose start is nearest the rider, in a straight line. It's newest first without a location fix. A route imported in the last half hour goes first, with a "New" badge on its thumbnail. The Strava tabs stay newest first.  
@@ -1803,6 +1804,13 @@ Dynamic Island, as built (#310, Sketch "S22 - Dynamic Island" and "S22 - Expande
 - **Status mark:** with no route it is now the app's rider glyph (`cyclometer.rider`) on the Lock Screen too, as the S22 frames draw it, instead of S05.3's bicycle.
 - **Stale:** values dim to `textSecondary`; the compact island has no room for "Reconnecting…".
 - **Pause icon:** fills the mark (40 pt on the Lock Screen, 26 pt in the island), as Sketch's status circle does, instead of a text style that grows with Dynamic Type.
+
+Apple Watch and CarPlay, as built (#712, the `.small` family; no Sketch frame):
+
+- **Top row:** the status mark, 26 pt with no percentage, as in the island; speed on the right at small hero size with its unit beside it. Speed drops its decimal rather than being cut.
+- **Bottom row:** elapsed time on the left, distance on the right, in `.body` medium with monospaced digits, stepping down to `.subheadline` then `.footnote` when a long metric ride or a larger text size doesn't fit, rather than cutting either value; distance's unit is footnote `textSecondary`, matching speed's. D-DIN's smallest hero is too tall for a second row in the tile.
+- **Stale:** values dim to `textSecondary`, with no room for "Reconnecting…" (VoiceOver says it). A Watch out of the phone's range, which gets no updates, dims the same way.
+- **CarPlay:** draws the same `.small` view; a view can't tell it from the Watch. The Mac menu bar keeps the island's views.
 
 ---
 
