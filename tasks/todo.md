@@ -4512,3 +4512,7 @@ Review:
 - Full `CyclometerTests` (fresh derived data): 3844 passed, 2 failed, both passing or moving on rerun:
   `LocationOneShotTests.concurrentRequestsAllResolve` (wall-clock 74 s > 60 s under load; passes alone) and a
   RideDashboard glass snapshot (Riding, then PausedSensorMissing on rerun: #666).
+- Code review: `.rideFinalized` was announced only after `RideFinishStats.backfill()`, so S10's load, S14's reload
+  and thumbnail, and a held S10 close waited on that backfill too (HealthKit reads, a whole-track recompute for an
+  owed ride), and S10's #650 re-read never ran. The backfill now runs after the announcement, in `AppFeature`'s
+  save effect (and `RideEndHost`'s); `RideEnd.save` stops at `finalizeRide`. Built; suites not yet run.

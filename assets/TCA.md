@@ -623,7 +623,7 @@ struct VehicleTrackingRecord: Equatable {
 
 ### 4.13 RideSummaryFeature
 
-S10, presented by `AppFeature` after ride end (#249). The ride-end save (`RideEnd.save`: flush → GPX → `finalizeRide` → finish-stats backfill) is `AppFeature`'s effect, started from `ActiveRideFeature`'s `.delegate(.finished(RideEnd))`, on which `AppFeature` tears the ride down; it announces `.rideFinalized(id, finalized:)`, which S10, S10's close and S14 (`RidesFeature.rideFinalized`: reload, thumbnail capture) wait on. Nothing polls for it (#725). Shows the finished ride, edits its name and notes, and chooses its destinations in Sync To (#631). **As built:** `Features/Rides/RideSummaryFeature.swift`.
+S10, presented by `AppFeature` after ride end (#249). The ride-end save (`RideEnd.save`: flush → GPX → `finalizeRide`) is `AppFeature`'s effect, started from `ActiveRideFeature`'s `.delegate(.finished(RideEnd))`, on which `AppFeature` tears the ride down; it announces `.rideFinalized(id, finalized:)`, which S10, S10's close and S14 (`RidesFeature.rideFinalized`: reload, thumbnail capture) wait on, then runs the finish-stats backfill, which S10 reads again for (#650). Nothing polls for the save (#725). Shows the finished ride, edits its name and notes, and chooses its destinations in Sync To (#631). **As built:** `Features/Rides/RideSummaryFeature.swift`.
 
 ```swift
 @Reducer

@@ -40,9 +40,10 @@ struct RideEnd: Equatable, Sendable {
         }
     }
 
-    /// The ride-end save: flush, GPX export, `finalizeRide`, then the finish-stats backfill.
-    /// True once `finalizeRide` has landed; false if it failed, which leaves the ride for the
-    /// next launch to close out (#188).
+    /// The ride-end save: flush, GPX export, then `finalizeRide`. True once `finalizeRide` has
+    /// landed; false if it failed, which leaves the ride for the next launch to close out (#188).
+    /// The finish-stats backfill isn't part of it: `AppFeature` runs it once it has announced the
+    /// answer, so S10 and S14 don't wait on it (#650).
     ///
     /// Sequential, not merged: GPXExporter reads track points back from persistence, so the
     /// flush must land first; the final SwiftData write includes whatever URL export produced,
@@ -122,13 +123,6 @@ struct RideEnd: Equatable, Sendable {
             // than resuming a ride the rider already ended (#188).
             return false
         }
-
-        // The finish stats (#460): a ride whose live state didn't cover all of it
-        // was just left owed them, and a launch that resumed this ride skipped the
-        // launch backfill. Not the Apple Health workout: S10's Sync To decides
-        // that, and closing it writes it (#631). The map thumbnail (#177) is
-        // captured by the Rides tab on `AppFeature`'s `.rideFinalized` (#248).
-        await RideFinishStats.backfill()
         return true
     }
 

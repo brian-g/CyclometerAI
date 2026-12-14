@@ -530,6 +530,14 @@ struct AppFeature {
                     .run { send in
                         let finalized = await RideEnd.save(rideEnd)
                         await send(.rideFinalized(rideEnd.rideId, finalized: finalized))
+                        guard finalized else { return }
+                        // The finish stats (#460): a ride whose live state didn't cover all of it
+                        // was just left owed them, and a launch that resumed this ride skipped the
+                        // launch backfill. After the announcement, so S10 and S14 don't wait on it:
+                        // S10 reads again until they land (#650). Not the Apple Health workout:
+                        // S10's Sync To decides that, and closing it writes it (#631). The map
+                        // thumbnail (#177) is the Rides tab's, on `.rideFinalized` (#248).
+                        await RideFinishStats.backfill()
                     },
                     .run { _ in await RideEnd.releaseDevices() }
                 )
