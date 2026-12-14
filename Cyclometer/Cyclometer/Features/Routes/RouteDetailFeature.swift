@@ -333,8 +333,11 @@ struct RouteDetailFeature {
 
             case .directionsToStartTapped:
                 // The button is disabled until the polyline loads; a route with no geometry has no
-                // start. A Strava route's start goes too, at the rider's tap (Brian, #736; PRD §8.12).
-                guard let start = state.coordinates.first, let url = Self.directionsURL(to: start) else {
+                // start. A Strava route's start goes too, at the rider's tap (Brian, #736; PRD §8.12),
+                // but never an expired copy's: a return to S20 past seven days keeps the geometry the
+                // earlier appearance loaded while it waits on the refetch.
+                guard !state.isAwaitingStravaRefetch, let start = state.coordinates.first,
+                      let url = Self.directionsURL(to: start) else {
                     return .none
                 }
                 return .run { [openURL] _ in await openURL(url) }

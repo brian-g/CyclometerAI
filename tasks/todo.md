@@ -4481,3 +4481,6 @@ an icon before Use Route, shown while recording.
 - 48 tests pass, the 4 new ones among them. The 12 `RouteDetailSnapshotTests` references are unchanged: the harness
   hides the bar, so the toolbar isn't drawn.
 - Not verified: whether `maps.apple.com/directions` reaches a default navigation app chosen in the EU or Japan.
+- Code review: Directions is also off while an expired Strava copy waits on its refetch (`isAwaitingStravaRefetch`), as
+  Use Route is. A return to S20 past seven days keeps the earlier load's geometry, so `coordinates` alone left it on.
+  New test `s20ExpiredNoDirections`; build-for-testing passes, suites not yet run.
