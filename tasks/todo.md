@@ -4545,3 +4545,27 @@ Review:
   `healthKitCoverIsRecordedOnItsFirstSecond`, which pins tick-before-track-point.
 - Mutation check: with the inline `.tick` moved after the track point, that test fails; restored, it passes.
 - Device run with a strap: passed (Brian).
+
+---
+
+## #727: Test stand-ins fail on unstubbed ride-data writes and deletes
+
+Plan: the seven write/delete endpoints' `testValue` become `unimplemented("…")`; tests that reach them get explicit
+stubs. HealthKit's `liveValue` fell back to `testValue` on a device without Health, so that no-op shape moves to
+`HealthKitClient.unavailable` and `testValue` is built from it.
+
+- [x] `PersistenceClient.testValue`: `finalizeRide`, `finalizeRideWithoutWorkout`, `deleteRide`, `deleteRoute`, `replaceRideGPX`
+- [x] `HealthKitClient.testValue`: `saveWorkout`, `deleteWorkout`; `unavailable` for the live fallback
+- [x] Client tests: inert test drops the now-failing calls; new tests pin that each endpoint reports an issue
+- [x] Full suite: stub every test that now fails
+- [x] Full suite green
+
+Review:
+- First full run with the change: 10 tests failed, each on an endpoint it reached unstubbed: `finalizeRide` (4, a
+  Finish), `deleteWorkout` (4, a ride delete), `saveWorkout` (2, the launch backfill after a relaunch).
+- Each is stubbed in the test itself (`store.dependencies…`, `$0.…`, or `healthKitClient: .mock()` for a relaunch
+  that Health should accept), not in a shared factory, so the suite's other tests still fail on a new write.
+- New client tests pin that all seven endpoints report an issue (`withKnownIssue`).
+- Full `CyclometerTests` after the stubs: TEST SUCCEEDED; same test names as the first run.
+- Not covered: `PersistenceClient.mock` and `HealthKitClient.mock` still default these writes to no-ops; the issue
+  scopes this to `testValue`.

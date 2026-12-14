@@ -385,6 +385,8 @@ extension PersistenceClient: DependencyKey {
         searchIndexStamps: .userDefaults
     )
 
+    /// Inert, except that the ride-end, ride-delete and route-delete writes fail a test that
+    /// didn't stub them (#727): a silent no-op let a new write path go untested.
     static let testValue = PersistenceClient(
         flushTrackPoints: { _ in },
         fetchTrackPoints: { _ in [] },
@@ -392,11 +394,11 @@ extension PersistenceClient: DependencyKey {
         fetchRideStats: { _ in RideStats(averageSpeedMPS: 0, maxSpeedMPS: 0) },
         createRide: { _, _, _ in },
         updateRideSummary: { _ in },
-        finalizeRide: { _, _, _, _, _ in },
-        finalizeRideWithoutWorkout: { _, _, _ in },
+        finalizeRide: unimplemented("PersistenceClient.finalizeRide"),
+        finalizeRideWithoutWorkout: unimplemented("PersistenceClient.finalizeRideWithoutWorkout"),
         renameRide: { _, _ in },
         updateRideNotes: { _, _ in },
-        replaceRideGPX: { _, _ in },
+        replaceRideGPX: unimplemented("PersistenceClient.replaceRideGPX"),
         saveRideMapThumbnail: { _, _, _ in },
         fetchRideIdsMissingMapThumbnail: { [] },
         fetchRideMapThumbnail: { _ in nil },
@@ -412,7 +414,7 @@ extension PersistenceClient: DependencyKey {
         fetchRidesWithStravaWork: { [] },
         appendVehiclePassEvents: { _ in },
         fetchVehiclePassEvents: { _ in [] },
-        deleteRide: { _ in },
+        deleteRide: unimplemented("PersistenceClient.deleteRide"),
         fetchRideGPXFileNames: { [] },
         fetchResumableRide: { nil },
         fetchRides: { [] },
@@ -422,7 +424,7 @@ extension PersistenceClient: DependencyKey {
         fetchRoutes: { [] },
         fetchRoute: { _ in nil },
         fetchRouteSummary: { _ in nil },
-        deleteRoute: { _ in },
+        deleteRoute: unimplemented("PersistenceClient.deleteRoute"),
         fetchRouteRides: { _ in [] },
         saveRouteSurface: { _, _ in },
         saveRouteNarrative: { _, _ in },

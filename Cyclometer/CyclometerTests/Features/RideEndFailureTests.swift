@@ -403,6 +403,8 @@ struct RideEndFailureTests {
             $0.persistenceClient = client
             $0.gpxDocumentsDirectory = tempDir
             $0.rideEndIntentClient = rideEndIntent
+            // The launch backfill writes the ride's owed workout (#277).
+            $0.healthKitClient = .mock()
             $0.mapSnapshotClient = Self.countingSnapshots(LockIsolated(0))
         }
         appStore.exhaustivity = .off
@@ -939,9 +941,10 @@ struct RideEndFailureTests {
         #expect(rideEndIntent.loadAll() == [marker])
 
         // Relaunch with a working finalize: the leftover is closed with its marker, not resumed.
+        // The launch backfill writes the next ride's owed workout (#277).
         await Self.relaunch(
             persistenceClient: liveClient, documentsDirectory: tempDir,
-            rideEndIntentClient: rideEndIntent, healthKitClient: .testValue
+            rideEndIntentClient: rideEndIntent, healthKitClient: .mock()
         )
         let recovered = try Self.fetchRide(leftover, from: swiftDataStack)
         #expect(recovered.recordingState == .ended)
@@ -954,7 +957,7 @@ struct RideEndFailureTests {
         // by its row, is kept.
         await Self.relaunch(
             persistenceClient: liveClient, documentsDirectory: tempDir,
-            rideEndIntentClient: rideEndIntent, healthKitClient: .testValue
+            rideEndIntentClient: rideEndIntent, healthKitClient: .mock()
         )
         #expect(FileManager.default.fileExists(atPath: export.path(percentEncoded: false)))
     }

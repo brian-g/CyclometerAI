@@ -789,6 +789,7 @@ struct ActiveRideFeatureLocationTests {
                 stopUpdates: { stopCalled.setValue(true) },
                 currentCoordinate: { nil }
             )
+            $0.persistenceClient.finalizeRide = { _, _, _, _, _ in }
         }
         await store.send(.pauseTapped) {
             $0.recordingState = .paused

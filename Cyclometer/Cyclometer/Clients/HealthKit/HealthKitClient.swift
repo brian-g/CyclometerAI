@@ -105,10 +105,10 @@ enum HealthWorkoutPresence: Equatable, Sendable {
 extension HealthKitClient: DependencyKey {
     /// One guard for the whole client rather than one per function: availability is a
     /// device capability fixed for the process lifetime, not a live authorization
-    /// state, so checking it once here and falling back to `testValue`'s no-op shape
+    /// state, so checking it once here and falling back to `unavailable`'s no-op shape
     /// covers every closure without repeating the check four times.
     static let liveValue: HealthKitClient = {
-        guard HKHealthStore.isHealthDataAvailable() else { return .testValue }
+        guard HKHealthStore.isHealthDataAvailable() else { return .unavailable }
         let store = HealthKitStore.shared
         return HealthKitClient(
             requestAuthorization:  { try await requestAuthorization(store) },
@@ -125,11 +125,22 @@ extension HealthKitClient: DependencyKey {
         )
     }()
 
+    /// `unavailable`, except that writing or deleting a workout fails a test that didn't stub
+    /// it (#727): a silent no-op let a new write path go untested.
+    static let testValue: HealthKitClient = {
+        var client = HealthKitClient.unavailable
+        client.saveWorkout = unimplemented("HealthKitClient.saveWorkout")
+        client.deleteWorkout = unimplemented("HealthKitClient.deleteWorkout")
+        return client
+    }()
+
+    /// A device with no Health: every call succeeds and does nothing.
+    ///
     /// `nil` rather than a plausible-looking number: an unread value has no value, and
     /// `RiderProfile` resolution already treats absence as "fall through to the
     /// default". Returning 55 here — as this stub did before #96 — would have silently
     /// beaten the corrected 60 default the moment M5 wired it up.
-    static let testValue = HealthKitClient(
+    static let unavailable = HealthKitClient(
         requestAuthorization:  { },
         fetchRestingHeartRate: { nil },
         fetchDateOfBirth:      { nil },

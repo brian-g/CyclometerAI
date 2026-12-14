@@ -19,6 +19,18 @@ struct HealthKitClientTests {
         #expect(samples.isEmpty)
     }
 
+    @Test("testValue fails a test that writes or deletes a workout without stubbing it (#727)")
+    func testValueFailsUnstubbedWorkoutWrites() async {
+        let client = HealthKitClient.testValue
+        let ride = UUID()
+        await withKnownIssue { try await client.deleteWorkout(ride) }
+        let workout = RideWorkout(
+            rideId: ride, startedAt: Date(), endedAt: Date(), distanceMeters: 0,
+            trackPoints: [], activeEnergyKilocalories: nil
+        )
+        await withKnownIssue { try await client.saveWorkout(workout) }
+    }
+
     @Test("mock returns exactly what it is scripted with")
     func mockReturnsScriptedValues() async throws {
         let dob = DateComponents(year: 1990, month: 1, day: 1)
