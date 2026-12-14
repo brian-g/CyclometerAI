@@ -185,6 +185,38 @@ struct StravaRouteScreensTests {
         #expect(store.state.isAwaitingStravaRefetch)
     }
 
+    @Test("S20 offers directions to a Strava route's start too (Brian, #736)")
+    func s20StravaDirections() async throws {
+        let detail = Self.strava()
+        let store = makeDetailStore(detail)
+        let opened = LockIsolated<[URL]>([])
+        store.dependencies.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
+        await store.send(.task)
+        await store.finish()
+        await store.send(.directionsToStartTapped)
+        await store.finish()
+        let start = try #require(detail.coordinates.first)
+        #expect(opened.value == [RouteDetailFeature.directionsURL(to: start)])
+    }
+
+    @Test("S20 offers no directions from a Strava copy that expired while S20 was in the stack")
+    func s20ExpiredNoDirections() async {
+        let detail = Self.strava()
+        var strava = StravaClient.mock()
+        strava.routeGPX = { _ in throw URLError(.notConnectedToInternet) }
+        let store = makeDetailStore(detail, strava: strava)
+        store.dependencies.openURL = OpenURLEffect { _ in Issue.record("opened an expired copy's start"); return true }
+        await store.send(.task)
+        await store.finish()
+        // A return to S20 past seven days: the geometry the first appearance loaded is still there.
+        store.dependencies.date = .constant(Self.now.addingTimeInterval(8 * 24 * 3_600))
+        await store.send(.task)
+        await store.finish()
+        #expect(store.state.isAwaitingStravaRefetch)
+        await store.send(.directionsToStartTapped)
+        await store.finish()
+    }
+
     @Test("A Strava route under a day old isn't fetched again")
     func s20FreshNoFetch() async {
         let detail = Self.strava(age: 3_600)

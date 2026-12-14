@@ -116,6 +116,8 @@ struct RouteDetailFeature {
         /// An expired copy's refetch failed (offline): nothing left that may be shown.
         case expiredStravaRouteUnavailable
         case viewOnStravaTapped
+        /// Directions to the route's start in the rider's maps app (#736): the app has no car routing.
+        case directionsToStartTapped
         case alert(PresentationAction<Alert>)
         case delegate(Delegate)
 
@@ -145,6 +147,18 @@ struct RouteDetailFeature {
     /// The route in the Strava app, which `openURL` reports false for when it isn't installed.
     static func stravaAppURL(routeID: String) -> URL? { URL(string: "strava://routes/\(routeID)") }
     static func stravaWebURL(routeID: String) -> URL? { URL(string: "https://www.strava.com/routes/\(routeID)") }
+
+    /// Directions from wherever the rider is to `start`, as a unified Maps URL, which opens Maps
+    /// (or a default navigation app chosen in the EU or Japan) rather than Safari. No `mode`: Maps
+    /// uses the rider's own default (#736). `String(format:)` takes no locale, so the decimal
+    /// point is a `.` on every device.
+    static func directionsURL(to start: RouteCoordinate) -> URL? {
+        var components = URLComponents(string: "https://maps.apple.com/directions")
+        components?.queryItems = [
+            URLQueryItem(name: "destination", value: String(format: "%.6f,%.6f", start.latitude, start.longitude))
+        ]
+        return components?.url
+    }
 
     var body: some ReducerOf<Self> {
         Scope(state: \.wind, action: \.wind) {
@@ -316,6 +330,17 @@ struct RouteDetailFeature {
                     if let app = Self.stravaAppURL(routeID: routeID), await openURL(app) { return }
                     if let web = Self.stravaWebURL(routeID: routeID) { await openURL(web) }
                 }
+
+            case .directionsToStartTapped:
+                // The button is disabled until the polyline loads; a route with no geometry has no
+                // start. A Strava route's start goes too, at the rider's tap (Brian, #736; PRD §8.12),
+                // but never an expired copy's: a return to S20 past seven days keeps the geometry the
+                // earlier appearance loaded while it waits on the refetch.
+                guard !state.isAwaitingStravaRefetch, let start = state.coordinates.first,
+                      let url = Self.directionsURL(to: start) else {
+                    return .none
+                }
+                return .run { [openURL] _ in await openURL(url) }
 
             case .alert, .delegate:
                 return .none

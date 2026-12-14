@@ -25,13 +25,16 @@ struct RouteDetailFeatureTests {
         summary: RouteSummary,
         persistenceClient: PersistenceClient,
         weatherClient: WeatherClient = .testValue,
-        networkStatus: NetworkStatusClient = .testValue
+        networkStatus: NetworkStatusClient = .testValue,
+        coordinates: [RouteCoordinate] = []
     ) -> TestStoreOf<RouteDetailFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
-            TestStore(initialState: RouteDetailFeature.State(summary: summary)) {
+            var state = RouteDetailFeature.State(summary: summary)
+            state.coordinates = coordinates
+            return TestStore(initialState: state) {
                 RouteDetailFeature()
             } withDependencies: {
                 $0.persistenceClient = persistenceClient
@@ -420,5 +423,36 @@ struct RouteDetailFeatureTests {
 
         await store.send(.useRouteButtonTapped)
         await store.receive(\.delegate.useRoute, RouteReference(id: route.id, name: route.name))
+    }
+
+    // MARK: Directions to Start (#736)
+
+    @Test("Directions opens the maps app at the route's first point, changing nothing on S20")
+    func directionsOpensTheStart() async throws {
+        let route = Self.withElevation
+        let coordinates = Self.detail(route).coordinates
+        let start = try #require(coordinates.first)
+        let store = makeStore(summary: route, persistenceClient: .mock(), coordinates: coordinates)
+        let opened = LockIsolated<[URL]>([])
+        store.dependencies.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
+
+        await store.send(.directionsToStartTapped)
+        await store.finish()
+        #expect(opened.value == [RouteDetailFeature.directionsURL(to: start)])
+    }
+
+    @Test("With no polyline there is no start, and nothing opens")
+    func directionsWithoutGeometryOpensNothing() async {
+        let store = makeStore(summary: Self.withElevation, persistenceClient: .mock())
+        store.dependencies.openURL = OpenURLEffect { _ in Issue.record("opened a URL"); return true }
+
+        await store.send(.directionsToStartTapped)
+    }
+
+    @Test("The directions URL names the start as its destination, to six decimal places")
+    func directionsURLFormat() throws {
+        let start = RouteCoordinate(latitude: 46.877_212_34, longitude: -96.789_8, elevationMeters: 274)
+        let url = try #require(RouteDetailFeature.directionsURL(to: start))
+        #expect(url.absoluteString == "https://maps.apple.com/directions?destination=46.877212,-96.789800")
     }
 }
