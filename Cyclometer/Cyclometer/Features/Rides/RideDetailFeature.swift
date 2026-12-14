@@ -599,7 +599,7 @@ enum RideDetailSeries {
 
     /// How long an Apple Watch reading stands for the seconds after it. HealthKit delivers heart
     /// rate every few seconds to few minutes, and the recorder stamps a sample only on the second
-    /// it arrives (`ActiveRideFeature.State.isHeartRateRecordable`); past this, the rider is
+    /// it arrives (`HeartRateFeature.State.isHeartRateRecordable`); past this, the rider is
     /// treated as having no reading rather than an old one.
     static let appleWatchHoldSeconds: TimeInterval = 300
 

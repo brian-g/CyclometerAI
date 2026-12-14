@@ -150,9 +150,7 @@ private extension DashboardLayout {
                 initialState: ActiveRideFeature.State(
                     recordingState: .active,
                     elapsedSeconds: 2340,
-                    heartRateBPM: 155,
-                    hrZone: 4,
-                    isHRPaired: true,
+                    heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
                     cadence: CadenceFeature.State(cadenceRPM: 87),
                     distanceMeters: 12300,
                     speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),
@@ -183,9 +181,7 @@ private extension DashboardLayout {
                 initialState: ActiveRideFeature.State(
                     recordingState: .active,
                     elapsedSeconds: 2340,
-                    heartRateBPM: 155,
-                    hrZone: 4,
-                    isHRPaired: true,
+                    heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
                     cadence: CadenceFeature.State(cadenceRPM: 87),
                     distanceMeters: 12300,
                     speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),
@@ -210,9 +206,7 @@ private extension DashboardLayout {
             initialState: ActiveRideFeature.State(
                 recordingState: .active,
                 elapsedSeconds: 2340,
-                heartRateBPM: 155,
-                hrZone: 4,
-                isHRPaired: true,
+                heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
                 cadence: CadenceFeature.State(cadenceRPM: 87),
                 distanceMeters: 12300,
                 speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),
@@ -237,9 +231,7 @@ private extension DashboardLayout {
                 initialState: ActiveRideFeature.State(
                     recordingState: .paused,
                     elapsedSeconds: 1230,
-                    heartRateBPM: 130,
-                    hrZone: 3,
-                    isHRPaired: true,
+                    heartRate: HeartRateFeature.State(heartRateBPM: 130, hrZone: 3, isHRPaired: true),
                     cadence: CadenceFeature.State(),
                     distanceMeters: 7600,
                     speed: SpeedFeature.State(speedMPS: 0, activeSpeedSource: .gps),

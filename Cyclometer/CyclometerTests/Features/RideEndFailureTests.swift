@@ -177,9 +177,9 @@ struct RideEndFailureTests {
             // A strap, not a stray reading: unpaired, the tick blanks heart rate with no source
             // behind it (#161). Pairing opens the 10 s warm-up that drops readings (#221), so
             // resend until one lands — a store with a moving clock gets there in a few sends.
-            await store.send(.hrPairingChanged(true))
-            for _ in 1...20 where store.state.heartRateBPM != heartRateBPM {
-                await store.send(.heartRateUpdated(heartRateBPM))
+            await store.send(.heartRate(.hrPairingChanged(true)))
+            for _ in 1...20 where store.state.heartRate.heartRateBPM != heartRateBPM {
+                await store.send(.heartRate(.heartRateUpdated(heartRateBPM)))
             }
         }
         for _ in 1...3 {
@@ -552,7 +552,7 @@ struct RideEndFailureTests {
         await Self.closeRideSummary(rideId, store: store)
 
         // The ride did see Health's zones — otherwise nil here would prove nothing.
-        #expect(store.state.healthZoneCeilingsBPM == [120, 140, 160, 175])
+        #expect(store.state.heartRate.healthZoneCeilingsBPM == [120, 140, 160, 175])
         let workout = try #require(written.value.first)
         #expect(workout.heartRateZoneStartsBPM == nil)
     }
@@ -578,7 +578,7 @@ struct RideEndFailureTests {
         let rideId = await Self.runRideToEnd(store, speedMPS: 5, until: Self.isEnded(swiftDataStack))
         await Self.closeRideSummary(rideId, store: store)
 
-        #expect(store.state.healthZoneCeilingsBPM == [120, 140, 160, 175])
+        #expect(store.state.heartRate.healthZoneCeilingsBPM == [120, 140, 160, 175])
         let workout = try #require(written.value.first)
         // The pinned 130, then Health's 140/160/175 — each zone starting a bpm above the ceiling below it.
         #expect(workout.heartRateZoneStartsBPM == [131, 141, 161, 176])

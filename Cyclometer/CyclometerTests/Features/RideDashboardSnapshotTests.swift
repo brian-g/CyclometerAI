@@ -68,9 +68,7 @@ final class RideDashboardSnapshotTests: XCTestCase {
             var state = ActiveRideFeature.State(
                 recordingState: recordingState,
                 elapsedSeconds: 2340,
-                heartRateBPM: 155,
-                hrZone: 4,
-                isHRPaired: true,
+                heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
                 cadence: CadenceFeature.State(cadenceRPM: 87),
                 distanceMeters: 12300,
                 speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),

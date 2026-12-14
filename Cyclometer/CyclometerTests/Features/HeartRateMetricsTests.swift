@@ -50,15 +50,17 @@ struct HeartRateMetricsTests {
     /// The sheet reads W4/W12's display values, and sorts the tally into the zones S12 and S10
     /// resolve, Health's included.
     @Test func builtFromRideState() {
-        var state = ActiveRideFeature.State(recordingState: .active, heartRateBPM: 156, hrZone: 3, isHRPaired: true)
-        state.healthZoneCeilingsBPM = [120, 140, 155, 170]
-        state.hrSecondsTally.add(point(bpm: 130))
-        state.hrSecondsTally.add(point(bpm: 156))
-        state.hrSecondsTally.add(point(bpm: 156))
+        var state = ActiveRideFeature.State(
+            recordingState: .active, heartRate: HeartRateFeature.State(heartRateBPM: 156, hrZone: 3, isHRPaired: true)
+        )
+        state.heartRate.healthZoneCeilingsBPM = [120, 140, 155, 170]
+        state.heartRate.hrSecondsTally.add(point(bpm: 130))
+        state.heartRate.hrSecondsTally.add(point(bpm: 156))
+        state.heartRate.hrSecondsTally.add(point(bpm: 156))
 
         let metrics = state.heartRateMetrics
         let bounds = HeartRateZone.allCases.map {
-            state.riderProfile.bounds(for: $0, healthZoneCeilings: [120, 140, 155, 170])
+            state.heartRate.riderProfile.bounds(for: $0, healthZoneCeilings: [120, 140, 155, 170])
         }
         #expect(metrics == HeartRateMetrics(
             bpm: 156, zone: 3, source: .bleStrap, zoneBounds: bounds, zoneSeconds: [0, 1, 0, 2, 0]
@@ -78,26 +80,26 @@ struct HeartRateMetricsTests {
     @Test func builtFromRideStateCarriesHistory() {
         var state = ActiveRideFeature.State()
         let samples = [HeartRateSample(time: Date(timeIntervalSince1970: 0), bpm: 120)]
-        state.hrSamples = samples
+        state.heartRate.hrSamples = samples
         #expect(state.heartRateMetrics.history == samples)
     }
 
     /// W12 and the sheet read one time-in-zone, the one S10 will compute from the same seconds.
     @Test func zoneSecondsMatchS10() {
         var state = ActiveRideFeature.State()
-        for bpm in [120, 145, 145, 156, 170] { state.hrSecondsTally.add(point(bpm: bpm)) }
-        #expect(state.hrZoneSeconds == RideDetailSeries.zoneSeconds(state.hrSecondsTally.secondsByBPM,
-                                                                     zoneBounds: state.hrZoneBounds))
-        #expect(state.hrZoneSeconds == [1, 2, 1, 1, 0])
-        #expect(state.heartRateMetrics.zoneSeconds == state.hrZoneSeconds)
+        for bpm in [120, 145, 145, 156, 170] { state.heartRate.hrSecondsTally.add(point(bpm: bpm)) }
+        #expect(state.heartRate.hrZoneSeconds == RideDetailSeries.zoneSeconds(state.heartRate.hrSecondsTally.secondsByBPM,
+                                                                     zoneBounds: state.heartRate.hrZoneBounds))
+        #expect(state.heartRate.hrZoneSeconds == [1, 2, 1, 1, 0])
+        #expect(state.heartRateMetrics.zoneSeconds == state.heartRate.hrZoneSeconds)
     }
 
     @Test func averageHeartRate() {
         var state = ActiveRideFeature.State()
-        #expect(state.averageHeartRateBPM == 0)
-        state.hrSampleCount = 3
-        state.hrSampleSum = 140 + 150 + 151
-        #expect(state.averageHeartRateBPM == 147)
+        #expect(state.heartRate.averageHeartRateBPM == 0)
+        state.heartRate.hrSampleCount = 3
+        state.heartRate.hrSampleSum = 140 + 150 + 151
+        #expect(state.heartRate.averageHeartRateBPM == 147)
     }
 
     /// #531: the sheet's Average and Max are W4's 2×1 figures, "—" before the first reading. They
@@ -107,9 +109,9 @@ struct HeartRateMetricsTests {
         #expect(state.heartRateMetrics.average == .missing)
         #expect(state.heartRateMetrics.maximum == .missing)
 
-        state.hrSampleCount = 3
-        state.hrSampleSum = 140 + 150 + 151
-        state.maxHeartRateBPM = 151
+        state.heartRate.hrSampleCount = 3
+        state.heartRate.hrSampleSum = 140 + 150 + 151
+        state.heartRate.maxHeartRateBPM = 151
         let metrics = state.heartRateMetrics
         #expect(metrics.source == .none)
         #expect(metrics.average == MetricReading(value: "147", unit: "bpm", spoken: "147 beats per minute"))
@@ -120,9 +122,9 @@ struct HeartRateMetricsTests {
     @Test func watermarkIsBucketed() {
         var state = ActiveRideFeature.State()
         let start = Date(timeIntervalSince1970: 0)
-        state.hrSamples = (0..<30).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 100 + $0) }
+        state.heartRate.hrSamples = (0..<30).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 100 + $0) }
         #expect(state.hrWatermark.map(\.value) == (0..<30).map { Double(100 + $0) })
-        state.hrSamples = (0..<600).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 120) }
+        state.heartRate.hrSamples = (0..<600).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 120) }
         #expect(state.hrWatermark.count == Watermark.bucketCount)
         #expect(state.hrWatermark.allSatisfy { $0.value == 120 })
     }
