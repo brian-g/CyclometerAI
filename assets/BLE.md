@@ -1103,7 +1103,7 @@ scan only if one is already wanted (the ambient scan, or a pairing scan that isn
 flag; mid-ride nothing changes, because the ride's `startScanning` holds the flag until finish. The CSC and
 radar reconnect ladders only `connect` and never scan.
 
-All three flags are cleared at ride finish: `ActiveRideFeature`'s finish effect calls `disconnect()` on the HR,
+All three flags are cleared at ride finish: `RideEnd.releaseDevices`, an `AppFeature` effect (#725), calls `disconnect()` on the HR,
 radar and CSC clients (CSC since #417), and each `disconnect()` withdraws its service unless an unsuspended
 pairing scan still wants it. So a ride leaves no ambient scan behind, and a Sensors list opened afterwards holds
 the only scan — which backgrounding then takes off the radio.

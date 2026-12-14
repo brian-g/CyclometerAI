@@ -173,7 +173,6 @@ struct ActiveRideFeature {
     @Dependency(\.uuid) var uuid
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.rideDataBuffer) var rideDataBuffer
-    @Dependency(\.rideEndIntentClient) var rideEndIntentClient
     @Dependency(\.audioClient) var audioClient
 
     @ObservableState
@@ -675,6 +674,14 @@ struct ActiveRideFeature {
         case caloriesRebuilt([CaloriePoint])
         /// Handled by `LiveActivityFeature` (#308).
         case liveActivity(LiveActivityAction)
+        case delegate(Delegate)
+
+        @CasePathable
+        enum Delegate: Equatable {
+            /// The rider confirmed Finish. `AppFeature` tears the ride down and runs the save
+            /// (#725).
+            case finished(RideEnd)
+        }
 
         @CasePathable
         enum FinishAlert: Equatable {
@@ -940,126 +947,31 @@ struct ActiveRideFeature {
                 }
             case .finishAlert(.presented(.confirmFinish)):
                 state.recordingState = .ended
-                let rideId = state.rideId
-                let endedAt = date.now
-                let finalSummary = makeRideSummaryUpdate(from: state)
-                let liveFinish = liveFinishStats(from: state)
-                // Not routed through `.send(.trackRecorder(.stopRecording))`: AppFeature
-                // nils `activeRide` on this exact same action (AppFeature.swift:195), and
-                // a `.send`-effect resolves in a later action-processing cycle — by then
-                // `activeRide` is already nil and the `ifLet` errors on a child action with
-                // no child state. State is mutated directly (safe — applied synchronously,
-                // before AppFeature's own case runs) and the flush is inline, mirroring how
-                // `persistenceClient` is already called directly elsewhere in this reducer
-                // rather than through a child action.
+                let rideEnd = RideEnd(
+                    rideId: state.rideId,
+                    endedAt: date.now,
+                    summary: makeRideSummaryUpdate(from: state),
+                    finishInputs: finishInputs(from: state)
+                )
+                // State is mutated here, synchronously, rather than through child actions:
+                // `AppFeature` tears the ride down on the delegate below, so an action sent to
+                // the ride after it would find none.
                 state.trackRecorder.isRecording = false
-                // Here rather than in an effect for the same reason: by the time one ran,
-                // `activeRide` would be nil. Written before AppFeature presents S10, which
-                // reads it (#391).
-                let healthReports = state.sensorHealth.log.reports(rideId: rideId)
+                // Written before AppFeature presents S10, which reads it (#391).
+                let healthReports = state.sensorHealth.log.reports(rideId: rideEnd.rideId)
                 state.$preferences.withLock { $0.sensorHealth.merge(healthReports) { _, new in new } }
                 return .merge(
                     // A checkpoint queued or in flight from the same tick that just
-                    // finished the ride must not land after this write and stomp the
-                    // final aggregates with a stale, smaller snapshot.
+                    // finished the ride must not land after the save's final write and stomp
+                    // its aggregates with a stale, smaller snapshot.
                     .cancel(id: CancelID.rideCheckpoint),
-                    // Sequential, not merged: GPXExporter reads track points back from
-                    // persistence, so the flush must land first; the final SwiftData
-                    // write includes whatever URL export produced, so it must come
-                    // last. A failed export degrades to a nil gpxFileURL rather than
-                    // leaving the ride stuck out of `.ended`.
-                    .run { [rideDataBuffer, persistenceClient, rideEndIntentClient] _ in
-                        // Recorded before any of the writes below, in storage a SwiftData
-                        // failure cannot reach: if `finalizeRide` fails, this is the only
-                        // durable trace that the rider ended this ride (#188). With its totals,
-                        // which the row's last checkpoint can trail (#607).
-                        rideEndIntentClient.save(
-                            PendingRideEnd(rideId: rideId, endedAt: endedAt, gpxFileURL: nil, summary: finalSummary)
-                        )
-
-                        // Retried once. The flush waits for a checkpoint's still in flight, so a
-                        // batch that one put back is written here too. What still won't write is
-                        // left out of the GPX export below (it re-reads from persistence), and
-                        // S10 tells the rider, as it does for points evicted mid-ride (#345).
-                        for attempt in 1...2 {
-                            do {
-                                try await rideDataBuffer.flush(to: persistenceClient.flushTrackPoints)
-                                break
-                            } catch where attempt == 2 {
-                                logger.error("flushTrackPoints failed twice at ride end for \(rideId, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                                // Dropped, not left for the next ride's buffer.
-                                await rideDataBuffer.discardUnwritten()
-                            } catch {
-                                continue
-                            }
-                        }
-                        if let lost = await rideDataBuffer.takeLost() {
-                            logger.error("Ride \(rideId, privacy: .public) ends without its track from \(lost.lowerBound, privacy: .public) to \(lost.upperBound, privacy: .public)")
-                            @Shared(.unsavedTrack) var unsavedTrack
-                            $unsavedTrack.withLock { $0[rideId] = lost }
-                        }
-
-                        var gpxURL: URL?
-                        do {
-                            var export = try await GPXExporter.fetchInputs(rideId: rideId)
-                            export.ride.title = await Self.titleForExport(rideId, export, persistenceClient: persistenceClient)
-                            gpxURL = try GPXExporter.generate(export)
-                            // Recorded before the finalize below, so a file that was
-                            // written successfully isn't orphaned on disk if only the
-                            // row pointing at it fails to save.
-                            rideEndIntentClient.save(
-                                PendingRideEnd(rideId: rideId, endedAt: endedAt, gpxFileURL: gpxURL, summary: finalSummary)
-                            )
-                        } catch {
-                            // Degrades to a nil gpxFileURL rather than leaving the ride
-                            // stuck out of `.ended`. Logged rather than swallowed — a
-                            // ride with no exportable file is otherwise invisible.
-                            logger.error("GPX export failed at ride end for \(rideId, privacy: .public): \(error.localizedDescription, privacy: .public) — ride will end with no gpxFileURL")
-                        }
-
-                        var summary = finalSummary
-                        summary.finish = liveFinish?()
-                        // Read now, not at Finish: S10 is already open, and a rider who closes it
-                        // before this lands has just saved their Apple Health choice (#631).
-                        @SharedReader(.appPreferences) var preferences
-                        let owesHealthWorkout = preferences.isSyncChosen(.appleHealth)
-                        do {
-                            try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, owesHealthWorkout)
-                            // Only now is the ride durably over. Clearing earlier would
-                            // discard the one record that survives this write failing. Only
-                            // this ride's: a leftover's whose close-out failed stays (#583).
-                            rideEndIntentClient.clear(rideId)
-                        } catch {
-                            // Logged inside RidePersistenceActor. The marker deliberately
-                            // stays: AppFeature closes the ride out at next launch rather
-                            // than resuming a ride the rider already ended (#188).
-                            return
-                        }
-
-                        // The finish stats (#460): a ride whose live state didn't cover all of it
-                        // was just left owed them, and a launch that resumed this ride skipped the
-                        // launch backfill. Not the Apple Health workout: S10's Sync To decides
-                        // that, and closing it writes it (#631).
-                        await RideFinishStats.backfill()
-                        // The map thumbnail (#177) is captured by `RidesFeature.rideFinished`,
-                        // which waits for the finalize above to land and refreshes the list after
-                        // it (#248).
-                    },
-                    .run { [bleHRClient, variaRadarClient, bleCSCClient, locationClient, audioClient] _ in
-                        async let hr: Void = bleHRClient.disconnect()
-                        async let radar: Void = variaRadarClient.disconnect()
-                        // Speed and cadence are started by their child features, but end here
-                        // with the others: left connected, a sleeping sensor sets off the
-                        // reconnect ladder in the background (#417). The paired assignments
-                        // survive, so the next ride's scan reconnects them.
-                        async let csc: Void = bleCSCClient.disconnect()
-                        async let loc: Void = locationClient.stopUpdates()
-                        // Or the engine holds the app awake in the background (`AudioClient.stop`).
-                        async let audio: Void = audioClient.stop()
-                        _ = await (hr, radar, csc, loc, audio)
-                    }
+                    // The save, and letting go of the sensors, are `AppFeature`'s effects, not
+                    // the ride's: the ride's are cancelled as it is torn down (#725).
+                    .send(.delegate(.finished(rideEnd)))
                 )
             case .finishAlert:
+                return .none
+            case .delegate:
                 return .none
             case .autoEndTriggered:
                 // Held while a widget's detail sheet is up (#700): the sheet is the widget's own,
@@ -1782,26 +1694,23 @@ struct ActiveRideFeature {
         }
     }
 
-    /// S15's stats as the dashboard has them at the finish (#460), deferred to the effect since the
+    /// What S15's stats at the finish are worked out from (#460), handed to the save since the
     /// energy estimate runs over the whole track. Nil when the live state doesn't cover all of the
     /// ride — a resume whose saved track hasn't come back or couldn't be read, or Health's rider
     /// read still out or failed — which would store a partial ride: `finalizeRide` leaves it owed
     /// instead.
-    private func liveFinishStats(from state: State) -> (@Sendable () -> RideFinishStats)? {
+    private func finishInputs(from state: State) -> RideEnd.FinishInputs? {
         guard !state.isSavedTrackPending, !state.isSavedTrackMissing,
               state.energyRider != .loading, !state.isBodyMassReadFailed else { return nil }
-        let elevation = state.elevation
-        let track = state.calorieTrack
-        let calories = state.calories
-        let seconds = state.elapsedSeconds
-        let movingSeconds = state.speedSampleCount
-        let distance = state.distanceMeters
-        let rider = state.energyRider.rider
-        return {
-            RideFinishStats(elevation: elevation, calorieTrack: track, calories: calories,
-                            elapsedSeconds: seconds, movingSeconds: movingSeconds,
-                            distanceMeters: distance, rider: rider)
-        }
+        return RideEnd.FinishInputs(
+            elevation: state.elevation,
+            calorieTrack: state.calorieTrack,
+            calories: state.calories,
+            elapsedSeconds: state.elapsedSeconds,
+            movingSeconds: state.speedSampleCount,
+            distanceMeters: state.distanceMeters,
+            rider: state.energyRider.rider
+        )
     }
 
     /// A hard radar unpair or reconnect timeout is data loss, not a
@@ -2067,37 +1976,6 @@ struct ActiveRideFeature {
         state.speed.activeSpeedSource == .bleWheel
             && state.gpsMovingVetoSeconds < Self.maxGPSMovingVetoSeconds
             && state.preferences.isAutoPauseEnabled
-    }
-
-    /// The name the ride-end export carries. An untitled ride gets S10's default name first,
-    /// stored before the file is written, so the file carries it (#286). Before this, every
-    /// export went out unnamed, and S10 then renamed nearly every ride to its default on dismiss.
-    ///
-    /// Returns the stored title, so the file and the row always agree. If saving the default
-    /// fails, the ride stays untitled; S10 then names it on dismiss, and that rename rewrites the file.
-    ///
-    /// The calendar is resolved here, not on the reducer, so it is read only when a name is
-    /// actually made.
-    private static func titleForExport(
-        _ rideId: UUID,
-        _ inputs: GPXExporter.Inputs,
-        persistenceClient: PersistenceClient
-    ) async -> String {
-        guard inputs.ride.title.isEmpty else { return inputs.ride.title }
-        @Dependency(\.calendar) var calendar
-        let title = RideTitle.defaultTitle(
-            routeName: inputs.ride.routeName,
-            startedAt: inputs.ride.startedAt,
-            segments: RideMapThumbnail.drawableSegments(inputs.trackPoints),
-            calendar: calendar
-        )
-        do {
-            try await persistenceClient.renameRide(rideId, title)
-            return title
-        } catch {
-            logger.error("Naming ride \(rideId, privacy: .public) at ride end failed: \(error.localizedDescription, privacy: .public) — its GPX goes out unnamed")
-            return ""
-        }
     }
 }
 

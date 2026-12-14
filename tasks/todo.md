@@ -4484,3 +4484,35 @@ an icon before Use Route, shown while recording.
 - Code review: Directions is also off while an expired Strava copy waits on its refetch (`isAwaitingStravaRefetch`), as
   Use Route is. A return to S20 past seven days keeps the earlier load's geometry, so `coordinates` alone left it on.
   New test `s20ExpiredNoDirections`; build-for-testing passes, suites not yet run.
+
+---
+
+## #725: Ride-end save owned by AppFeature, announced instead of polled
+
+Plan: the save leaves `ActiveRideFeature` as data (`.delegate(.finished(RideEnd))`). `AppFeature` tears the ride down
+on that delegate and runs the save as its own effect, which announces `.rideFinalized(id, finalized:)`. The pollers on
+`awaitFinalized` (S14's `rideFinished`, S10's load, S10's close) are replaced by that action.
+
+- [x] `RideEnd.swift`: payload, `save`, `releaseDevices` (sensor disconnect + Live Activity end move too)
+- [x] `ActiveRideFeature.confirmFinish` → `.delegate(.finished)`; LiveActivityFeature's finish case removed
+- [x] AppFeature: delegate teardown, `rideFinalized`, held S10 close
+- [x] RidesFeature `rideFinalized`; S10 loads on the announcement; `awaitFinalized` deleted
+- [x] Tests: `RideEndHost` for child-only stores, retargets, teardown test + mutation check
+- [x] Build; device run verified by Brian
+
+Notes:
+- `RideEndHost` (tests) keeps the ride's own State/Action, so child-only suites switch one line; it doesn't tear the
+  ride down. The teardown is pinned by `AppFeatureTests.rideEndSaveOutlivesTeardown` on the composed reducer.
+- S10's 60 s give-up is gone: a failed finalize shows Unavailable at once; a hung store leaves S10 waiting.
+- Docs: TCA.md S10 section + file map, BLE.md ride-finish disconnect.
+
+Review:
+- Mutation check: with the save back in the ride's own effect, `rideEndSaveOutlivesTeardown` fails on
+  `cancelledAtFinalize == [true]`: the teardown does cancel a ride-owned save once it is actually waiting.
+- Full `CyclometerTests` (fresh derived data): 3844 passed, 2 failed, both passing or moving on rerun:
+  `LocationOneShotTests.concurrentRequestsAllResolve` (wall-clock 74 s > 60 s under load; passes alone) and a
+  RideDashboard glass snapshot (Riding, then PausedSensorMissing on rerun: #666).
+- Code review: `.rideFinalized` was announced only after `RideFinishStats.backfill()`, so S10's load, S14's reload
+  and thumbnail, and a held S10 close waited on that backfill too (HealthKit reads, a whole-track recompute for an
+  owed ride), and S10's #650 re-read never ran. The backfill now runs after the announcement, in `AppFeature`'s
+  save effect (and `RideEndHost`'s); `RideEnd.save` stops at `finalizeRide`. Built; suites not yet run.

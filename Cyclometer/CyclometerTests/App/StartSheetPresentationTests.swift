@@ -246,12 +246,13 @@ struct StartSheetPresentationTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         await expectEventually {
             log.value == Self.begun + Self.rideStarted + Self.ended
                 + [.rideActive(.speedCadence, false), .rideActive(.radar, false)]
         }
-        // The Rides tab's post-finish reload waits on a clock this test never advances.
-        await store.skipInFlightEffects()
+        // Nothing polls for the ride-end save any more (#725); whatever the save has left running.
+        await store.skipInFlightEffects(strict: false)
     }
 
     /// A double tap on Start Ride before the sheet covers the button. The second must not take a scan

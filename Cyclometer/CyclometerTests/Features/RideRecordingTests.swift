@@ -30,7 +30,7 @@ struct RideRecordingTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(recordingState: .idle)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Self.testDate)
@@ -170,7 +170,7 @@ struct RideRecordingTests {
         let secondStore = TestStore(
             initialState: ActiveRideFeature.State(resuming: resumable)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.calendar = Calendar(identifier: .gregorian)
             $0.continuousClock = TestClock()
@@ -277,7 +277,7 @@ struct RideRecordingTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(recordingState: .idle)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.calendar = Calendar(identifier: .gregorian)
             $0.continuousClock = TestClock()
@@ -363,7 +363,7 @@ struct RideRecordingTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(recordingState: .idle)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.calendar = Calendar(identifier: .gregorian)
             $0.continuousClock = TestClock()

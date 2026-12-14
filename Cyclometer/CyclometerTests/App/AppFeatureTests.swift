@@ -173,6 +173,7 @@ struct AppFeatureTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         await store.finish()
         #expect(store.state.activeRide == nil)
     }
@@ -707,29 +708,21 @@ struct AppFeatureTests {
         await store.skipInFlightEffects(strict: false)
     }
 
-    /// The Rides tab only loads on its own `.task`, which fires once when it first
-    /// mounts — not when a ride finishes underneath an already-mounted tab. Without
-    /// this, a just-finished ride stayed invisible until something else (a tab
-    /// switch) tore the view down and remounted it.
-    ///
-    /// `RidesFeature.rideFinished` (not a plain `reloadRides`) is what this actually
-    /// exercises: `ActiveRideFeature`'s own finish effect (flush → GPX export →
-    /// `finalizeRide`) is a separate, unsequenced effect, so the write is very often
-    /// still in flight the instant this fires. `fetchRides` here only reports the ride
-    /// once the test marks the write landed, standing in for that lag — proving the fix
-    /// survives the race rather than merely firing once and usually losing it.
-    /// (The poll mechanics themselves — the retry ceiling, multi-step chains — are
-    /// `RidesFeatureTests.rideFinished*`'s job; this just proves the wiring at the
-    /// ride-end seam sends the right action.)
-    @Test("Confirming finish polls until the finalize write lands, not just reloads once and often misses it")
-    func confirmFinishPollsUntilRideAppears() async {
-        let testClock = TestClock()
-        let fixedRideId = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
-        let finalized = LockIsolated(false)
+    /// #725: the ride-end save used to be an effect of the ride itself, started on the action
+    /// that tears the ride down, and lived only on the order in which `ifLet`'s cancel and its
+    /// start happened. It is `AppFeature`'s now: the ride is gone before the save writes, and the
+    /// save still finalizes, uncancelled, and announces it. The Rides tab then lists the ride
+    /// with one read: the tab only loads on its own `.task`, which fires once when it first
+    /// mounts, not when a ride finishes underneath it.
+    @Test("the ride-end save outlives the ride's teardown and announces the finalize")
+    func rideEndSaveOutlivesTeardown() async throws {
+        let finalizedIds = LockIsolated<[UUID]>([])
+        let cancelledAtFinalize = LockIsolated<[Bool]>([])
+        let (gate, release) = AsyncStream<Void>.makeStream()
         let store = TestStore(initialState: AppFeature.State()) {
             AppFeature()
         } withDependencies: {
-            $0.continuousClock = testClock
+            $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
             $0.uuid = .incrementing
             $0.bleHRClient = .testValue
@@ -737,45 +730,95 @@ struct AppFeatureTests {
             $0.locationClient = .testValue
             $0.hapticsClient = .testValue
             var client = PersistenceClient.mock()
-            // Not there on the first read: the finalize write is still in flight.
+            // Held until the test has seen the ride torn down, so the write lands after it.
+            client.finalizeRide = { id, _, _, _, _ in
+                for await _ in gate { break }
+                cancelledAtFinalize.withValue { $0.append(Task.isCancelled) }
+                finalizedIds.withValue { $0.append(id) }
+            }
             client.fetchRides = {
-                guard finalized.value else { return [] }
-                return [RideListSummary(id: fixedRideId, title: "", startedAt: .now,
-                                        distanceMeters: 0, durationSeconds: 0)]
+                finalizedIds.value.map {
+                    RideListSummary(id: $0, title: "", startedAt: .distantPast, distanceMeters: 0, durationSeconds: 0)
+                }
             }
             $0.persistenceClient = client
         }
         store.exhaustivity = .off
 
-        // Real ride-start/finish flow, mirroring `rideEffectsStartAtRideLevel` — a
-        // directly-seeded `activeRide` skips `.task`, leaving effects the finish
-        // sequence expects to tear down (GPX export, calibration) never started.
+        // Real ride-start/finish flow: a directly-seeded `activeRide` skips `.task`.
         await store.send(.startRideButtonTapped)
         await store.send(.startSheet(.presented(.delegate(.startRide(rideId: UUID(0), route: nil)))))
         await store.receive(\.activeRide.task)
+        let rideId = try #require(store.state.activeRide?.rideId)
 
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
-        await store.receive(\.rides.rideFinished)
+        await store.receive(\.activeRide.delegate.finished)
+        #expect(store.state.activeRide == nil)
+        await Task.megaYield()
+        #expect(finalizedIds.value.isEmpty)
 
-        // Drives the poll's failed first read through to a successful second one.
-        finalized.setValue(true)
-        await testClock.advance(by: .milliseconds(200))
+        release.yield()
+        await store.receive(\.rideFinalized)
+        #expect(finalizedIds.value == [rideId])
+        #expect(cancelledAtFinalize.value == [false])
+        await store.receive(\.rides.rideFinalized)
         await store.receive(\.rides.ridesResponse)
-        // The thumbnail's wait for the same write, on its own one-second cadence.
-        await testClock.advance(by: .seconds(1))
-        await store.finish()
+        #expect(store.state.rides.rides.map(\.id) == [rideId])
+        #expect(store.state.pendingRideSummary?.finalized == true)
+        await store.skipInFlightEffects(strict: false)
+    }
 
-        #expect(store.state.rides.rides.map(\.id) == [fixedRideId])
+    @Test("a failed finalize is announced too: S10 hears it, and the Rides tab isn't reloaded")
+    func failedFinalizeIsAnnounced() async throws {
+        let listReads = LockIsolated(0)
+        let store = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.continuousClock = TestClock()
+            $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.uuid = .incrementing
+            $0.bleHRClient = .testValue
+            $0.variaRadarClient = .testValue
+            $0.locationClient = .testValue
+            $0.hapticsClient = .testValue
+            var client = PersistenceClient.mock()
+            client.finalizeRide = { _, _, _, _, _ in throw PersistenceError.rideNotFound }
+            client.fetchRides = {
+                listReads.withValue { $0 += 1 }
+                return []
+            }
+            $0.persistenceClient = client
+        }
+        store.exhaustivity = .off
+
+        await store.send(.startRideButtonTapped)
+        await store.send(.startSheet(.presented(.delegate(.startRide(rideId: UUID(0), route: nil)))))
+        await store.receive(\.activeRide.task)
+        await store.send(.activeRide(.pauseTapped))
+        await store.send(.activeRide(.finishTapped))
+        await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
+        await store.receive(\.rideFinalized)
+        #expect(store.state.pendingRideSummary?.finalized == false)
+
+        // Presented now, S10 reads the answer it was given and shows the ride unavailable.
+        await store.send(.dashboardDismissalCompleted)
+        await store.send(.rideSummary(.presented(.task)))
+        await store.receive(\.rideSummary.rideUnavailable)
+        #expect(store.state.rideSummary?.load == .unavailable)
+        await store.skipInFlightEffects(strict: false)
+        // The ride isn't ended, so it isn't listed: nothing reloads the Rides tab for it.
+        #expect(listReads.value == 0)
     }
 
     // MARK: - Map thumbnail (#177)
 
-    /// AppFeature nils `activeRide` on the same `confirmFinish` that starts the ride-end
-    /// effect, and hands the capture to the Rides tab's `rideFinished` (#248), which waits
-    /// for the finalize to land before rendering. The whole Finish → finalize → capture chain
-    /// crosses two features, so only the composed reducer can see it end to end. The render
+    /// AppFeature tears the ride down on the delegate that starts the ride-end save, and hands the
+    /// capture to the Rides tab once the save announces the finalize (#248, #725). The whole
+    /// Finish → finalize → capture chain crosses two features, so only the composed reducer can
+    /// see it end to end. The render
     /// checks for cancellation the way a real snapshotter may, so this fails if the ride's
     /// teardown ever reaches it.
     @Test("the map thumbnail is still captured although AppFeature tears the ride down on the same action")
@@ -797,8 +840,7 @@ struct AppFeatureTests {
                 onFinalizeRide: { id, _, _, _, _ in finalized.withValue { $0.append(id) } },
                 onSaveRideMapThumbnail: { id, _, _ in saved.withValue { $0.append(id) } }
             )
-            // A finalized ride is the one that is missing its thumbnail, and the one
-            // `rideFinished`'s poll is waiting to see.
+            // A finalized ride is the one that is missing its thumbnail.
             client.fetchRideIdsMissingMapThumbnail = { finalized.value }
             client.fetchRides = {
                 finalized.value.map {
@@ -833,15 +875,9 @@ struct AppFeatureTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
-        // Waits on the save itself: the pipeline (flush → export → finalize, then the
-        // Rides tab's poll → capture) has no single action to receive. The poll sleeps on the
-        // TestClock between reads, so it's stepped until the capture lands — at most the
-        // poll's ten tries, after which the backfill runs regardless.
-        await expectEventually { !finalized.value.isEmpty }
-        for _ in 0..<20 where saved.value.isEmpty {
-            await testClock.advance(by: .milliseconds(200))
-            await Task.megaYield()
-        }
+        await store.receive(\.activeRide.delegate.finished)
+        await store.receive(\.rideFinalized)
+        await store.receive(\.rides.captureMapThumbnails)
         await expectEventually { !saved.value.isEmpty }
         await store.skipInFlightEffects(strict: false)
 

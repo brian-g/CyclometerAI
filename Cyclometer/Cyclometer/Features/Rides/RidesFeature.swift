@@ -79,12 +79,9 @@ struct RidesFeature {
         case task
         case reloadRides
         case ridesResponse(Result<[RideListSummary], PersistenceFailure>)
-        /// A ride just ended, from `AppFeature`'s ride-end seam (#247 follow-up). Not a
-        /// plain `reloadRides`: `ActiveRideFeature`'s own finish effect (flush → GPX
-        /// export → `finalizeRide`) is a separate, unsequenced effect, so a same-instant
-        /// reload usually wins the race and reads a snapshot that still excludes the ride
-        /// that just ended.
-        case rideFinished(UUID)
+        /// A Finish's ride has been finalized (#725), from `AppFeature`'s ride-end save: it is
+        /// in the list now, and owed its map thumbnail.
+        case rideFinalized(UUID)
         /// Renders the map thumbnail of every finished ride without one (#177), once a
         /// Finish's ride is finalized. `AppFeature` runs the same backfill at launch.
         case captureMapThumbnails
@@ -120,32 +117,8 @@ struct RidesFeature {
     }
 
     @Dependency(\.persistenceClient) var persistenceClient
-    @Dependency(\.continuousClock) var clock
 
-    private enum CancelID { case reload, awaitFinalize, capture }
-
-    /// How long a Finish waits for its ride's finalize before capturing anyway. Generous:
-    /// flush and GPX export scale with the ride's length, and waiting costs one cheap read a
-    /// second. Past it the capture still runs and finds nothing new; the launch backfill
-    /// then picks the ride up.
-    static let finalizeWaitSeconds = 60
-
-    /// Waits for a just-finished ride's `finalizeRide` to land, reading once a second for up to
-    /// `finalizeWaitSeconds`. `fetchRides` only returns rides with an `endedAt`, so the ride
-    /// appearing there is the finalize having landed. Nil if it never does. Shared with S10
-    /// (#249), which must not show the checkpoint aggregates the finalize is about to replace.
-    static func awaitFinalized(
-        _ id: UUID,
-        persistenceClient: PersistenceClient,
-        clock: any Clock<Duration>
-    ) async throws -> RideListSummary? {
-        for _ in 0..<finalizeWaitSeconds {
-            let rides = (try? await persistenceClient.fetchRides()) ?? []
-            if let ride = rides.first(where: { $0.id == id }) { return ride }
-            try await clock.sleep(for: .seconds(1))
-        }
-        return nil
-    }
+    private enum CancelID { case reload, capture }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -169,37 +142,11 @@ struct RidesFeature {
                 state.hasLoaded = true
                 return .none
 
-            // Two effects, cancelled differently.
-            //
-            // The list: a bounded poll rather than one read, because `finalizeRide` may
-            // still be in flight (see the case's doc comment). Ten tries at 200ms is a 2s
-            // ceiling, after which the last read wins even if it still misses the ride. A
-            // read that fails every time is sent as the failure, which keeps the list, rather
-            // than as an empty success, which would claim "No Rides Yet". Under
-            // `CancelID.reload`, so a delete stops a late read resurrecting its row.
-            //
-            // The thumbnail: waits for the finalize on its own id, because a delete or a
-            // reload in the seconds after a Finish must not cancel it, then captures (#248).
-            case .rideFinished(let id):
-                return .merge(
-                    .run { [persistenceClient, clock] send in
-                        for attempt in 0..<10 {
-                            let result = await persistenceClient.loadRides()
-                            let found = (try? result.get())?.contains(where: { $0.id == id }) ?? false
-                            if found || attempt == 9 {
-                                await send(.ridesResponse(result))
-                                return
-                            }
-                            try? await clock.sleep(for: .milliseconds(200))
-                        }
-                    }
-                    .cancellable(id: CancelID.reload, cancelInFlight: true),
-                    .run { [persistenceClient, clock] send in
-                        _ = try await Self.awaitFinalized(id, persistenceClient: persistenceClient, clock: clock)
-                        await send(.captureMapThumbnails)
-                    }
-                    .cancellable(id: CancelID.awaitFinalize, cancelInFlight: true)
-                )
+            // The reload under `CancelID.reload`, so a delete stops a late read resurrecting its
+            // row. The capture under its own, so a delete or a reload in the seconds after a
+            // Finish doesn't cancel it (#248).
+            case .rideFinalized:
+                return .merge(.send(.reloadRides), .send(.captureMapThumbnails))
 
             // A second Finish's capture replaces the first's: each run re-reads the whole
             // list of rides missing an image, so the newer covers everything the older
@@ -233,7 +180,7 @@ struct RidesFeature {
 
             // Optimistic, mirroring `RoutesFeature.deleteButtonTapped`: a swiped row that
             // lingers while SwiftData saves reads as a gesture that didn't take. Cancels
-            // any in-flight reload/rideFinished poll first — one of those landing after
+            // any in-flight reload first — one of those landing after
             // this optimistic removal would otherwise resurrect the row it just dropped.
             case .deleteRecordedRide(let id):
                 state.rides.removeAll { $0.id == id }

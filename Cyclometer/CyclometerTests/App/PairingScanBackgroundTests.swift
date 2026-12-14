@@ -342,6 +342,7 @@ struct PairingScanBackgroundTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         #expect(store.state.activeRide == nil)
         await expectEventually { radio.scanning.isEmpty }
 
@@ -356,8 +357,8 @@ struct PairingScanBackgroundTests {
 
         await store.send(.settings(.deviceManagement(.onDisappear)))
         await expectEventually { radio.scanning.isEmpty }
-        // The Rides tab's post-finish reload waits on a clock this test never advances.
-        await store.skipInFlightEffects()
+        // Nothing polls for the ride-end save any more (#725); whatever the save has left running.
+        await store.skipInFlightEffects(strict: false)
     }
 
     // MARK: - Nothing held, transient phases, a ride

@@ -460,6 +460,7 @@ struct LiveActivityFeatureTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         #expect(store.state.activeRide == nil)
         await expectEventually("the activity ended") { calls.value.last == .end }
 
@@ -490,6 +491,7 @@ struct LiveActivityFeatureTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         await expectEventually("the wait cancelled") { cancelled.value == true }
     }
 

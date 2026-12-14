@@ -52,7 +52,7 @@ struct RideEndFailureTests {
             return TestStore(
                 initialState: ActiveRideFeature.State(recordingState: .idle)
             ) {
-                ActiveRideFeature()
+                RideEndHost()
             } withDependencies: {
                 $0.defaultFileStorage = storage
                 $0.calendar = Calendar(identifier: .gregorian)
@@ -76,8 +76,8 @@ struct RideEndFailureTests {
         return store
     }
 
-    /// The Rides tab's half of a Finish (#248): `AppFeature` forwards the ride to
-    /// `RidesFeature.rideFinished`, which captures the thumbnail once the ride is finalized.
+    /// The Rides tab's half of a Finish (#248): once the ride is finalized, `AppFeature` sends
+    /// `RidesFeature.rideFinalized`, which captures the thumbnail (#725).
     /// Driven directly here, on the same real persistence stack the ride ended on;
     /// `AppFeatureTests.thumbnailSurvivesRideTeardown` pins the forwarding itself.
     private static func finishOnRidesTab(
@@ -94,7 +94,7 @@ struct RideEndFailureTests {
             $0.mapSnapshotClient = mapSnapshotClient
         }
         store.exhaustivity = .off
-        await store.send(.rideFinished(rideId))
+        await store.send(.rideFinalized(rideId))
         await store.finish(timeout: effectDrainTimeout)
     }
 
@@ -1003,6 +1003,7 @@ struct RideEndFailureTests {
         await appStore.send(.activeRide(.pauseTapped))
         await appStore.send(.activeRide(.finishTapped))
         await appStore.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await appStore.receive(\.activeRide.delegate.finished)
         await appStore.skipInFlightEffects(strict: false)
         await appStore.finish(timeout: effectDrainTimeout)
     }

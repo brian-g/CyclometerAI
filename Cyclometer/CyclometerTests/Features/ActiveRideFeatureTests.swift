@@ -775,7 +775,7 @@ struct ActiveRideFeatureLocationTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(recordingState: .active)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.calendar = Calendar(identifier: .gregorian)
             $0.continuousClock = TestClock()
@@ -817,6 +817,9 @@ struct ActiveRideFeatureLocationTests {
             $0.recordingState = .ended
             $0.finishAlert = nil
         }
+        // `AppFeature` lets go of the devices on the delegate (#725).
+        await store.receive(\.delegate.finished)
+        await store.finish()
         #expect(stopCalled.value == true)
     }
 }
@@ -2186,7 +2189,7 @@ struct ActiveRideFeatureStateMachineTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(rideId: rideId, recordingState: .paused, distanceMeters: 500)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(testDate)
@@ -2225,6 +2228,7 @@ struct ActiveRideFeatureStateMachineTests {
             $0.recordingState = .ended
             $0.finishAlert = nil
         }
+        await store.receive(\.delegate.finished)
         await store.finish()
         #expect(disconnectCalled.value == true)
         #expect(disconnectedSensors.value == ["hr", "radar", "csc"])
@@ -2284,7 +2288,7 @@ struct ActiveRideFeatureStateMachineTests {
                                     distanceMeters: summary.distanceMeters, movingSeconds: summary.durationSeconds)]
         }
         let store = TestStore(initialState: state) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(testDate)
@@ -4813,7 +4817,7 @@ struct ActiveRideFeatureVehiclePassPersistenceTests {
         persistenceClient: PersistenceClient
     ) -> TestStoreOf<ActiveRideFeature> {
         let store = TestStore(initialState: initialState) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(testDate)
@@ -4883,8 +4887,8 @@ struct ActiveRideFeatureVehiclePassPersistenceTests {
 
     // MARK: #285 — nil means "no radar"
 
-    /// Pause, Finish, confirm. `finalizeRide` runs at the end of the confirm's effect
-    /// chain, so callers wait for it with `expectEventually` rather than reading it here.
+    /// Pause, Finish, confirm. `finalizeRide` runs at the end of the ride-end save, an effect of
+    /// the delegate the confirm sends, so callers wait for it with `expectEventually` rather than reading it here.
     private func endRide(_ store: TestStoreOf<ActiveRideFeature>) async {
         await store.send(.pauseTapped)
         await store.send(.finishTapped)
