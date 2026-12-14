@@ -13,15 +13,15 @@ struct HeartRateDashboardWidget: DashboardWidget {
 
     var body: some View {
         HeartRateWidget(
-            bpm: store.displayHeartRateBPM,
-            zone: store.displayHRZone,
-            source: store.hrSource,
+            bpm: store.heartRate.displayHeartRateBPM,
+            zone: store.heartRate.displayHRZone,
+            source: store.heartRate.hrSource,
             history: store.hrWatermark,
             watermarkWindow: store.watermarkWindow,
-            zoneBounds: store.hrZoneBounds,
-            trend: store.hrTrend,
-            averageBPM: store.averageHeartRateBPM,
-            maxBPM: store.maxHeartRateBPM,
+            zoneBounds: store.heartRate.hrZoneBounds,
+            trend: store.heartRate.hrTrend,
+            averageBPM: store.heartRate.averageHeartRateBPM,
+            maxBPM: store.heartRate.maxHeartRateBPM,
             size: size,
             metrics: { store.heartRateMetrics }
         )
@@ -40,9 +40,9 @@ struct HRZonesDashboardWidget: DashboardWidget {
 
     var body: some View {
         HRZonesWidget(
-            zone: store.displayHRZone,
-            source: store.hrSource,
-            zoneSeconds: store.hrZoneSeconds,
+            zone: store.heartRate.displayHRZone,
+            source: store.heartRate.hrSource,
+            zoneSeconds: store.heartRate.hrZoneSeconds,
             size: size,
             metrics: { store.heartRateMetrics }
         )

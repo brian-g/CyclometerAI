@@ -61,12 +61,12 @@ struct RideDetailMetricsTests {
                 state.altitudeSamples.append(AltitudeSample(time: time, meters: meters))
                 state.elevation.record(altitude: meters, distanceMeters: state.distanceMeters, source: .barometric)
             }
-            state.hrSecondsTally.add(point)
+            state.heartRate.hrSecondsTally.add(point)
             if let bpm = point.heartRateBPM, bpm > 0 {
-                state.hrSamples.append(HeartRateSample(time: time, bpm: bpm))
-                state.hrSampleCount += 1
-                state.hrSampleSum += Double(bpm)
-                state.maxHeartRateBPM = max(state.maxHeartRateBPM, bpm)
+                state.heartRate.hrSamples.append(HeartRateSample(time: time, bpm: bpm))
+                state.heartRate.hrSampleCount += 1
+                state.heartRate.hrSampleSum += Double(bpm)
+                state.heartRate.maxHeartRateBPM = max(state.heartRate.maxHeartRateBPM, bpm)
             }
             if let rpm = point.cadenceRPM {
                 state.cadence.cadenceSamples.append(CadenceSample(time: time, rpm: Double(rpm)))
@@ -100,8 +100,8 @@ struct RideDetailMetricsTests {
             averageCadenceRPM: live.cadence.averageCadenceRPM,
             maxCadenceRPM: live.cadence.maxCadenceRPM,
             vehiclePassCount: nil,
-            averageHeartRateBPM: live.averageHeartRateBPM,
-            maxHeartRateBPM: live.maxHeartRateBPM,
+            averageHeartRateBPM: live.heartRate.averageHeartRateBPM,
+            maxHeartRateBPM: live.heartRate.maxHeartRateBPM,
             ascentMeters: finish.ascentMeters,
             descentMeters: finish.descentMeters,
             activeKilocalories: finish.activeKilocalories,
@@ -209,7 +209,7 @@ struct RideDetailMetricsTests {
         sheet.source = .none
 
         let built = try #require(HeartRateMetrics.wholeRide(
-            track: Self.saved, stats: Self.stats, zoneBounds: Self.live.hrZoneBounds
+            track: Self.saved, stats: Self.stats, zoneBounds: Self.live.heartRate.hrZoneBounds
         ))
         #expect(built == sheet)
         #expect(built.hasZoneTime)
@@ -219,7 +219,7 @@ struct RideDetailMetricsTests {
     func noStrapHasNoHeartRate() {
         var stats = Self.stats
         stats.averageHeartRateBPM = nil
-        #expect(HeartRateMetrics.wholeRide(track: Self.saved, stats: stats, zoneBounds: Self.live.hrZoneBounds) == nil)
+        #expect(HeartRateMetrics.wholeRide(track: Self.saved, stats: stats, zoneBounds: Self.live.heartRate.hrZoneBounds) == nil)
     }
 
     // MARK: Elevation, Climbing, Grade

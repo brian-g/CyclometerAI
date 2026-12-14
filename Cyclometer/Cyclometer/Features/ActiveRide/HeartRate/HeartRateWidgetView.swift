@@ -17,7 +17,7 @@ private struct NoHRSourceLabel: View {
 /// the rider's zone bands behind the number, and Avg/Max at 2×1. The ▲/▼ is the trend, placed as
 /// W1's is (#402).
 struct HeartRateWidget: View {
-    /// `ActiveRideFeature.State.displayHeartRateBPM`, not the raw reading — it resolves
+    /// `HeartRateFeature.State.displayHeartRateBPM`, not the raw reading — it resolves
     /// a brief strap silence to the held value rather than to `0` (#221). `0` here means
     /// "no reading", which a connected strap does report: `—` is the honest answer, and
     /// distinct from `source == .none`'s "nothing is paired at all".
@@ -29,7 +29,7 @@ struct HeartRateWidget: View {
     /// The time span the watermark plots over, shared with the other widgets' watermarks
     /// (`State.watermarkWindow`). Nil plots the history's own span.
     var watermarkWindow: ClosedRange<Date>? = nil
-    /// Zone 1 first (`State.hrZoneBounds`): the watermark's bands.
+    /// Zone 1 first (`HeartRateFeature.State.hrZoneBounds`): the watermark's bands.
     var zoneBounds: [ClosedRange<Int>] = HeartRateMetrics().zoneBounds
     var trend: Trend = .steady
     /// 0 → no recorded reading yet.
@@ -183,7 +183,7 @@ extension Array where Element == ClosedRange<Int> {
 struct HRZonesWidget: View {
     let zone: Int
     let source: HRSource
-    /// Recorded seconds per zone, zone 1 first (`State.hrZoneSeconds`).
+    /// Recorded seconds per zone, zone 1 first (`HeartRateFeature.State.hrZoneSeconds`).
     var zoneSeconds: [Int] = []
     var size: WidgetSize = .oneByOne
     /// See `HeartRateWidget.metrics`.

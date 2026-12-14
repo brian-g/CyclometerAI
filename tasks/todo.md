@@ -4516,3 +4516,32 @@ Review:
   and thumbnail, and a held S10 close waited on that backfill too (HealthKit reads, a whole-track recompute for an
   owed ride), and S10's #650 re-read never ran. The backfill now runs after the announcement, in `AppFeature`'s
   save effect (and `RideEndHost`'s); `RideEnd.save` stops at `finalizeRide`. Built; suites not yet run.
+
+---
+
+## #726: Extract HeartRateFeature from ActiveRideFeature
+
+Plan: heart rate becomes a scoped `HeartRateFeature` (CadenceFeature's pattern), field names kept. The 1 Hz HR sweep
+and the post-track-point claim stay at the same point in `.elapsedTick`: the parent runs the child's `.tick` and
+`.trackPointRecorded` inline through `HeartRateFeature().reduce(into:action:)`. The Health profile read stays in the
+parent's combined effect (date of birth also feeds W23) and forwards `.heartRate(.healthProfileFetched)`.
+
+- [x] `HeartRate/HeartRateFeature.swift`: types, constants, state, actions, helpers moved verbatim
+- [x] Parent wiring: Scope, `.task`, `.elapsedTick`, recording flag, resume seed, summary, track point
+- [x] Views, previews, fixtures read through `heartRate.`
+- [x] Tests: `HeartRateFeatureTests` (ported), parent track-point suite retained, fixtures updated
+- [x] TCA.md §3, §4.6, §6, §8
+- [x] Build; HR, ride, snapshot suites; full suite; device run by Brian
+
+Notes:
+- Field and action names kept (as CadenceFeature keeps `cadenceRPM`), except `.heartRateSeeded` → `.heartRate(.seeded)`.
+- `hrWatermark` and `heartRateMetrics` stay on `ActiveRideFeature.State`: the watermark window spans every sensor,
+  and the sheet's metrics carry `altitudeSamples`.
+- `heartRate.isRecording` is synced like `cadence.isRecording`. A test store built straight at `.active` has it false.
+
+Review:
+- Full `CyclometerTests`: 3306 unique cases passed, 0 failed. No snapshot reference re-recorded or changed.
+- Test names vs `main`: none lost (one renamed, `…ExpiresOnTick`). New: 3 child-action tests, 5 wiring tests, and
+  `healthKitCoverIsRecordedOnItsFirstSecond`, which pins tick-before-track-point.
+- Mutation check: with the inline `.tick` moved after the track point, that test fails; restored, it passes.
+- Device run with a strap: passed (Brian).
