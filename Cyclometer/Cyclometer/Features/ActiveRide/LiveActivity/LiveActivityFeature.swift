@@ -4,9 +4,9 @@ import Foundation
 /// PRD §8.10 (#308): keeps the ride's Live Activity showing what the S05.3 mini-player shows.
 ///
 /// Layered onto `ActiveRideFeature`'s own domain rather than scoped to a child of it. It reads
-/// the whole ride on each tick (status, elapsed time, speed, distance, navigation's progress),
-/// and it ends the activity on the very action that tears the ride down: `AppFeature` nils
-/// `activeRide` on `.confirmFinish`, so a child action forwarded from it would find no ride.
+/// the whole ride on each tick (status, elapsed time, speed, distance, navigation's progress).
+/// A Finish ends the activity in `RideEnd.releaseDevices`, an `AppFeature` effect, since the
+/// ride's own effects are cancelled as it is torn down (#725).
 ///
 /// The ride's 1 Hz `.elapsedTick` is the throttle. Readings between two ticks fold into the
 /// next one, so the activity gets at most one update a second, on the injected clock, and
@@ -83,9 +83,6 @@ struct LiveActivityFeature {
                 state.liveActivity.shown = content
                 state.liveActivity.ticksSinceUpdate = 0
                 return .run { [liveActivityClient] _ in await liveActivityClient.update(content) }
-            case .finishAlert(.presented(.confirmFinish)):
-                // An effect of the action that nils the ride, so `ifLet` doesn't cancel it.
-                return .run { [liveActivityClient] _ in await liveActivityClient.end() }
             default:
                 return .none
             }

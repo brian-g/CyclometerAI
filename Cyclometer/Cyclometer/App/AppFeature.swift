@@ -46,6 +46,8 @@ struct AppFeature {
         /// S10 between Finish and the dashboard's cover having gone (#365), so that it rises
         /// onto Rides once the dashboard has slid away.
         var pendingRideSummary: RideSummaryFeature.State? = nil
+        /// S10's close for a ride whose save hadn't answered yet (#725), run on `.rideFinalized`.
+        var heldSummaryCloses: [UUID: SummaryClose] = [:]
         var onboarding: OnboardingFeature.State? = nil
         var isDashboardPresented: Bool = false
         var rides: RidesFeature.State = RidesFeature.State()
@@ -165,6 +167,9 @@ struct AppFeature {
         case intentOpenRideResolved(RideListSummary?)
         /// `IntentCommand.openRoute`'s route, read by id: nil when it no longer exists (#529).
         case intentOpenRouteResolved(RouteSummary?)
+        /// A Finish's save (`RideEnd.save`) has answered: `finalized` once `finalizeRide` has
+        /// landed, false when it failed and the next launch closes the ride out (#188, #725).
+        case rideFinalized(UUID, finalized: Bool)
         case rides(RidesFeature.Action)
         case routes(RoutesFeature.Action)
         case settings(SettingsFeature.Action)
@@ -507,26 +512,47 @@ struct AppFeature {
                     return .send(.activeRide(.endRequested))
                 }
 
-            case .activeRide(.finishAlert(.presented(.confirmFinish))):
-                let finishedRideId = state.activeRide?.rideId
+            case .activeRide(.delegate(.finished(let rideEnd))):
                 state.activeRide = nil
                 state.isDashboardPresented = false
                 // No ride now, so the next pairing scan to close drops what it connected — a
-                // Sensors list opened mid-ride, say (#585). Ride finish's own `disconnect()`
-                // already dropped the ride's connections.
+                // Sensors list opened mid-ride, say (#585). `RideEnd.releaseDevices` drops the
+                // ride's own connections.
                 let endRide = Self.setRideActive(false, bleCSCClient, variaRadarClient)
-                // The Rides tab only loads on its own `.task`, which fires once when it
-                // first mounts — not when a ride finishes underneath an already-mounted
-                // tab. Without this, the just-finished ride is invisible until something
-                // else (a tab switch) tears the view down and remounts it. `rideFinished`,
-                // not `reloadRides`: ActiveRideFeature's own finish effect (flush → GPX
-                // export → finalizeRide) is a separate effect racing this one, so the
-                // write is very often still in flight at this exact moment.
-                guard let finishedRideId else { return .merge(endRide, Self.releaseHeldSharedRoute(&state)) }
-                // S10 for the ride just ended (#249). It waits for that finalize itself, and
-                // for the dashboard to have slid away (#365).
-                state.pendingRideSummary = RideSummaryFeature.State(rideId: finishedRideId)
-                return .merge(endRide, .send(.rides(.rideFinished(finishedRideId))))
+                // S10 for the ride just ended (#249). It loads once the save below answers, and
+                // rises once the dashboard has slid away (#365).
+                state.pendingRideSummary = RideSummaryFeature.State(rideId: rideEnd.rideId)
+                // This reducer's effects, not the ride's: `ifLet` cancels the ride's as it is torn
+                // down above, and the save must outlive it. Its answer is announced, so nothing
+                // waiting on it polls the store it is writing to (#725).
+                return .merge(
+                    endRide,
+                    .run { send in
+                        let finalized = await RideEnd.save(rideEnd)
+                        await send(.rideFinalized(rideEnd.rideId, finalized: finalized))
+                    },
+                    .run { _ in await RideEnd.releaseDevices() }
+                )
+
+            case let .rideFinalized(id, finalized):
+                var effects: [Effect<Action>] = []
+                // The Rides tab only loads on its own `.task`, which fires once when it first
+                // mounts, not when a ride finishes under it. Only a finalized ride is listed.
+                if finalized {
+                    effects.append(.send(.rides(.rideFinalized(id))))
+                }
+                // S10 loads once the save has answered: still waiting on the dashboard to slide
+                // away, it reads this when it appears.
+                if state.pendingRideSummary?.rideId == id {
+                    state.pendingRideSummary?.finalized = finalized
+                }
+                if state.rideSummary?.rideId == id {
+                    effects.append(.send(.rideSummary(.presented(.rideFinalized(finalized)))))
+                }
+                if let close = state.heldSummaryCloses.removeValue(forKey: id) {
+                    effects.append(closeRideSummary(id, close, finalized: finalized))
+                }
+                return .merge(effects)
 
             case .rideSummary(.dismiss):
                 // Finish Ride lands here, with the child's state still present — TCA runs this
@@ -536,48 +562,28 @@ struct AppFeature {
                 // whose effects are cancelled as it is dismissed. So is everything they start:
                 // closing S10 never cancels an upload.
                 guard let summary = state.rideSummary else { return .none }
-                let title = summary.titleToSave
-                let notes = summary.notesToSave
                 let id = summary.rideId
                 let choices = summary.syncChoices
+                let close = SummaryClose(
+                    title: summary.titleToSave,
+                    notes: summary.notesToSave,
+                    sendsToHealth: choices[.appleHealth] ?? false,
+                    sendsToStrava: choices[.service(.strava)] ?? false
+                )
                 // Remembered for the next ride at once, before the ride's finalize can land and
-                // read Apple Health's (`ActiveRideFeature`). A service S10 didn't offer keeps its own.
+                // read Apple Health's (`RideEnd.save`). A service S10 didn't offer keeps its own.
                 summary.$preferences.withLock {
                     $0.syncDestinationDefaults.merge(choices) { _, chosen in chosen }
                 }
-                let sendsToHealth = choices[.appleHealth] ?? false
-                let sendsToStrava = choices[.service(.strava)] ?? false
-                let isLoaded = summary.load == .loaded
                 // A route shared during the ride or on S10 opens now (#678).
                 let held = Self.releaseHeldSharedRoute(&state)
-                return .merge(held, .run { [persistenceClient, clock] send in
-                    // Only a finalized ride is sent anywhere, and S10 can close before its finalize
-                    // lands. One that never does is closed out at next launch, owed its workout as
-                    // the choice just remembered says, and isn't uploaded.
-                    var isFinalized = isLoaded
-                    if !isFinalized {
-                        isFinalized = (try? await RidesFeature.awaitFinalized(id, persistenceClient: persistenceClient, clock: clock)) != nil
-                    }
-                    // After the finalize, whose GPX export names an unnamed ride (`titleForExport`):
-                    // a name saved before it can be overwritten by the default, or miss the file.
-                    // Saved whether or not the finalize lands.
-                    await Self.saveNameAndNotes(id, title: title, notes: notes, persistenceClient: persistenceClient, send: send)
-                    guard isFinalized else { return }
-                    // After the name and notes: the upload reads them from the ride as it starts.
-                    if sendsToStrava {
-                        await send(.syncQueue(.enqueue(rideId: id)))
-                    }
-                    do {
-                        try await persistenceClient.setHealthWorkoutOwed(id, sendsToHealth)
-                    } catch {
-                        // Logged in RidePersistenceActor. The ride stays as its finalize left it,
-                        // so it isn't written here against the rider's row.
-                        return
-                    }
-                    // Writes this ride's workout if it's owed one, and retries any older ride's
-                    // that failed (#277).
-                    await RideHealthWorkout.backfill()
-                })
+                // S10 can close before the ride's save answers. Its close then waits for
+                // `.rideFinalized` (#725).
+                guard let finalized = summary.finalized else {
+                    state.heldSummaryCloses[id] = close
+                    return held
+                }
+                return .merge(held, closeRideSummary(id, close, finalized: finalized))
 
             case .rideSummary(.presented(.delegate(.serviceConnected))):
                 // A Reconnect from Sync To (#631) sends what was waiting on Strava, as S12.1's does.
@@ -1210,6 +1216,41 @@ struct AppFeature {
             await send(.rides(.mapThumbnailsCaptured))
         }
         _ = await (workouts, finishStats)
+    }
+
+    /// What S10's Finish Ride saves and sends (#631, #645), as the sheet closed.
+    struct SummaryClose: Equatable, Sendable {
+        let title: String?
+        let notes: String?
+        let sendsToHealth: Bool
+        let sendsToStrava: Bool
+    }
+
+    /// S10's close, once its ride's save has answered (#725). Only a finalized ride is sent
+    /// anywhere. One that isn't is closed out at next launch, owed its workout as the choice just
+    /// remembered says, and isn't uploaded.
+    private func closeRideSummary(_ id: UUID, _ close: SummaryClose, finalized: Bool) -> Effect<Action> {
+        .run { [persistenceClient] send in
+            // After the finalize, whose GPX export names an unnamed ride (`RideEnd.titleForExport`):
+            // a name saved before it can be overwritten by the default, or miss the file.
+            // Saved whether or not the finalize landed.
+            await Self.saveNameAndNotes(id, title: close.title, notes: close.notes, persistenceClient: persistenceClient, send: send)
+            guard finalized else { return }
+            // After the name and notes: the upload reads them from the ride as it starts.
+            if close.sendsToStrava {
+                await send(.syncQueue(.enqueue(rideId: id)))
+            }
+            do {
+                try await persistenceClient.setHealthWorkoutOwed(id, close.sendsToHealth)
+            } catch {
+                // Logged in RidePersistenceActor. The ride stays as its finalize left it,
+                // so it isn't written here against the rider's row.
+                return
+            }
+            // Writes this ride's workout if it's owed one, and retries any older ride's
+            // that failed (#277).
+            await RideHealthWorkout.backfill()
+        }
     }
 
     /// S10's name and notes as the sheet closed (#645), when they changed. The notes first, as S15's

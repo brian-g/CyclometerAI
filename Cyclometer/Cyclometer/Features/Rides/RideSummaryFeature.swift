@@ -7,10 +7,10 @@ private let logger = Logger.cyclometer(.persistence)
 
 /// S10 — Ride Summary: the ride that just ended, presented by `AppFeature` on Finish (#249).
 ///
-/// Seeded with only the ride's id. It opens on the same action that starts
-/// `ActiveRideFeature`'s flush → GPX → `finalizeRide` chain, so `.task` waits for that to land
-/// before reading anything — before it, the row holds the last checkpoint's aggregates, up to
-/// 30 s stale, and the track is missing its final buffer.
+/// Seeded with only the ride's id. It opens on the same action that starts the ride-end save
+/// (`RideEnd.save`: flush → GPX → `finalizeRide`), so it reads nothing until `AppFeature`
+/// announces that the save has answered (#725) — before it, the row holds the last checkpoint's
+/// aggregates, up to 30 s stale, and the track is missing its final buffer.
 ///
 /// An unnamed free ride's default name gains the place it started in once a reverse geocode
 /// answers (#283), unless the rider has turned place names off in S12. The screen never waits
@@ -44,10 +44,16 @@ struct RideSummaryFeature {
             /// Waiting for the ride's finalize, then its reads.
             case waiting
             case loaded
-            /// The finalize never landed. `AppFeature` closes the ride out at next launch.
+            /// The finalize failed. `AppFeature` closes the ride out at next launch.
             case unavailable
         }
         var load: Load = .waiting
+        /// The ride-end save's answer (#725): nil while it runs, then whether `finalizeRide` landed.
+        /// Set by `AppFeature`, on this state while S10 waits for the dashboard to slide away,
+        /// and by `.rideFinalized` once it is up.
+        var finalized: Bool?
+        /// `.task` has run. Loading starts on whichever comes second, it or the save's answer.
+        var hasAppeared = false
 
         /// What the name field shows: the stored title, or `defaultTitle` for a ride without one.
         var title = ""
@@ -185,7 +191,10 @@ struct RideSummaryFeature {
         case loaded(Loaded)
         /// The ride's stats once the backfill has stored its finish stats (#650).
         case finishStatsStored(RideStats)
-        case finalizeTimedOut
+        /// The ride-end save has answered (#725), from `AppFeature`.
+        case rideFinalized(Bool)
+        /// The finalize failed, or its ride couldn't be read after it.
+        case rideUnavailable
         /// The default name with the start's place name in it, once the geocoder has answered.
         case placedTitleResolved(String)
         case titleChanged(String)
@@ -237,46 +246,12 @@ struct RideSummaryFeature {
             switch action {
 
             case .task:
-                let id = state.rideId
-                let isPlaceNameLookupEnabled = state.preferences.isPlaceNameLookupEnabled
-                return .run { [persistenceClient, geocodingClient, clock, calendar] send in
-                    guard let summary = try await RidesFeature.awaitFinalized(
-                        id, persistenceClient: persistenceClient, clock: clock
-                    ) else {
-                        await send(.finalizeTimedOut)
-                        return
-                    }
-                    // Recorded before the finalize that just landed, so it's already there.
-                    // Cleared only once the alert is up, so a cancelled load keeps it.
-                    @SharedReader(.unsavedTrack) var unsavedTrack
-                    let unsaved = unsavedTrack[id]
-                    async let stats = Self.fetchStats(id, persistenceClient)
-                    async let points = Self.fetchTrackPoints(id, persistenceClient)
-                    let track = await points
-                    let rideStats = await stats
-                    let segments = RideMapThumbnail.drawableSegments(track)
-                    let routeName = rideStats?.routeName
-                    let defaultTitle = RideTitle.defaultTitle(
-                        routeName: routeName,
-                        startedAt: summary.startedAt,
-                        segments: segments,
-                        calendar: calendar
-                    )
-                    await send(.loaded(Loaded(
-                        summary: summary,
-                        stats: rideStats,
-                        trackSegments: segments,
-                        defaultTitle: defaultTitle,
-                        unsavedTrack: unsaved
-                    )))
-                    // Only after the screen has its numbers, so it never waits on the network.
-                    guard isPlaceNameLookupEnabled,
-                          Self.isKnownFreeRide(stats: rideStats, storedTitle: summary.title, defaultTitle: defaultTitle),
-                          let start = segments.first?.first,
-                          let place = try? await geocodingClient.locality(start)
-                    else { return }
-                    await send(.placedTitleResolved(RideTitle.placed(defaultTitle, in: place)))
-                }
+                state.hasAppeared = true
+                return loadOnceFinalized(&state)
+
+            case .rideFinalized(let finalized):
+                state.finalized = finalized
+                return state.hasAppeared ? loadOnceFinalized(&state) : .none
 
             case .loaded(let loaded):
                 state.load = .loaded
@@ -306,7 +281,7 @@ struct RideSummaryFeature {
                 state.stats = stats
                 return .none
 
-            case .finalizeTimedOut:
+            case .rideUnavailable:
                 state.load = .unavailable
                 // Nothing here to tell the rider on; the entry just goes.
                 Self.clearUnsavedTrack(state.rideId)
@@ -454,6 +429,51 @@ struct RideSummaryFeature {
     /// Reads the ride's stats once a second until the backfill has stored its finish stats, for up
     /// to `finishStatsWaitSeconds`. A failed read is tried again the next second; if the last one
     /// failed too, the log says so rather than blaming the backfill.
+    /// The ride's reads, once `.task` has run and the ride-end save has answered (#725). A
+    /// finalized ride is read once: the save has written everything S10 shows.
+    private func loadOnceFinalized(_ state: inout State) -> Effect<Action> {
+        guard state.load == .waiting, let finalized = state.finalized else { return .none }
+        guard finalized else { return .send(.rideUnavailable) }
+        let id = state.rideId
+        let isPlaceNameLookupEnabled = state.preferences.isPlaceNameLookupEnabled
+        return .run { [persistenceClient, geocodingClient, calendar] send in
+            guard let summary = try? await persistenceClient.fetchRideSummary(id) else {
+                await send(.rideUnavailable)
+                return
+            }
+            // Recorded before the finalize that just landed, so it's already there.
+            // Cleared only once the alert is up, so a cancelled load keeps it.
+            @SharedReader(.unsavedTrack) var unsavedTrack
+            let unsaved = unsavedTrack[id]
+            async let stats = Self.fetchStats(id, persistenceClient)
+            async let points = Self.fetchTrackPoints(id, persistenceClient)
+            let track = await points
+            let rideStats = await stats
+            let segments = RideMapThumbnail.drawableSegments(track)
+            let routeName = rideStats?.routeName
+            let defaultTitle = RideTitle.defaultTitle(
+                routeName: routeName,
+                startedAt: summary.startedAt,
+                segments: segments,
+                calendar: calendar
+            )
+            await send(.loaded(Loaded(
+                summary: summary,
+                stats: rideStats,
+                trackSegments: segments,
+                defaultTitle: defaultTitle,
+                unsavedTrack: unsaved
+            )))
+            // Only after the screen has its numbers, so it never waits on the network.
+            guard isPlaceNameLookupEnabled,
+                  Self.isKnownFreeRide(stats: rideStats, storedTitle: summary.title, defaultTitle: defaultTitle),
+                  let start = segments.first?.first,
+                  let place = try? await geocodingClient.locality(start)
+            else { return }
+            await send(.placedTitleResolved(RideTitle.placed(defaultTitle, in: place)))
+        }
+    }
+
     private func awaitFinishStats(_ id: UUID) -> Effect<Action> {
         .run { [persistenceClient, clock] send in
             var readError: (any Error)?

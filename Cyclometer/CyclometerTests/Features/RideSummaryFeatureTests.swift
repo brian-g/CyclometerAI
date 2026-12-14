@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import Cyclometer
 
-/// S10 — Ride Summary (#249): waits for the ride's finalize, then shows the persisted ride,
+/// S10 — Ride Summary (#249): waits for the ride-end save to answer (#725), then shows the persisted ride,
 /// with a default name for one the rider hasn't named.
 @MainActor
 @Suite("RideSummaryFeature")
@@ -40,6 +40,7 @@ struct RideSummaryFeatureTests {
         geocodingClient: GeocodingClient = .testValue,
         clock: any Clock<Duration> = TestClock(),
         load: RideSummaryFeature.State.Load = .waiting,
+        finalized: Bool? = true,
         seed: (inout AppPreferences) -> Void = { _ in },
         stravaAuth: StravaAuthClient = .testValue
     ) -> TestStoreOf<RideSummaryFeature> {
@@ -51,6 +52,7 @@ struct RideSummaryFeatureTests {
             $preferences.withLock(seed)
             var state = RideSummaryFeature.State(rideId: Self.summary.id)
             state.load = load
+            state.finalized = finalized
             return TestStore(initialState: state) {
                 RideSummaryFeature()
             } withDependencies: {
@@ -94,28 +96,24 @@ struct RideSummaryFeatureTests {
 
     // MARK: Waiting for the finalize
 
-    /// The screen opens on the action that starts the finalize, so the first reads miss the
-    /// ride. It must not show the checkpoint's numbers in the meantime.
-    @Test("task waits for the ride's finalize before reading anything")
+    /// The screen opens on the action that starts the ride-end save, so a read then would miss
+    /// the ride. It must not show the checkpoint's numbers in the meantime (#725).
+    @Test("task waits for the save's announcement before reading anything")
     func waitsForFinalize() async {
-        let clock = TestClock()
-        let finalized = LockIsolated(false)
         let statsReads = LockIsolated(0)
-        var client = PersistenceClient.mock(trackPoints: [Self.summary.id: Self.track()])
-        client.fetchRides = { finalized.value ? [Self.summary] : [] }
+        var client = PersistenceClient.mock(trackPoints: [Self.summary.id: Self.track()], rides: [Self.summary])
         client.fetchRideStats = { _ in
             statsReads.withValue { $0 += 1 }
             return Self.stats
         }
-        let store = makeStore(persistenceClient: client, clock: clock)
+        let store = makeStore(persistenceClient: client, finalized: nil)
         store.exhaustivity = .off
 
         await store.send(.task)
         #expect(store.state.load == .waiting)
         #expect(statsReads.value == 0)
 
-        finalized.setValue(true)
-        await clock.advance(by: .seconds(1))
+        await store.send(.rideFinalized(true))
         await store.receive(\.loaded)
 
         #expect(store.state.load == .loaded)
@@ -124,16 +122,45 @@ struct RideSummaryFeatureTests {
         #expect(statsReads.value == 1)
     }
 
-    @Test("a finalize that never lands leaves the screen unavailable, not loading forever")
-    func finalizeTimeout() async {
-        let clock = TestClock()
-        let store = makeStore(persistenceClient: .mock(), clock: clock)
+    /// The save can answer while S10 is presented but before its `.task` has run.
+    @Test("an announcement before the screen appears loads once it does, and only once")
+    func announcementBeforeTaskLoadsOnAppear() async {
+        let statsReads = LockIsolated(0)
+        var client = PersistenceClient.mock(trackPoints: [Self.summary.id: Self.track()], rides: [Self.summary])
+        client.fetchRideStats = { _ in
+            statsReads.withValue { $0 += 1 }
+            return Self.stats
+        }
+        let store = makeStore(persistenceClient: client, finalized: nil)
+        store.exhaustivity = .off
+
+        await store.send(.rideFinalized(true))
+        await store.finish()
+        #expect(statsReads.value == 0)
+
+        await store.send(.task)
+        await store.receive(\.loaded)
+        await store.finish()
+        #expect(store.state.load == .loaded)
+        #expect(statsReads.value == 1)
+    }
+
+    @Test("a failed finalize leaves the screen unavailable at once, reading nothing")
+    func finalizeFailed() async {
+        let statsReads = LockIsolated(0)
+        var client = PersistenceClient.mock(rides: [Self.summary])
+        client.fetchRideStats = { _ in
+            statsReads.withValue { $0 += 1 }
+            return Self.stats
+        }
+        let store = makeStore(persistenceClient: client, finalized: nil)
         store.exhaustivity = .off
 
         await store.send(.task)
-        await clock.advance(by: .seconds(RidesFeature.finalizeWaitSeconds))
-        await store.receive(\.finalizeTimedOut)
+        await store.send(.rideFinalized(false))
+        await store.receive(\.rideUnavailable)
         #expect(store.state.load == .unavailable)
+        #expect(statsReads.value == 0)
     }
 
     @Test("a ride that ended without part of its track says so once loaded, and only once (#345)", arguments: [false, true])

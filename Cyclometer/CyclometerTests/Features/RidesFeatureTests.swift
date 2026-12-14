@@ -146,81 +146,24 @@ struct RidesFeatureTests {
         }
     }
 
-    /// `ActiveRideFeature`'s own finish effect (flush → GPX export → `finalizeRide`) is a
-    /// separate effect, unsequenced with this one — the write can easily still be in
-    /// flight the instant a ride ends. `rideFinished` polls rather than reading once.
-    @Test("rideFinished polls until the ride appears, rather than reading once and possibly missing it")
-    func rideFinishedPollsUntilRideAppears() async {
-        let testClock = TestClock()
+    /// `AppFeature` sends it once the ride-end save's `finalizeRide` has landed (#725), so one
+    /// read finds the ride: nothing polls.
+    @Test("rideFinalized reloads the list once and captures the map thumbnails")
+    func rideFinalizedReloadsAndCaptures() async {
         let ride = Self.summary()
-        let finalized = LockIsolated(false)
         let store = TestStore(initialState: RidesFeature.State()) {
             RidesFeature()
         } withDependencies: {
-            $0.continuousClock = testClock
-            var client = PersistenceClient.mock()
-            client.fetchRides = { finalized.value ? [ride] : [] }
-            $0.persistenceClient = client
+            $0.persistenceClient = .mock(rides: [ride])
         }
 
-        await store.send(.rideFinished(ride.id))
-        finalized.setValue(true)
-        await testClock.advance(by: .milliseconds(200))
+        await store.send(.rideFinalized(ride.id))
+        await store.receive(\.reloadRides)
+        await store.receive(\.captureMapThumbnails)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
             $0.rides = [ride]
         }
-        // The thumbnail's own wait reads once a second.
-        await testClock.advance(by: .seconds(1))
-        await store.receive(\.captureMapThumbnails)
-    }
-
-    /// A write that never lands (or a finalize that genuinely failed) must not poll
-    /// forever — the last read wins once the ceiling is reached.
-    @Test("rideFinished gives up after its poll ceiling rather than waiting forever")
-    func rideFinishedGivesUpAfterCeiling() async {
-        let testClock = TestClock()
-        let store = TestStore(initialState: RidesFeature.State()) {
-            RidesFeature()
-        } withDependencies: {
-            $0.continuousClock = testClock
-            $0.persistenceClient = .mock()
-        }
-
-        await store.send(.rideFinished(UUID()))
-        await testClock.advance(by: .seconds(2))
-        await store.receive(\.ridesResponse) {
-            $0.hasLoaded = true
-        }
-        // The thumbnail waits longer, then captures anyway: nothing new to find.
-        await testClock.advance(by: .seconds(60))
-        await store.receive(\.captureMapThumbnails)
-    }
-
-    /// Pre-existing until the #248 review: a read failing every time was sent as an empty
-    /// success, which cleared the list and claimed "No Rides Yet" with rides on disk.
-    @Test("rideFinished keeps the list when every read fails, rather than emptying it")
-    func rideFinishedKeepsListWhenReadsFail() async {
-        let testClock = TestClock()
-        let existing = Self.summary()
-        var state = RidesFeature.State()
-        state.rides = [existing]
-        state.hasLoaded = true
-        let store = TestStore(initialState: state) {
-            RidesFeature()
-        } withDependencies: {
-            $0.continuousClock = testClock
-            var client = PersistenceClient.mock()
-            client.fetchRides = { throw PersistenceError.rideNotFound }
-            $0.persistenceClient = client
-        }
-
-        await store.send(.rideFinished(UUID()))
-        await testClock.advance(by: .seconds(2))
-        await store.receive(\.ridesResponse.failure)
-        #expect(store.state.rides == [existing])
-        await testClock.advance(by: .seconds(60))
-        await store.receive(\.captureMapThumbnails)
     }
 
     // MARK: - Map thumbnail (#248)
@@ -314,7 +257,7 @@ struct RidesFeatureTests {
         }
         store.exhaustivity = .off(showSkippedAssertions: false)
 
-        await store.send(.rideFinished(ride.id))
+        await store.send(.rideFinalized(ride.id))
         await store.receive(\.captureMapThumbnails)
         await store.receive(\.mapThumbnailsCaptured)
         await store.receive(\.thumbnailLoaded)
@@ -331,47 +274,43 @@ struct RidesFeatureTests {
             $0.persistenceClient = .mock(rides: [ride], rideIdsMissingMapThumbnail: [ride.id])
         }
 
-        await store.send(.rideFinished(ride.id))
+        await store.send(.rideFinalized(ride.id))
+        await store.receive(\.reloadRides)
+        await store.receive(\.captureMapThumbnails)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
             $0.rides = [ride]
         }
-        await store.receive(\.captureMapThumbnails)
         // Exhaustive: a `mapThumbnailsCaptured` would fail the test here.
     }
 
-    /// The #248 review's finding: the capture used to start from inside the list's poll,
-    /// so a delete in the seconds after a Finish, before the finalize had landed, cancelled
-    /// it before it began.
-    @Test("a delete while the ride is still finalizing doesn't stop its thumbnail")
-    func deleteBeforeFinalizeKeepsTheCapture() async {
-        let testClock = TestClock()
+    /// The #248 review's finding: the capture used to start from inside the list's poll, so a
+    /// delete in the seconds after a Finish cancelled it before it began. The capture keeps its
+    /// own cancel id, apart from the reload a delete cancels.
+    @Test("a delete right after a Finish doesn't stop its thumbnail")
+    func deleteAfterFinishKeepsTheCapture() async {
         let ride = Self.summary()
         let older = Self.summary(title: "Older")
-        let finalized = LockIsolated(false)
         let captured = LockIsolated(false)
         var state = RidesFeature.State()
         state.rides = [older]
         let store = TestStore(initialState: state) {
             RidesFeature()
         } withDependencies: {
-            $0.continuousClock = testClock
-            var client = PersistenceClient.mock(trackPoints: [ride.id: Self.track(ride.id)])
-            client.fetchRides = { finalized.value ? [ride] : [older] }
-            client.fetchRideIdsMissingMapThumbnail = { finalized.value && !captured.value ? [ride.id] : [] }
+            var client = PersistenceClient.mock(trackPoints: [ride.id: Self.track(ride.id)], rides: [ride, older])
+            client.fetchRideIdsMissingMapThumbnail = { captured.value ? [] : [ride.id] }
             client.saveRideMapThumbnail = { _, _, _ in captured.setValue(true) }
             $0.persistenceClient = client
             $0.mapSnapshotClient = MapSnapshotClient { _, _, _, _ in Self.png }
         }
         store.exhaustivity = .off(showSkippedAssertions: false)
 
-        await store.send(.rideFinished(ride.id))
+        await store.send(.rideFinalized(ride.id))
         await store.send(.deleteRecordedRide(older.id))
-        finalized.setValue(true)
-        await testClock.advance(by: .seconds(1))
-        await store.receive(\.captureMapThumbnails)
-        await store.receive(\.mapThumbnailsCaptured)
-        #expect(captured.value)
+        // The image itself, not `mapThumbnailsCaptured`: a capture this quick can land before the
+        // delete is sent, which skips the actions already received.
+        await expectEventually { captured.value }
+        await store.finish()
     }
 
     /// Once rendering, the capture must not sit under the list's cancel id either.
@@ -401,7 +340,7 @@ struct RidesFeatureTests {
         }
         store.exhaustivity = .off(showSkippedAssertions: false)
 
-        await store.send(.rideFinished(ride.id))
+        await store.send(.rideFinalized(ride.id))
         await store.receive(\.captureMapThumbnails)
         for await _ in renderStarted { break }
 

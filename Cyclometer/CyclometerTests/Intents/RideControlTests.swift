@@ -230,8 +230,10 @@ struct RideControlCommandTests {
         let rideId = finished.state.activeRide?.rideId
         await finished.send(.intent(.endRide))
         await finished.receive(\.activeRide.endRequested)
-        // One action, as from the dashboard's own Finish: the slide-away close needs it (#365).
-        await finished.send(.activeRide(.finishAlert(.presented(.confirmFinish)))) {
+        // As from the dashboard's own Finish: the slide-away close needs it (#365).
+        await finished.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        // Torn down on the delegate the confirm sends, within the same send as the confirm (#725).
+        await finished.receive(\.activeRide.delegate.finished) {
             $0.activeRide = nil
             $0.isDashboardPresented = false
         }
@@ -251,7 +253,9 @@ struct RideControlCommandTests {
         await store.send(.activeRide(.speed(.bleSpeedReceived(ActiveRideFeature.movingSpeedMPS))))
         #expect(store.state.activeRide?.recordingState == .paused)
 
-        await store.send(.activeRide(.finishAlert(.presented(.confirmFinish)))) {
+        await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        // Torn down on the delegate the confirm sends, within the same send as the confirm (#725).
+        await store.receive(\.activeRide.delegate.finished) {
             $0.activeRide = nil
             $0.isDashboardPresented = false
         }

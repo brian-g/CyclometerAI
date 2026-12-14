@@ -46,6 +46,7 @@ struct RideSummaryPresentationTests {
     private func presenting(title: String, persistedTitle: String = "", notes: String = "") -> AppFeature.State {
         var summary = RideSummaryFeature.State(rideId: Self.rideId)
         summary.load = .loaded
+        summary.finalized = true
         summary.defaultTitle = "Morning Loop"
         summary.persistedTitle = persistedTitle
         summary.title = title
@@ -68,6 +69,7 @@ struct RideSummaryPresentationTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
 
         #expect(store.state.activeRide == nil)
         #expect(store.state.isDashboardPresented == false)
@@ -80,6 +82,35 @@ struct RideSummaryPresentationTests {
         #expect(store.state.rideSummary?.load == .waiting)
         #expect(store.state.pendingRideSummary == nil)
         await store.skipInFlightEffects()
+    }
+
+    /// The save can answer before or after the dashboard has slid away (#725): either way S10
+    /// loads the ride once, from the one answer.
+    @Test("the save's answer reaches S10 whether it is still waiting on the dashboard or up", arguments: [true, false])
+    func finalizeReachesSummary(beforePresented: Bool) async {
+        let ride = RideListSummary(id: Self.rideId, title: "", startedAt: .now, distanceMeters: 1_000, durationSeconds: 300)
+        var state = AppFeature.State()
+        state.pendingRideSummary = RideSummaryFeature.State(rideId: Self.rideId)
+        let store = makeStore(state, persistenceClient: .mock(rides: [ride]))
+        store.dependencies.calendar = Calendar(identifier: .gregorian)
+        store.exhaustivity = .off
+
+        if beforePresented {
+            await store.send(.rideFinalized(Self.rideId, finalized: true))
+            #expect(store.state.pendingRideSummary?.finalized == true)
+            await store.send(.dashboardDismissalCompleted)
+            await store.send(.rideSummary(.presented(.task)))
+        } else {
+            await store.send(.dashboardDismissalCompleted)
+            await store.send(.rideSummary(.presented(.task)))
+            #expect(store.state.rideSummary?.load == .waiting)
+            await store.send(.rideFinalized(Self.rideId, finalized: true))
+            await store.receive(\.rideSummary.rideFinalized)
+        }
+        await store.receive(\.rideSummary.loaded)
+        #expect(store.state.rideSummary?.load == .loaded)
+        #expect(store.state.rideSummary?.summary == ride)
+        await store.skipInFlightEffects(strict: false)
     }
 
     /// The cover's `onDismiss` fires for a drag down mid-ride too (#365). Only a Finish leaves S10
@@ -404,20 +435,23 @@ struct RideSummaryPresentationTests {
         #expect(store.state.preferences.syncDestinationDefaults == [.appleHealth: true, .service(.strava): true])
     }
 
-    @Test("closing before the ride's finalize lands waits for it, then commits")
-    func closeBeforeFinalizeWaits() async {
+    /// S10 can close before the ride-end save answers (#725). Its close is held, not polled for:
+    /// the name goes after the finalize, whose export names an unnamed ride, and only a finalized
+    /// ride is sent anywhere.
+    @Test("closing before the ride's save answers holds the close, then commits once it is finalized", arguments: [true, false])
+    func closeBeforeFinalizeIsHeld(finalized: Bool) async {
         let owed = LockIsolated<[Bool]>([])
+        let renamed = LockIsolated<[String]>([])
         var state: AppFeature.State {
-            var state = presenting(title: "Morning Loop", persistedTitle: "Morning Loop")
+            var state = presenting(title: "Hill Repeats")
             state.rideSummary?.load = .waiting
+            state.rideSummary?.finalized = nil
             return state
         }
         let store = makeStore(
             state,
             persistenceClient: .mock(
-                // Finalized by the time it's read: `fetchRides` lists only ended rides.
-                rides: [RideListSummary(id: Self.rideId, title: "Morning Loop", startedAt: .now,
-                                        distanceMeters: 1_000, durationSeconds: 300)],
+                onRenameRide: { _, title in renamed.withValue { $0.append(title) } },
                 onSetHealthWorkoutOwed: { _, isOwed in owed.withValue { $0.append(isOwed) } }
             )
         )
@@ -425,8 +459,16 @@ struct RideSummaryPresentationTests {
 
         await store.send(.rideSummary(.dismiss))
         await store.finish()
+        #expect(store.state.heldSummaryCloses[Self.rideId] != nil)
+        #expect(renamed.value.isEmpty)
+        #expect(owed.value.isEmpty)
 
-        #expect(owed.value == [true])
+        await store.send(.rideFinalized(Self.rideId, finalized: finalized))
+        await store.finish()
+        #expect(store.state.heldSummaryCloses.isEmpty)
+        // Saved either way: a ride closed out at next launch keeps the rider's name.
+        #expect(renamed.value == ["Hill Repeats"])
+        #expect(owed.value == (finalized ? [true] : []))
     }
 
     @Test("a Reconnect from Sync To resumes the upload queue")

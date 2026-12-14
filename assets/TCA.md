@@ -623,7 +623,7 @@ struct VehicleTrackingRecord: Equatable {
 
 ### 4.13 RideSummaryFeature
 
-S10, presented by `AppFeature` after ride end (#249). Shows the finished ride, edits its name and notes, and chooses its destinations in Sync To (#631). **As built:** `Features/Rides/RideSummaryFeature.swift`.
+S10, presented by `AppFeature` after ride end (#249). The ride-end save (`RideEnd.save`: flush → GPX → `finalizeRide` → finish-stats backfill) is `AppFeature`'s effect, started from `ActiveRideFeature`'s `.delegate(.finished(RideEnd))`, on which `AppFeature` tears the ride down; it announces `.rideFinalized(id, finalized:)`, which S10, S10's close and S14 (`RidesFeature.rideFinalized`: reload, thumbnail capture) wait on. Nothing polls for it (#725). Shows the finished ride, edits its name and notes, and chooses its destinations in Sync To (#631). **As built:** `Features/Rides/RideSummaryFeature.swift`.
 
 ```swift
 @Reducer
@@ -632,7 +632,8 @@ struct RideSummaryFeature {
     struct State: Equatable {
         @Shared(.appPreferences) var preferences   // connected services, remembered Sync To choices
         let rideId: UUID
-        var load: Load = .waiting                  // waits for the ride's finalize
+        var load: Load = .waiting                  // waits for the ride-end save's answer
+        var finalized: Bool?                       // that answer, set by AppFeature (#725)
         var title, notes: String                   // saved by AppFeature as the sheet closes
         var syncToggles: [SyncDestination: Bool]   // changed on this sheet; else the remembered choice
         var isReconnecting: Bool
@@ -643,6 +644,7 @@ struct RideSummaryFeature {
 
     enum Action {
         case task, loaded(Loaded), titleChanged(String), notesChanged(String)
+        case rideFinalized(Bool), rideUnavailable          // the save's answer, from AppFeature (#725)
         case syncDestinationTapped(SyncDestination)        // toggles, or reconnects a disconnected service
         case reconnectFinished(StravaConnectOutcome)
         case finishTapped, deleteTapped
@@ -656,9 +658,10 @@ struct RideSummaryFeature {
 ```
 merge syncChoices into AppPreferences.syncDestinationDefaults   // at once, before the finalize can read Health's
     │
+    ▼ held in AppFeature.heldSummaryCloses until .rideFinalized, if the save hasn't answered (#725)
     ▼ effect, in AppFeature
-notes → rename → reload S14 → GPX rewrite         // when changed
-wait for the ride's finalize, unless S10 had already loaded
+notes → rename → reload S14 → GPX rewrite         // when changed; whether or not the ride finalized
+only a finalized ride goes on:
 Strava chosen  → SyncQueueFeature.enqueue(rideId)  // after the name and notes: the upload reads them
 PersistenceClient.setHealthWorkoutOwed(rideId, appleHealthChosen)
 RideHealthWorkout.backfill()                       // writes it if owed, and retries older rides (#277)
@@ -1004,7 +1007,7 @@ Cyclometer/
 │   │   │                                  // lives on ActiveRideFeature; rebuilds in Models/CalorieSeries
 │   │   ├── LiveActivity/                  // RideActivityAttributes, RideLockScreenView (PRD §8.10) — shared with the extension;
 │   │   │                                  // LiveActivityFeature (app only)
-│   │   ├── Recording/                     // TrackPointRecorderFeature, GPSFixFilter
+│   │   ├── Recording/                     // TrackPointRecorderFeature, GPSFixFilter, RideEnd (the ride-end save, run by AppFeature — #725)
 │   │   ├── Alerts/                        // AlertOrchestratorFeature, VehiclePassDetector,
 │   │   │                                  // RideBanner
 │   │   ├── SensorHealth/                  // SensorHealthFeature (#391), SensorsButton + SensorsSheet (#464, #466)
