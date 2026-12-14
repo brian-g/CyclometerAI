@@ -4457,3 +4457,27 @@ detail appears. S15's ride maps are not route maps, and are unchanged.
   every zoom. It now passes the scale it already measured, so its flags come in at the same zoom as on S19 and S20.
 - [ ] Left: on a zoomed-out S19, a route whose geometry read fails draws nothing, but the map filter still lists it.
   This needs a failed read (corrupt route), and zoomed in, its stand-in pin still shows.
+
+---
+
+## #736: Directions to a route's start from S20
+
+Riders load a route and then need to drive to its start. Acme Ride has no car routing (OQ12), so S20's toolbar gets an
+icon that opens the rider's maps app with directions to the route's first point. Brian's choices: every route, Strava
+included (a recorded exception to PRD §8.12, Policy §5.10 risk accepted); no travel mode, so the maps app uses its own;
+an icon before Use Route, shown while recording.
+
+- [x] `RouteDetailFeature.directionsURL(to:)`: the unified Maps URL `maps.apple.com/directions?destination=lat,lon`
+- [x] `directionsToStartTapped` opens it through `openURL` at `coordinates.first`; nothing without geometry
+- [x] Toolbar button (`arrow.triangle.turn.up.right.diamond`, "Directions to Start"), disabled until the polyline loads
+- [x] Tests: opens the start, opens nothing without geometry, URL format; a Strava route opens it too
+- [x] UX.md §S20, PRD §8.12 exception, §12 Privacy, revision 0.6.45
+- [x] Build (build-for-testing, no new diagnostics)
+- [x] Brian ran it (verified)
+- [x] `RouteDetailFeatureTests`, `StravaRouteScreensTests`, `RouteDetailSnapshotTests` (references should not move)
+
+### Review
+
+- 48 tests pass, the 4 new ones among them. The 12 `RouteDetailSnapshotTests` references are unchanged: the harness
+  hides the bar, so the toolbar isn't drawn.
+- Not verified: whether `maps.apple.com/directions` reaches a default navigation app chosen in the EU or Japan.

@@ -185,6 +185,20 @@ struct StravaRouteScreensTests {
         #expect(store.state.isAwaitingStravaRefetch)
     }
 
+    @Test("S20 offers directions to a Strava route's start too (Brian, #736)")
+    func s20StravaDirections() async throws {
+        let detail = Self.strava()
+        let store = makeDetailStore(detail)
+        let opened = LockIsolated<[URL]>([])
+        store.dependencies.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
+        await store.send(.task)
+        await store.finish()
+        await store.send(.directionsToStartTapped)
+        await store.finish()
+        let start = try #require(detail.coordinates.first)
+        #expect(opened.value == [RouteDetailFeature.directionsURL(to: start)])
+    }
+
     @Test("A Strava route under a day old isn't fetched again")
     func s20FreshNoFetch() async {
         let detail = Self.strava(age: 3_600)

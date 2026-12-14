@@ -144,6 +144,15 @@ struct RouteDetailList<MapHeader: View>: View {
             ToolbarItem(placement: .principal) {
                 MapHeaderToolbarTitle(title: store.summary.name, isShown: isTitleUnderToolbar)
             }
+            // Driving to the start is the maps app's job (#736). Kept while recording, unlike Use
+            // Route: it changes nothing about the ride. Off until there is a start to go to.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { store.send(.directionsToStartTapped) } label: {
+                    Label("Directions to Start", systemImage: "arrow.triangle.turn.up.right.diamond")
+                }
+                .labelStyle(.iconOnly)
+                .disabled(store.coordinates.isEmpty)
+            }
             if !isUseRouteHidden {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Styled like Start Ride, the other way into the same sheet.
