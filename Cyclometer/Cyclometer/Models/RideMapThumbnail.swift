@@ -161,7 +161,7 @@ enum RideMapThumbnail {
     @discardableResult
     static func capture(rideId: UUID) async throws -> Bool {
         @Dependency(\.persistenceClient) var persistenceClient
-        @Dependency(\.mapSnapshotClient) var mapSnapshotClient
+        let mapSnapshotClient = Dependency(\.mapSnapshotClient).wrappedValue  // A `let` for the `async let`s (#728).
         let segments = drawableSegments(try await persistenceClient.fetchTrackPoints(rideId))
         guard !segments.isEmpty else { return false }
         let mapRect = mapRect(for: segments)

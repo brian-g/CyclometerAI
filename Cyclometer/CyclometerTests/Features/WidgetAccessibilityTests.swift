@@ -741,5 +741,5 @@ private enum AccessibilityAutomation {
 private extension NSObject {
     /// Through a plain `Bool`: `#expect(!element.accessibilityTraits.contains(.button))` failed while
     /// its own expansion showed `contains → false`, so the macro's reading of the traits can't be trusted.
-    var isButton: Bool { accessibilityTraits.contains(.button) }
+    @MainActor var isButton: Bool { accessibilityTraits.contains(.button) }
 }

@@ -26,7 +26,7 @@ struct AverageSpeedDashboardWidget: DashboardWidget {
     /// reading, paused or not, but the average only gains (and trims) on moving ticks — so after a
     /// long stop its oldest samples would stretch the shared time axis past the watermark (#140
     /// review). Trimming to the watermark's oldest reading keeps one window for both.
-    static func plottedSeries(
+    nonisolated static func plottedSeries(
         speed: [SpeedSample],
         average: [SpeedSample]
     ) -> (speed: [SpeedSample], average: [SpeedSample]) {

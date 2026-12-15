@@ -12,6 +12,7 @@ import ComposableArchitecture
 /// In a key window: the sheet's close button is glass, which renders blank offscreen.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class StravaSegmentsSheetSnapshotTests: XCTestCase {
 
     private let device = ViewImageConfig(

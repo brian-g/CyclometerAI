@@ -9,6 +9,7 @@ import SwiftUI
 ///
 /// The wiggle is a separate modifier and isn't applied here: each capture would catch a different
 /// angle.
+@MainActor
 final class DashboardEditChromeSnapshotTests: XCTestCase {
 
     // A factory 1×1 cell is about 201×96 on iPhone 17 Pro: two of them, over a full-width 2×1.

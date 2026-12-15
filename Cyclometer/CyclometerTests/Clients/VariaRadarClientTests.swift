@@ -1,6 +1,6 @@
 import Testing
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 @testable import Cyclometer
 
 private let radarServiceUUID = CBUUID(string: "6A4E3200-667B-11E3-949A-0800200C9A66")
@@ -127,7 +127,7 @@ struct VariaRadarIntegrationTests {
     /// *between* connect and disconnect is what BLE.md §5.0 is about — a separate
     /// `LockIsolated` per endpoint can only show that each was called, which is what let
     /// two ordering races through review on #67.
-    private enum BLECall: Equatable {
+    private enum BLECall: Equatable, Sendable {
         case startScanning([CBUUID])
         case stopScanning([CBUUID])
         case connect(UUID)

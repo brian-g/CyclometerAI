@@ -429,6 +429,7 @@ struct RideMapView: View {
 
 /// S15 already pushed on the Rides tab's own stack, as the app hosts it: the Route row is a
 /// `NavigationLink(state:)`, which reports "not presentable" in a plain `NavigationStack` (#426).
+@MainActor
 private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.Sensors = .all,
                                notes: String = "", strava: RideDetailPreview.Strava? = nil) -> some View {
     let summary = RideListSummary(id: UUID(), title: "River Loop", startedAt: .now.addingTimeInterval(-86_400),

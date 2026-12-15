@@ -17,6 +17,7 @@ import ComposableArchitecture
 /// for #632). Not drawn that way here, for the cold-start race key-window snapshots have.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideDetailSyncedToSnapshotTests: XCTestCase {
 
     private let device = ViewImageConfig(

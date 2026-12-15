@@ -57,7 +57,7 @@ enum HealthKitStore {
 /// not used. Max HR comes from the 220 − age estimate built on the `dateOfBirth`
 /// characteristic, or from manual entry (PRD §8.5, §9.4). A stub promising otherwise
 /// stood here until #96 and misled the plan for that issue.
-struct HealthKitClient {
+struct HealthKitClient: Sendable {
     var requestAuthorization:  @Sendable () async throws -> Void
     var fetchRestingHeartRate: @Sendable () async throws -> Int?
     /// For the 220 − age max estimate. `nil` when the rider has not set one.

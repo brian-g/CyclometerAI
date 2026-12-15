@@ -1,5 +1,5 @@
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import Foundation
 import Testing
 @testable import Cyclometer

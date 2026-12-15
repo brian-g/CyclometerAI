@@ -259,6 +259,8 @@ func allowStrayCallsToLand() async {
 /// window a BLE client has after deciding under its lock and before the call lands. The CSC
 /// suite holds a `connect` there (a ladder rung or `setRoles` racing a slot change); the scan
 /// ordering tests hold a `stopScanning` (#586). Unarmed it passes every call straight through.
+///
+/// `@unchecked Sendable`: `lock` guards `armed`, `opened` and `held`; the rest are Sendable `let`s.
 final class CallGate: @unchecked Sendable {
     private let lock = NSLock()
     private var armed = false

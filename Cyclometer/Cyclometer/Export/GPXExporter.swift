@@ -45,7 +45,9 @@ enum GPXExporter {
     /// In tests that means the first client to reach this export is retained forever, holding
     /// its `ModelContainer` open on a store file the test then deletes (#242).
     static func fetchInputs(rideId: UUID) async throws -> Inputs {
-        @Dependency(\.persistenceClient) var persistenceClient
+        // A `let`, not a local `@Dependency`: the `async let`s below would send the wrapper's
+        // storage, a `var`, across isolation (#728). Still read here, at call time.
+        let persistenceClient = Dependency(\.persistenceClient).wrappedValue
         // fetchTrackPoints (CoreData) is independent of the other two, which both
         // route through RidePersistenceActor and so serialize against each other
         // regardless — but letting it overlap still saves latency on a long ride's
@@ -84,6 +86,7 @@ enum GPXExporter {
         trackPoints: [TrackPointDTO],
         vehiclePassEvents: [VehiclePassEventDTO]
     ) -> String {
+        let time = timeFormatter()
         var xml = """
         <?xml version="1.0" encoding="UTF-8"?>
         <gpx version="1.1"
@@ -100,14 +103,14 @@ enum GPXExporter {
 
           <metadata>
             <name>\(filenameStem(for: ride.startedAt))</name>
-            <time>\(isoString(ride.startedAt))</time>
+            <time>\(time.string(from: ride.startedAt))</time>
           </metadata>
 
 
         """
 
         for event in vehiclePassEvents {
-            xml += wptXML(for: event)
+            xml += wptXML(for: event, time: time)
         }
 
         xml += "  <trk>\n"
@@ -123,7 +126,7 @@ enum GPXExporter {
         for segment in TrackPointDTO.segments(of: trackPoints) {
             xml += "    <trkseg>\n\n"
             for point in segment {
-                xml += trkptXML(for: point)
+                xml += trkptXML(for: point, time: time)
             }
             xml += "    </trkseg>\n"
         }
@@ -170,9 +173,9 @@ enum GPXExporter {
 
     // MARK: - Element builders
 
-    private static func wptXML(for event: VehiclePassEventDTO) -> String {
+    private static func wptXML(for event: VehiclePassEventDTO, time: ISO8601DateFormatter) -> String {
         var xml = "  <wpt lat=\"\(coordinate(event.latitude))\" lon=\"\(coordinate(event.longitude))\">\n"
-        xml += "    <time>\(isoString(event.timestamp))</time>\n"
+        xml += "    <time>\(time.string(from: event.timestamp))</time>\n"
         xml += "    <name>Vehicle Pass</name>\n"
         xml += "    <type>vehiclePass</type>\n"
         xml += "    <extensions>\n"
@@ -188,14 +191,14 @@ enum GPXExporter {
         return xml
     }
 
-    private static func trkptXML(for point: TrackPointDTO) -> String {
+    private static func trkptXML(for point: TrackPointDTO, time: ISO8601DateFormatter) -> String {
         var xml = "      <trkpt lat=\"\(coordinate(point.latitude))\" lon=\"\(coordinate(point.longitude))\">\n"
         // Absent rather than a guess when CoreLocation marked the altitude invalid (#303);
         // GPX makes `<ele>` optional.
         if let altitude = point.altitudeMeters {
             xml += "        <ele>\(decimal1(altitude))</ele>\n"
         }
-        xml += "        <time>\(isoString(point.timestamp))</time>\n"
+        xml += "        <time>\(time.string(from: point.timestamp))</time>\n"
 
         let hasBiometrics =
             point.heartRateBPM != nil || point.cadenceRPM != nil || point.speedMPS != nil
@@ -249,8 +252,6 @@ enum GPXExporter {
     private static func coordinate(_ value: Double) -> String { String(format: "%.7f", value) }
     private static func decimal1(_ value: Double) -> String { String(format: "%.1f", value) }
 
-    private static func isoString(_ date: Date) -> String { isoFormatter.string(from: date) }
-
     private static func filenameStem(for date: Date) -> String {
         "AcmeRide_\(filenameFormatter.string(from: date))"
     }
@@ -279,11 +280,15 @@ enum GPXExporter {
     /// export them with the same `<time>`, and a reader deriving speed from time deltas
     /// divides by zero. `xsd:dateTime` allows the fraction. `<metadata>` gets it too, so the
     /// document has one time format.
-    private static let isoFormatter: ISO8601DateFormatter = {
+    ///
+    /// One per document, not a shared `static`: `ISO8601DateFormatter` isn't `Sendable` (#728).
+    /// Not `Date.ISO8601FormatStyle` either: that truncates to the millisecond where this
+    /// rounds, and would move half of every export's `<time>`s by 1 ms.
+    private static func timeFormatter() -> ISO8601DateFormatter {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
-    }()
+    }
 
     /// Device-local time zone — this filename is rider-facing (Files app), unlike the
     /// UTC `<time>` elements inside the document. Locale/calendar are pinned to

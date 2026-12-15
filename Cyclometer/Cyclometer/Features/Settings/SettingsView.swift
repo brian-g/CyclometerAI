@@ -324,6 +324,7 @@ private struct AboutSection: View {
 // HealthKit and ActivityKit are stubbed: neither has a `previewValue`, and `.task` reads both.
 // The CSC client is too: committing a circumference pushes it to the sensor. And the screen
 // client: dragging the Auto-dim slider sets the backlight.
+@MainActor
 private func previewStore(
     isSystemLiveActivityEnabled: Bool = true,
     isAutoDimEnabled: Bool = true,

@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// W9 — Directions (#200), at both of its sizes, with a turn ahead and with no route.
+@MainActor
 final class DirectionsWidgetSnapshotTests: XCTestCase {
 
     /// The widget's content — the three things W9 can show.

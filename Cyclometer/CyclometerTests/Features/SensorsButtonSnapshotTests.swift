@@ -5,6 +5,7 @@ import SwiftUI
 
 /// The ride toolbar's Sensors button (#464, #466) on the dashboard background, by what it counts.
 /// With nothing to count the button isn't drawn at all, which `SensorHealthFeatureTests` pins.
+@MainActor
 final class SensorsButtonSnapshotTests: XCTestCase {
 
     private let canvas: SwiftUISnapshotLayout = .fixed(width: 120, height: 120)

@@ -13,6 +13,7 @@ import SwiftUI
 /// The wind map (#561) is a live `Map`, which can't be pixel-snapshotted reproducibly: a placeholder
 /// of the same height takes its place, and the reference pins everything around it. What the map
 /// draws is pinned by `WindSamplingTests` and `WindArrowGeometryTests`.
+@MainActor
 final class WeatherSheetSnapshotTests: XCTestCase {
 
     private let canvas: SwiftUISnapshotLayout = .fixed(width: 402, height: 600)

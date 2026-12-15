@@ -3,6 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import Cyclometer
 
+@MainActor
 final class SpeedWidgetSnapshotTests: XCTestCase {
 
     // Grid slot W1 receives in the factory default: 393×200pt.

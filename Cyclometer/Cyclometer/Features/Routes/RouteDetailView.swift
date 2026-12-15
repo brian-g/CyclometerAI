@@ -348,6 +348,7 @@ struct RouteHeaderMap: View {
 
 /// S20 already pushed on the Routes tab's own stack, as the app hosts it: a Previous Rides row is a
 /// `NavigationLink(state:)`, which reports "not presentable" in a plain `NavigationStack` (#426).
+@MainActor
 private func routeDetailPreview(_ route: RouteSummary, persistenceClient: PersistenceClient,
                                 weatherClient: WeatherClient = .previewAtNow,
                                 networkStatus: NetworkStatusClient = .previewValue) -> some View {

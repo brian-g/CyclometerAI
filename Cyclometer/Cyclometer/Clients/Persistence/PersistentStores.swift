@@ -54,7 +54,7 @@ extension SharedKey where Self == InMemoryKey<PersistentStoreStatus>.Default {
 /// replace them in place without a relaunch (#206). Every client call reads the current set
 /// once and then runs on it. A call already running when a reset lands finishes on the
 /// stand-in it started on.
-final class PersistentStores: @unchecked Sendable {
+final class PersistentStores: Sendable {
     private struct Current {
         var history: SwiftDataStack
         var tracks: CoreDataStack

@@ -3,6 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import Cyclometer
 
+@MainActor
 final class DistanceWidgetSnapshotTests: XCTestCase {
 
     // Grid slot a 1×1 receives: half-width single row, 196×96.

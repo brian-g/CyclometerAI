@@ -11,6 +11,7 @@ import ComposableArchitecture
 /// numbers behind the screen are pinned by `RideSummaryFeatureTests`.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideSummarySnapshotTests: XCTestCase {
 
     /// `RideDetailSnapshotTests`' device, tall enough for every section.

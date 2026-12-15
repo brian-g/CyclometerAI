@@ -129,6 +129,7 @@ private struct RankBadge: View {
 
 // MARK: - Previews
 
+@MainActor
 private func sheetPreview(_ efforts: [StravaSegmentEffort], unit: UnitSystem = .imperial) -> some View {
     StravaSegmentsSheet(
         store: Store(initialState: StravaSegmentsFeature.State(

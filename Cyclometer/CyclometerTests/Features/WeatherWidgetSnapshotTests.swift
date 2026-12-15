@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// #150 — W10 Weather: the wind with its arrow, the 2×1's temperature, and the rain state.
+@MainActor
 final class WeatherWidgetSnapshotTests: XCTestCase {
 
     private func makeWeather(

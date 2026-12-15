@@ -268,6 +268,7 @@ extension SpeedSample {
 
 // MARK: - Previews
 
+@MainActor
 private func addWidgetPreviewStore(
     collapsed: Set<WidgetCategory> = [],
     pairedRoles: [SensorRole] = SensorRole.allCases

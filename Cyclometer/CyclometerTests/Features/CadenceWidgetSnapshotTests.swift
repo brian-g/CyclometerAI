@@ -3,6 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import Cyclometer
 
+@MainActor
 final class CadenceWidgetSnapshotTests: XCTestCase {
 
     // W5 grid slots: 2×1 = full row (393×96), 1×1 = half row (196×96).

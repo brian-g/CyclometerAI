@@ -5,6 +5,7 @@ import SwiftUI
 
 /// #309 — the ride's Live Activity on the Lock Screen (S22). The view is hosted on the card the
 /// activity's background tint draws, over a stand-in wallpaper, so translucency shows.
+@MainActor
 final class RideLockScreenSnapshotTests: XCTestCase {
 
     // Sketch's card: 378pt wide on a 402pt Lock Screen.

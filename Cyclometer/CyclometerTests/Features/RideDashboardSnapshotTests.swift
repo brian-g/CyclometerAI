@@ -12,6 +12,7 @@ import ComposableArchitecture
 /// would catch a different angle, and Reduce Motion can't be set from outside.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideDashboardSnapshotTests: XCTestCase {
 
     /// iPhone 17 Pro, full screen: the dashboard is a `fullScreenCover`.

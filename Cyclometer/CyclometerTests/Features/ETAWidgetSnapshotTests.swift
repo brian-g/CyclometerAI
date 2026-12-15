@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// #461 — W20 ETA, on a fixed clock: 15:42 UTC, in a US locale on its 12- or 24-hour cycle.
+@MainActor
 final class ETAWidgetSnapshotTests: XCTestCase {
 
     // Grid slot a 1×1 receives: half-width single row, 196×96.
