@@ -156,6 +156,7 @@ struct AppFeatureTests {
             $0.variaRadarClient = .testValue
             $0.locationClient = .testValue
             $0.hapticsClient = .testValue
+            $0.persistenceClient.finalizeRide = { _, _, _, _, _ in }
         }
         store.exhaustivity = .off
 

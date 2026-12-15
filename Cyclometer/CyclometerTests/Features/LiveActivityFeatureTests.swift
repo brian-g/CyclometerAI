@@ -454,6 +454,7 @@ struct LiveActivityFeatureTests {
         let calls = LockIsolated<[Call]>([])
         let clock = TestClock()
         let store = Self.makeAppStore(clock: clock, calls: calls)
+        store.dependencies.persistenceClient.finalizeRide = { _, _, _, _, _ in }
 
         await store.send(.activeRide(.task))
         await store.receive(\.activeRide.liveActivity.started)
@@ -474,6 +475,7 @@ struct LiveActivityFeatureTests {
     func finishCancelsTheWait() async {
         let calls = LockIsolated<[Call]>([])
         let store = Self.makeAppStore(clock: TestClock(), calls: calls)
+        store.dependencies.persistenceClient.finalizeRide = { _, _, _, _, _ in }
         let cancelled = LockIsolated<Bool?>(nil)
         store.dependencies.liveActivityClient.ended = {
             cancelled.setValue(false)

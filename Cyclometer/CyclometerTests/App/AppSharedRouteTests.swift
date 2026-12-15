@@ -206,6 +206,7 @@ struct AppSharedRouteTests {
         let (store, _) = makeStore(connected: true, inbox: nil) {
             $0.rideSummary = RideSummaryFeature.State(rideId: UUID())
         }
+        store.dependencies.healthKitClient.deleteWorkout = { _ in }
 
         // Older than the inbox's ten minutes by the time S10 closes: a ride can take hours.
         await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {

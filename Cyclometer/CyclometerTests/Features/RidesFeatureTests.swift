@@ -129,6 +129,7 @@ struct RidesFeatureTests {
             var client = PersistenceClient.mock(rides: [ride])
             client.deleteRide = { _ in throw PersistenceError.rideNotFound }
             $0.persistenceClient = client
+            $0.healthKitClient.deleteWorkout = { _ in }
         }
 
         await store.send(.deleteRecordedRide(ride.id)) {
@@ -301,6 +302,7 @@ struct RidesFeatureTests {
             client.fetchRideIdsMissingMapThumbnail = { captured.value ? [] : [ride.id] }
             client.saveRideMapThumbnail = { _, _, _ in captured.setValue(true) }
             $0.persistenceClient = client
+            $0.healthKitClient.deleteWorkout = { _ in }
             $0.mapSnapshotClient = MapSnapshotClient { _, _, _, _ in Self.png }
         }
         store.exhaustivity = .off(showSkippedAssertions: false)
@@ -328,6 +330,7 @@ struct RidesFeatureTests {
             client.fetchRideIdsMissingMapThumbnail = { captured.value ? [] : [ride.id] }
             client.saveRideMapThumbnail = { _, _, _ in captured.setValue(true) }
             $0.persistenceClient = client
+            $0.healthKitClient.deleteWorkout = { _ in }
             // Holds the first render until the delete has gone through.
             $0.mapSnapshotClient = MapSnapshotClient { _, _, _, style in
                 if style == .light {

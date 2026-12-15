@@ -212,15 +212,24 @@ struct PersistenceClientTests {
         #expect(try await client.fetchRoutes().isEmpty)
         #expect(try await client.fetchRoute(UUID()) == nil)
         #expect(try await client.fetchRouteRides(UUID()).isEmpty)
-        try await client.deleteRoute(UUID())
         try await client.createRide(UUID(), Date(), nil)
         let update = RideSummaryUpdate(rideId: UUID(), durationSeconds: 0, distanceMeters: 0, averageSpeedMPS: 0, maxSpeedMPS: 0)
         try await client.updateRideSummary(update)
-        try await client.finalizeRide(UUID(), Date(), update, nil, true)
         try await client.appendVehiclePassEvents([VehiclePassEventDTO(
             rideId: UUID(), timestamp: Date(), latitude: 0, longitude: 0,
             alertLevelAtPass: .clear, riderSpeedKph: 0, estimatedPassSpeedKph: nil
         )])
+    }
+
+    @Test("testValue fails a test that ends, deletes or rewrites ride data without stubbing it (#727)")
+    func testValueFailsUnstubbedRideDataWrites() async {
+        let client = PersistenceClient.testValue
+        let update = RideSummaryUpdate(rideId: UUID(), durationSeconds: 0, distanceMeters: 0, averageSpeedMPS: 0, maxSpeedMPS: 0)
+        await withKnownIssue { try await client.finalizeRide(UUID(), Date(), update, nil, true) }
+        await withKnownIssue { try await client.finalizeRideWithoutWorkout(UUID(), Date(), update) }
+        await withKnownIssue { try await client.deleteRide(UUID()) }
+        await withKnownIssue { try await client.deleteRoute(UUID()) }
+        await withKnownIssue { try await client.replaceRideGPX(UUID(), Data()) }
     }
 
     @Test("mock returns exactly what it is scripted with, and reports flushed points")
