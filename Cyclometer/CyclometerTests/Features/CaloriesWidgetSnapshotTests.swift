@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// #465 — W23 Active Calories: no body mass, early in a ride, and a long ride.
+@MainActor
 final class CaloriesWidgetSnapshotTests: XCTestCase {
 
     // Grid slot a 1×1 receives: half-width single row, 196×96.

@@ -16,6 +16,7 @@ import ComposableArchitecture
 ///
 /// Skipped in CI with the other snapshot suites — references recorded against a local
 /// simulator (see `.github/workflows/tests.yml`).
+@MainActor
 final class StartSheetSnapshotTests: XCTestCase {
 
     /// Full sheet width. `.sizeThatFits` would collapse the `List`.

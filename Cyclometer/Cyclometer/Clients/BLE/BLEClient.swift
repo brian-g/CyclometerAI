@@ -157,8 +157,10 @@ extension DependencyValues {
 
 /// Manages a single CBCentralManager and fans out events to all active subscribers.
 ///
-/// `@unchecked Sendable`: thread safety is enforced manually — `bleQueue` for all
-/// CoreBluetooth operations and peripheral storage; `lock` for subscriber management.
+/// `@unchecked Sendable`, guarded by hand (checked for #728):
+/// - `bleQueue` confines `_manager`, `discovered`, `connectionOwners` and `requestedServices`.
+///   The manager delivers every delegate callback on it.
+/// - `lock` guards `subscribers`, `nextSubscriberID` and `authContinuation`.
 private final class BLECentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate, @unchecked Sendable {
 
     static let shared = BLECentral()

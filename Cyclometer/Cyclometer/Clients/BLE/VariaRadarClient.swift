@@ -1,5 +1,5 @@
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import os
 
 // Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
@@ -239,7 +239,10 @@ extension DependencyValues {
 
 /// Manages the BLE connection lifecycle for a single Varia radar peripheral,
 /// including reconnection with exponential backoff on unexpected disconnect.
-/// Follows the same @unchecked Sendable + NSLock pattern as BLECentral / HRClientState.
+///
+/// `@unchecked Sendable`, guarded by hand (checked for #728): `lock` guards every `var`, the frame
+/// counters, `slotByWireID` and `reconnectTask` included, and `...Locked` members must be called
+/// holding it. `bleClient` and `clock` are immutable Sendable `let`s.
 private final class RadarClientState: @unchecked Sendable {
     private let bleClient: BLEClient
     private let clock: any Clock<Duration>

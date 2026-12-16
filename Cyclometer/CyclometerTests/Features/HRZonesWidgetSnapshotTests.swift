@@ -5,6 +5,7 @@ import SwiftUI
 
 /// W12 HR Zones (#145): Design.sketch "W12 - Zones" at 1×1 — a donut beside the time in each zone,
 /// the current zone bold — and the same with zone names at 2×1.
+@MainActor
 final class HRZonesWidgetSnapshotTests: XCTestCase {
 
     private let canvas2x1: SwiftUISnapshotLayout = .fixed(width: 393, height: 96)

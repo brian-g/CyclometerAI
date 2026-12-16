@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// #461 — W19 Distance Remaining.
+@MainActor
 final class DistanceRemainingWidgetSnapshotTests: XCTestCase {
 
     // Grid slot a 1×1 receives: half-width single row, 196×96.

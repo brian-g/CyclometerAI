@@ -1,6 +1,6 @@
 import Testing
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 @testable import Cyclometer
 
 private let cscServiceUUID     = CBUUID(string: "1816")

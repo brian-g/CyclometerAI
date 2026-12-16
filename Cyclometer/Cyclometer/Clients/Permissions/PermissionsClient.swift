@@ -184,8 +184,9 @@ extension DependencyValues {
 /// contact lives in `PermissionProbes` (#117) — apart from Bluetooth, which is delegated
 /// to `BLEClient` because that type owns the app's only `CBCentralManager`.
 ///
-/// `@unchecked Sendable`: thread safety is enforced manually — `lock` guards the
-/// subscriber table, and every framework call is confined to a probe.
+/// `@unchecked Sendable`, guarded by hand (checked for #728): `lock` guards the subscriber table,
+/// `lastKnown` and `observationTask`. Framework calls go through the Sendable `probes` and
+/// `bleClient`.
 private final class PermissionsLiveState: NSObject, @unchecked Sendable {
 
     private let bleClient: BLEClient

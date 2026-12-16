@@ -10,6 +10,7 @@ import SwiftUI
 /// `RideDetailSyncedToSnapshotTests`'.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideDetailStravaSegmentsSnapshotTests: XCTestCase {
 
     private let device = ViewImageConfig(

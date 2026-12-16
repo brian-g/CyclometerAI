@@ -12,6 +12,7 @@ import ComposableArchitecture
 /// these states belongs to `AccountsFeatureTests`.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class StravaAccountSnapshotTests: XCTestCase {
 
     /// Same device as `SettingsSnapshotTests`.

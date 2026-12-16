@@ -12,6 +12,7 @@ import SwiftUI
 /// for the glass to settle.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class ShareRouteSnapshotTests: XCTestCase {
 
     /// A sheet, as the share sheet presents the extension: no status bar above it. The canvas is

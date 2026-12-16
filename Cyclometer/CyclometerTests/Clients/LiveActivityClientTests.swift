@@ -1,4 +1,4 @@
-import ActivityKit
+@preconcurrency import ActivityKit
 import ComposableArchitecture
 import Foundation
 import Testing

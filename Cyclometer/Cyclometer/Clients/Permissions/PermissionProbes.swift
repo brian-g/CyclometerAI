@@ -46,9 +46,8 @@ struct PermissionProbes: Sendable {
 
 /// Holds the framework objects the live probes need for the process lifetime.
 ///
-/// `@unchecked Sendable` for the reason `PermissionsLiveState` carries it: neither
-/// `HKHealthStore` nor `CMMotionActivityManager` is `Sendable`, and access to both is
-/// confined to the closures below.
+/// `@unchecked Sendable` for `motionManager`: `CMMotionActivityManager` isn't `Sendable`, and only
+/// `requestMotion`'s one-shot query uses it. `healthStore` is `Sendable` (checked for #728).
 private final class LiveFrameworkHandles: @unchecked Sendable {
     let healthStore = HealthKitStore.shared
     /// Retained deliberately: `queryActivityStarting` calls its handler asynchronously,

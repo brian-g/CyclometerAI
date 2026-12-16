@@ -21,9 +21,12 @@ extension MapSnapshotClient: DependencyKey {
     static let liveValue = MapSnapshotClient { mapRect, segments, stroke, style in
         // The base map is rendered for these traits and cannot adapt afterwards, which is why
         // a ride stores one image per appearance.
-        let traits = UITraitCollection { traits in
-            traits.displayScale = RideMapThumbnail.scale
-            traits.userInterfaceStyle = style
+        // Built on the main actor: `UIMutableTraits`' setters are isolated to it (#728).
+        let traits = await MainActor.run {
+            UITraitCollection { traits in
+                traits.displayScale = RideMapThumbnail.scale
+                traits.userInterfaceStyle = style
+            }
         }
         let options = MKMapSnapshotter.Options()
         options.mapRect = mapRect

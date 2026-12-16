@@ -373,9 +373,12 @@ enum ToneRenderer {
 // MARK: - Live Engine/Session State
 
 /// Owns the one `AVAudioEngine`/`AVAudioPlayerNode` pair for the app's lifetime and the
-/// `AVAudioSession` routing decision. Follows the same `@unchecked Sendable` + `NSLock`
-/// pattern as `BLECentral` / `RadarClientState` — engine attach/connect happens lazily
-/// on first play, not at construction.
+/// `AVAudioSession` routing decision. Engine attach/connect happens lazily on first play,
+/// not at construction.
+///
+/// `@unchecked Sendable`, guarded by hand (checked for #728): `lock` guards every `var`, and every
+/// use of `engine`, `player` and the audio session happens under it. A tone's completion handler,
+/// on an audio thread, only resumes its continuation.
 private final class AudioEngineState: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()

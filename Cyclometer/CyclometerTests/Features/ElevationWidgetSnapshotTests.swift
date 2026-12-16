@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// W14 Ascent, W15 Descent, W16 Grade (1×1), W17 Elevation and W18 Route Elevation (2×1) (#387).
+@MainActor
 final class ElevationWidgetSnapshotTests: XCTestCase {
 
     // Grid slots: a 1×1 is half-width, a 2×1 full width, both one row of 96.

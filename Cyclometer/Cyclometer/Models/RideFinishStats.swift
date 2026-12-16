@@ -101,7 +101,7 @@ extension RideFinishStats {
     @discardableResult
     static func backfill() async -> Int {
         @Dependency(\.persistenceClient) var persistenceClient
-        @Dependency(\.healthKitClient) var healthKitClient
+        let healthKitClient = Dependency(\.healthKitClient).wrappedValue  // A `let` for the `async let`s (#728).
         @Dependency(\.altimeterClient) var altimeterClient
         let owed: [OwedFinishStats]
         do {

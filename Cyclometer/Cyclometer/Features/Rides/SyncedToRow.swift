@@ -107,6 +107,7 @@ private extension RideDetailFeature.SyncedTo.Capsule {
 
 // MARK: - Previews
 
+@MainActor
 private func syncedToPreview(_ syncedTo: RideDetailFeature.SyncedTo) -> some View {
     List {
         Section {

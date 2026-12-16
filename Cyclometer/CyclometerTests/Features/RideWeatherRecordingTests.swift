@@ -7,7 +7,7 @@ import ComposableArchitecture
 @MainActor
 @Suite("Ride weather recording")
 struct RideWeatherRecordingTests {
-    private static let start = Date(timeIntervalSince1970: 1_000_000)
+    private nonisolated static let start = Date(timeIntervalSince1970: 1_000_000)
     private static let samples = Array(RideWeatherSample.fixtureRide.prefix(3))
 
     @Test("The checkpoint a pause writes carries the weather recorded so far")

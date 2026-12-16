@@ -205,7 +205,7 @@ struct SpotlightIndexingTests {
 
     @Test("A refresh leaves an index stamped with this build, units and locale alone")
     func refreshSkipsCurrentIndex() async throws {
-        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .metric }
             let sink = RecordingSearchIndexSink()
@@ -220,7 +220,7 @@ struct SpotlightIndexingTests {
 
     @Test("A refresh rebuilds an unstamped index, or one in other units, and stamps it")
     func refreshRebuildsStaleIndex() async throws {
-        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .metric }
             for stale in [nil, SearchIndexStamp.current(unitSystem: .imperial)] {
@@ -239,7 +239,7 @@ struct SpotlightIndexingTests {
 
     @Test("A queued write clears the stamp before it runs, so a kill mid-write rebuilds next launch")
     func writeClearsStampUntilIdle() async throws {
-        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .metric }
             let sink = RecordingSearchIndexSink()
@@ -260,7 +260,7 @@ struct SpotlightIndexingTests {
     @Test("A failed write leaves the index unstamped until a rebuild succeeds")
     func failedWriteLeavesIndexUnstamped() async throws {
         struct ReadFailed: Error {}
-        try await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .metric }
             let sink = RecordingSearchIndexSink()

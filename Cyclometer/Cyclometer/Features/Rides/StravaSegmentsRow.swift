@@ -73,6 +73,7 @@ private struct MedalStrip: View {
 
 // MARK: - Previews
 
+@MainActor
 private func rowPreview(count: Int, prRanks: [Int], isProcessing: Bool = false) -> some View {
     List {
         Section {

@@ -4569,3 +4569,34 @@ Review:
 - Full `CyclometerTests` after the stubs: TEST SUCCEEDED; same test names as the first run.
 - Not covered: `PersistenceClient.mock` and `HealthKitClient.mock` still default these writes to no-ops; the issue
   scopes this to `testValue`.
+
+---
+
+## #728 — Strict concurrency checking
+
+Baseline (complete checking, build-for-testing): 598 unique warnings — app 68 (≈63 concurrency), tests 528,
+share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
+
+- [x] `SWIFT_STRICT_CONCURRENCY = complete` at project level
+- [x] App warnings: CoreBluetooth/CoreData/AppIntents preconcurrency imports, GPX formatter, HealthKitClient Sendable,
+      `sending` sites, DashboardWidget static facts, MapSnapshot traits, HeroNumber, preview factories `@MainActor`
+- [x] `@unchecked Sendable`: drop where verifiable (PersistentStores, SwiftDataStack?, MockPermissionsBox → Mutex);
+      comment the rest with their guard, checked against every access
+- [x] Test warnings: CoreBluetooth imports, Sendable call enums, `@MainActor` snapshot suites, static fixtures
+- [x] Widgets + Share extensions → Swift 6
+- [ ] Build: zero concurrency warnings; hand over for a device run; full `CyclometerTests`
+
+### Review
+
+- Clean build-for-testing with complete checking: 0 concurrency warnings in all five targets (was 598). 22
+  pre-existing non-concurrency warnings remain: 14 trailing-closure labels, 5 deprecations, 2 redundant `#require`,
+  1 `var` → `let`.
+- Widgets and Share build in Swift 6 language mode.
+- `@unchecked Sendable`: app 13 → 9, tests 5 → 2. Dropped: PersistentStores, SwiftDataStack, CoreDataStack,
+  MockPermissionsBox (→ `Mutex`), FailingClock, NavigationPipelineTests.Harness, NonYieldingClock (→ `LockIsolated`).
+  Each one kept names its guard per `var`; every access was read against it — no data race found.
+- Deviations from the plan: GPX keeps `ISO8601DateFormatter`, one per document — `ISO8601FormatStyle` truncates
+  where it rounds, moving ~half of all `<time>`s by 1 ms. `SpotlightSearchIndexSink` became a stateless struct.
+  The location one-shot suite runs on the main actor.
+- Found by the audit, filed: #742 (an overlapping location request never returns). App target to Swift 6: #741.
+- Brian verified on device before the test run.

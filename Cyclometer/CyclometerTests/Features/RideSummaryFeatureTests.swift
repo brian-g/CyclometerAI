@@ -1081,15 +1081,14 @@ struct RideSummaryFlaggedSensorsTests {
 /// An immediate clock that never yields: a sleep moves `now` on and returns, or throws if the task
 /// is cancelled. For a loop of sleeps that must finish however busy the pool is (#665):
 /// `ImmediateClock` yields through `.background` tasks on every sleep.
-private final class NonYieldingClock: Clock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var current = ContinuousClock.now
+private final class NonYieldingClock: Clock, Sendable {
+    private let current = LockIsolated(ContinuousClock.now)
 
-    var now: ContinuousClock.Instant { lock.withLock { current } }
+    var now: ContinuousClock.Instant { current.value }
     var minimumResolution: Duration { .zero }
 
     func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration? = nil) async throws {
         try Task.checkCancellation()
-        lock.withLock { current = max(current, deadline) }
+        current.withValue { $0 = max($0, deadline) }
     }
 }

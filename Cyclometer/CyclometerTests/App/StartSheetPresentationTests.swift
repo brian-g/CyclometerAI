@@ -68,10 +68,10 @@ struct StartSheetPresentationTests {
         }
     }
 
-    private static let begun: [ScanCall] = [.begin(.speedCadence), .begin(.radar), .begin(.heartRate)]
-    private static let ended: [ScanCall] = [.end(.speedCadence), .end(.radar), .end(.heartRate)]
+    private nonisolated static let begun: [ScanCall] = [.begin(.speedCadence), .begin(.radar), .begin(.heartRate)]
+    private nonisolated static let ended: [ScanCall] = [.end(.speedCadence), .end(.radar), .end(.heartRate)]
     /// A ride starting tells CSC and radar before anything is released (#585).
-    private static let rideStarted: [ScanCall] = [.rideActive(.speedCadence, true), .rideActive(.radar, true)]
+    private nonisolated static let rideStarted: [ScanCall] = [.rideActive(.speedCadence, true), .rideActive(.radar, true)]
 
     /// Cancel, and the swipe-to-dismiss gesture, both arrive as `.dismiss`.
     @Test("Dismissing the sheet releases every scan it took")

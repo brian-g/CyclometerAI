@@ -153,11 +153,14 @@ struct LocationClientTests {
 ///
 /// What the one-shot actually risks is its continuation table: a waiter resumed twice traps, and
 /// one never resumed hangs forever.
+/// `@MainActor`, so the stub never leaves it: CoreLocation calls the manager and delivers to its
+/// delegate on the main queue, and `LocationManagerState` makes every manager call there.
+@MainActor
 @Suite("LocationManagerState — one-shot fix")
 struct LocationOneShotTests {
 
-    private static let fix = CLLocation(latitude: 43.0731, longitude: -89.4012)
-    private static let fixCoordinate = Coordinate(latitude: 43.0731, longitude: -89.4012)
+    private nonisolated static let fix = CLLocation(latitude: 43.0731, longitude: -89.4012)
+    private nonisolated static let fixCoordinate = Coordinate(latitude: 43.0731, longitude: -89.4012)
 
     /// Waits until the stub has received `count` `requestLocation()` calls. Each call is made in
     /// the same main-queue step that registers its waiter, so by then every waiter has been
@@ -170,7 +173,7 @@ struct LocationOneShotTests {
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
         let deadline = ContinuousClock.now + .seconds(30)
-        while await manager.requestLocationCalls < count {
+        while manager.requestLocationCalls < count {
             try #require(ContinuousClock.now < deadline,
                          "the stub never received \(count) requestLocation() calls",
                          sourceLocation: sourceLocation)
@@ -180,12 +183,12 @@ struct LocationOneShotTests {
 
     @Test("A request with no fix available resolves nil rather than hanging")
     func timeoutResolvesNil() async {
-        let manager = await StubLocationManager()
+        let manager = StubLocationManager()
         let state = LocationManagerState(makeManager: { manager })
 
         #expect(await state.currentCoordinate(timeout: .milliseconds(200)) == nil)
         // Answered by its timer, not by a cached fix: the request really went out.
-        #expect(await manager.requestLocationCalls == 1)
+        #expect(manager.requestLocationCalls == 1)
     }
 
     /// The two callbacks that answer every waiter at once through `drainOneShots`.
@@ -230,7 +233,7 @@ struct LocationOneShotTests {
     /// The ordering is what's pinned, not the lock: no timer runs concurrently with a drain here.
     @Test("Concurrent requests each get exactly one answer", arguments: DrainingCallback.allCases)
     func concurrentRequestsAllResolve(callback: DrainingCallback) async throws {
-        let manager = await StubLocationManager()
+        let manager = StubLocationManager()
         let state = LocationManagerState(makeManager: { manager })
         let pendingTimeout: Duration = .seconds(60)
         let start = ContinuousClock.now
@@ -265,7 +268,7 @@ struct LocationOneShotTests {
     /// load it could land mid-test (#590): the reason the suite runs on the stub.
     @Test("Asking for a one-shot leaves an active update stream running")
     func oneShotDoesNotDisturbAnActiveStream() async {
-        let manager = await StubLocationManager()
+        let manager = StubLocationManager()
         let state = LocationManagerState(makeManager: { manager })
 
         let stream = state.makeUpdateStream()
@@ -284,9 +287,9 @@ struct LocationOneShotTests {
 
         #expect(next?.coordinate == Coordinate(latitude: 43.0731, longitude: -89.4012),
                 "the one-shot finished a live update stream")
-        #expect(await manager.requestLocationCalls == 0,
+        #expect(manager.requestLocationCalls == 0,
                 "the one-shot requested a fix while streaming, which CoreLocation does not allow")
-        #expect(await manager.stopUpdatingLocationCalls == 0,
+        #expect(manager.stopUpdatingLocationCalls == 0,
                 "the one-shot stopped the manager's updates under a live stream")
     }
 
@@ -295,7 +298,7 @@ struct LocationOneShotTests {
     /// the waiter must be answered by the stream's first fix rather than its own timeout.
     @Test("A stream that starts after a one-shot's request answers the waiter with its first fix")
     func streamStartingAfterTheRequestAnswersTheWaiter() async throws {
-        let manager = await StubLocationManager()
+        let manager = StubLocationManager()
         let state = LocationManagerState(makeManager: { manager })
 
         // Long enough that only the stream's fix can answer it inside the test, and longer
@@ -319,7 +322,6 @@ struct LocationOneShotTests {
 /// so no fix and no denial ever come back. Callbacks are driven by calling the delegate
 /// directly. Authorization (`authorizationStatus`, `requestWhenInUseAuthorization()`) is not
 /// stubbed and still reaches CoreLocation.
-@MainActor
 private final class StubLocationManager: CLLocationManager {
     private(set) var requestLocationCalls = 0
     private(set) var stopUpdatingLocationCalls = 0

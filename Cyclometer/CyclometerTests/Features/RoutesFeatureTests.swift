@@ -561,8 +561,9 @@ struct RoutesFeatureTests {
     func shortcutsOverwriteIsLookedUpAgain() async {
         let route = Self.summary()
         // Shortcuts' Overwrite: the same id, imported again, no surface yet.
-        var overwritten = route
-        overwritten.importedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        var reimported = route
+        reimported.importedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let overwritten = reimported
         let library = LockIsolated([route])
         let lookups = LockIsolated(0)
         var client = PersistenceClient.mock(routeDetails: Self.surveyedDetail(route))

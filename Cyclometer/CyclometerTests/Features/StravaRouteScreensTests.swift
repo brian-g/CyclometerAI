@@ -9,7 +9,7 @@ import Testing
 @Suite("Strava routes across screens")
 struct StravaRouteScreensTests {
     private static let now = WeatherReading.fixtureNow
-    private static let fargo = Coordinate(latitude: 46.8772, longitude: -96.7898)
+    private nonisolated static let fargo = Coordinate(latitude: 46.8772, longitude: -96.7898)
 
     /// A cached Strava route with geometry, fetched `age` before `now`.
     private static func strava(_ id: String = "s-1", age: TimeInterval = 3_600) -> RouteDetail {

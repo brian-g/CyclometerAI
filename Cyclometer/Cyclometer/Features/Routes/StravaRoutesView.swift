@@ -224,6 +224,7 @@ private extension StravaRoutesFeature.State {
     ]
 }
 
+@MainActor
 private func previewList(_ state: StravaRoutesFeature.State,
                          accessory: StravaRoutesList.RowAccessory = .disclosure) -> some View {
     NavigationStack {

@@ -149,6 +149,7 @@ struct RouteDetailMap: View {
 
 // MARK: - Previews
 
+@MainActor
 private func routeMapPreview(_ coloring: RouteColoring) -> some View {
     let route = RouteSummary.previewRoutes[1]
     let coordinates = RouteDetail.previewRouteDetails[route.id]?.coordinates ?? []

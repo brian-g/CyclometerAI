@@ -113,6 +113,7 @@ struct RideDashboardView: View {
     }
 }
 
+@MainActor
 private func rideDashboardPreviewStore(
     initialState: ActiveRideFeature.State,
     reducer: () -> ActiveRideFeature

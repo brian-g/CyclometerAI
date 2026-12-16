@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("AppFeature — Strava cache expiry")
 struct StravaCacheExpiryTests {
-    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private nonisolated static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     @Test("Becoming active purges Strava data fetched more than seven days ago")
     func activePurges() async {

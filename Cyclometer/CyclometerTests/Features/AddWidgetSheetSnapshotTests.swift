@@ -10,6 +10,7 @@ import ComposableArchitecture
 /// snapshot stably. "collapsed" shows the Heart and Elevation sections collapsed.
 ///
 /// The sheet's toolbar isn't part of this: toolbars don't render in a hosted snapshot.
+@MainActor
 final class AddWidgetSheetSnapshotTests: XCTestCase {
 
     /// Tall enough for the whole catalog expanded, or with Heart and Elevation collapsed.

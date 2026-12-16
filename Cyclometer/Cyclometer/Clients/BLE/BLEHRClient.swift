@@ -1,5 +1,5 @@
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import os
 
 // Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
@@ -126,7 +126,10 @@ extension DependencyValues {
 // MARK: - Live implementation
 
 /// Manages the BLE connection lifecycle for a single HR peripheral.
-/// Follows the same @unchecked Sendable + NSLock pattern as BLECentral.
+///
+/// `@unchecked Sendable`, guarded by hand (checked for #728): `lock` guards every `var`,
+/// `scanCalls` and `bpmLogGate` included, and `...Locked` members must be called holding it.
+/// `bleClient` is an immutable Sendable `let`.
 private final class HRClientState: @unchecked Sendable {
     private let bleClient: BLEClient
     /// Who we are currently talking to.

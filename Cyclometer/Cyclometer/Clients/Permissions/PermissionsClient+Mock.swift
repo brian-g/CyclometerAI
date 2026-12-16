@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Foundation
+import Synchronization
 
 extension PermissionsClient {
 
@@ -29,37 +30,40 @@ extension PermissionsClient {
     }
 }
 
-/// `@unchecked Sendable`: a single `NSLock` guards every stored property.
-private final class MockPermissionsBox: @unchecked Sendable {
+/// Its state lives in a `Mutex`, so none of it can be read outside the lock (#728).
+private final class MockPermissionsBox: Sendable {
 
-    private var states: [PermissionDomain: PermissionState]
-    private var subscribers: [Int: AsyncStream<PermissionChange>.Continuation] = [:]
-    private var nextID = 0
-    private let lock = NSLock()
+    private struct State {
+        var states: [PermissionDomain: PermissionState]
+        var subscribers: [Int: AsyncStream<PermissionChange>.Continuation] = [:]
+        var nextID = 0
+    }
+
+    private let state: Mutex<State>
 
     init(initial: [PermissionDomain: PermissionState]) {
         var seeded: [PermissionDomain: PermissionState] = [:]
         for domain in PermissionDomain.allCases {
             seeded[domain] = initial[domain] ?? .notDetermined
         }
-        states = seeded
+        state = Mutex(State(states: seeded))
     }
 
     func status(for domain: PermissionDomain) -> PermissionState {
-        lock.withLock { states[domain] ?? .notDetermined }
+        state.withLock { $0.states[domain] ?? .notDetermined }
     }
 
     func request(
         _ domain: PermissionDomain,
         answer: @Sendable (PermissionDomain) -> PermissionState
     ) -> PermissionState {
-        let current = lock.withLock { states[domain] ?? .notDetermined }
+        let current = state.withLock { $0.states[domain] ?? .notDetermined }
         guard current == .notDetermined else { return current }
 
         let resolved = answer(domain)
-        let observers = lock.withLock { () -> [AsyncStream<PermissionChange>.Continuation] in
-            states[domain] = resolved
-            return Array(subscribers.values)
+        let observers = state.withLock { state -> [AsyncStream<PermissionChange>.Continuation] in
+            state.states[domain] = resolved
+            return Array(state.subscribers.values)
         }
         for o in observers { o.yield(PermissionChange(domain: domain, state: resolved)) }
         return resolved
@@ -69,19 +73,19 @@ private final class MockPermissionsBox: @unchecked Sendable {
         let (stream, continuation) = AsyncStream<PermissionChange>.makeStream()
         // Register and replay under one lock acquisition, so a change landing mid-setup
         // is either in the replay or in the stream — never dropped between the two.
-        let id = lock.withLock { () -> Int in
-            let current = nextID
-            nextID += 1
-            subscribers[current] = continuation
+        let id = state.withLock { state -> Int in
+            let current = state.nextID
+            state.nextID += 1
+            state.subscribers[current] = continuation
             for domain in PermissionDomain.allCases {
                 continuation.yield(
-                    PermissionChange(domain: domain, state: states[domain] ?? .notDetermined)
+                    PermissionChange(domain: domain, state: state.states[domain] ?? .notDetermined)
                 )
             }
             return current
         }
         continuation.onTermination = { [weak self] _ in
-            _ = self?.lock.withLock { self?.subscribers.removeValue(forKey: id) }
+            _ = self?.state.withLock { $0.subscribers.removeValue(forKey: id) }
         }
         return stream
     }

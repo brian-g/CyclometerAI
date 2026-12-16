@@ -1,5 +1,5 @@
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import os
 
 // Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
@@ -339,7 +339,10 @@ extension DependencyValues {
 
 /// Manages CSC connection lifecycle across up to two peripherals (one per role),
 /// reconnecting each independently with exponential backoff on unexpected drop.
-/// Follows the same @unchecked Sendable + NSLock pattern as BLECentral / RadarClientState.
+///
+/// `@unchecked Sendable`, guarded by hand (checked for #728): `lock` guards every `var`, the
+/// slots and their reconnect tasks included, and `...Locked` members must be called holding it.
+/// `bleClient` and `clock` are immutable Sendable `let`s.
 private final class CSCClientState: @unchecked Sendable {
 
     /// Per-peripheral connection and calculator state. A peripheral may hold one or
@@ -757,7 +760,7 @@ private final class CSCClientState: @unchecked Sendable {
         logger.notice("paired sensors → \(assignments.count) peripheral(s)")
     }
 
-    /// Lock-free read for log interpolation only.
+    /// A read under the lock, for log interpolation only.
     private var pairingScanCountSnapshot: Int { lock.withLock { pairingScanCount } }
 
     /// Close the current scan generation and drop whatever stopped advertising.

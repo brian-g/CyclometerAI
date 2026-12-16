@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import ComposableArchitecture
 import SwiftUI
 @testable import Cyclometer
@@ -8,7 +8,7 @@ import SwiftUI
 /// The transport's call log, and what it adds up to. At file scope, outside the suite's
 /// `@MainActor`, the same way the client suites build their transports.
 private final class Radio: Sendable {
-    enum Call: Equatable {
+    enum Call: Equatable, Sendable {
         case start(CBUUID)
         case stop(CBUUID)
     }

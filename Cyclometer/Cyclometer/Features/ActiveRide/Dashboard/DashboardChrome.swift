@@ -246,6 +246,7 @@ private struct EditModeButton: View {
 // MARK: - Previews
 
 /// A riding store with sample values, for the chrome previews.
+@MainActor
 private func chromePreviewStore(
     recordingState: RideRecordingState = .active,
     pairedSensors: [PairedSensor] = [],

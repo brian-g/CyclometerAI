@@ -26,10 +26,13 @@ actor RoutePersistenceActor {
     /// comes back through `replaceRoute`.
     func importRoute(_ imported: ImportedRoute) throws -> RouteSummary {
         let route = Route(imported: imported)
+        // Read before the insert: after it, `route` shares the context's region, which the
+        // compiler can't tie to this actor (#728). Same in `replaceRoute` and `saveStravaRoute`.
+        let summary = route.summary
         try savingChanges("importRoute", id: route.id, context: modelContext) {
             modelContext.insert(route)
         }
-        return route.summary
+        return summary
     }
 
     /// An import's Overwrite (#721): the route under `id` becomes the file, imported now. The id
@@ -46,6 +49,7 @@ actor RoutePersistenceActor {
     /// the Overwrite the rider was told failed would happen anyway, the old route gone with it.
     func replaceRoute(id: UUID, with imported: ImportedRoute) throws -> RouteSummary {
         let route = Route(imported: imported, id: id)
+        let summary = route.summary
         do {
             try savingChanges("replaceRoute", id: id, context: modelContext) {
                 if let old = try routeRow(id: id) { modelContext.delete(old) }
@@ -55,7 +59,7 @@ actor RoutePersistenceActor {
             modelContext.rollback()
             throw error
         }
-        return route.summary
+        return summary
     }
 
     /// The library: every route the rider owns, newest first, matching the rides list. Scalar
@@ -160,6 +164,7 @@ actor RoutePersistenceActor {
         let route = Route(imported: imported, id: id, importedAt: fetchedAt)
         route.stravaRouteID = stravaRouteID
         route.stravaSegmentsFetchedAt = fetchedAt
+        let summary = route.summary
         let existing = try routeRow(id: id)
         try savingChanges("saveStravaRoute", id: id, context: modelContext) {
             // Delete and insert under the same id rather than copying column by column: the row
@@ -167,7 +172,7 @@ actor RoutePersistenceActor {
             if let existing { modelContext.delete(existing) }
             modelContext.insert(route)
         }
-        return route.summary
+        return summary
     }
 
     /// Deletes one cached Strava route: Strava answered 404 for it. No-op when it isn't cached.

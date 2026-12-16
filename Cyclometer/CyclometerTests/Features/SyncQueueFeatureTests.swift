@@ -8,9 +8,9 @@ import Testing
 @MainActor
 @Suite("SyncQueueFeature")
 struct SyncQueueFeatureTests {
-    static let rideId = UUID(uuidString: "00000000-0000-0000-0000-000000000630")!
+    nonisolated static let rideId = UUID(uuidString: "00000000-0000-0000-0000-000000000630")!
     static let otherRideId = UUID(uuidString: "00000000-0000-0000-0000-000000000631")!
-    static let now = Date(timeIntervalSince1970: 1_795_996_800)
+    nonisolated static let now = Date(timeIntervalSince1970: 1_795_996_800)
     static let metadata = RideExportMetadata(title: "Morning Loop", startedAt: now, notes: "Headwind both ways")
 
     nonisolated static func account(scopes: Set<String> = Set(StravaConfig.requestedScopes), isDisconnected: Bool = false) -> ConnectedService {
@@ -659,7 +659,7 @@ struct SyncQueueFeatureTests {
     }
 
     /// The ride's activity as `GET /athlete/activities` lists it: Strava adds `.gpx` to the id sent.
-    private static let landed = StravaActivitySummary(activityID: "777", externalID: "\(rideId.uuidString.lowercased()).gpx")
+    private nonisolated static let landed = StravaActivitySummary(activityID: "777", externalID: "\(rideId.uuidString.lowercased()).gpx")
 
     @Test("A POST Strava took whose answer was lost ends synced against the one activity Strava made")
     func lostAnswerEndsSyncedAgainstItsActivity() async {

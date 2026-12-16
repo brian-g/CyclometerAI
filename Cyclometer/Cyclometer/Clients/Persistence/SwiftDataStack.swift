@@ -14,7 +14,7 @@ private let logger = Logger.cyclometer(.persistence)
 /// opens an in-memory stand-in, so the app runs and can record a ride, and reports `failure`.
 /// The file stays where it is: it may open again at the next launch, and only a reset the
 /// rider asks for moves it aside (`PersistentStores.resetUnavailableStores`).
-final class SwiftDataStack: @unchecked Sendable {
+final class SwiftDataStack: Sendable {
     static let shared = SwiftDataStack(
         configuration: ModelConfiguration(schema: SwiftDataStack.schema, isStoredInMemoryOnly: false, allowsSave: true)
     )

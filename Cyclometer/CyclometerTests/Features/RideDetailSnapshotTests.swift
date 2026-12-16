@@ -12,6 +12,7 @@ import SwiftUI
 /// be pinned reproducibly. The series behind the charts are pinned by `RideDetailFeatureTests`.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideDetailSnapshotTests: XCTestCase {
 
     /// `RouteDetailSnapshotTests`' device, drawn tall enough for every section. The header is

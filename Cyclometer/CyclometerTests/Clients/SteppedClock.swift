@@ -13,6 +13,9 @@ import Foundation
 /// starts late can't be skipped. TCA `TestStore` suites keep `TestClock`; they aren't slow on CI.
 ///
 /// One test task drives it: only one `advanceToNextSleep()` may wait at a time.
+///
+/// `@unchecked Sendable`: `lock` guards `current`, `sleepers` and `waiter`, and `...Locked`
+/// members must be called holding it.
 final class SteppedClock: Clock, @unchecked Sendable {
     struct Instant: InstantProtocol {
         fileprivate var offset: Duration

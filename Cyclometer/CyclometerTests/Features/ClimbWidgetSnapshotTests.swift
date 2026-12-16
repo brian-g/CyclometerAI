@@ -5,6 +5,7 @@ import SwiftUI
 
 /// #463 — W22 Climb: on a climb and between climbs in metric and imperial, and with none ahead,
 /// each light and dark.
+@MainActor
 final class ClimbWidgetSnapshotTests: XCTestCase {
 
     // Grid slot a 2×1 receives: full width, single row.

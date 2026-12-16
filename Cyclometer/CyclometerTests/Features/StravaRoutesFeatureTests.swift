@@ -15,7 +15,7 @@ struct StravaRoutesFeatureTests {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
     private static let hour: TimeInterval = 3_600
 
-    static let gpx = Data("""
+    nonisolated static let gpx = Data("""
     <?xml version="1.0" encoding="UTF-8"?>
     <gpx version="1.1" creator="Strava" xmlns="http://www.topografix.com/GPX/1/1">
       <trk><name>GPX Name</name><trkseg>

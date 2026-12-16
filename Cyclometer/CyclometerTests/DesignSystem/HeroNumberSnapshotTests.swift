@@ -3,6 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import Cyclometer
 
+@MainActor
 final class HeroNumberSnapshotTests: XCTestCase {
 
     private func wrap(

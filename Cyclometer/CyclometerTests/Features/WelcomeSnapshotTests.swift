@@ -13,6 +13,7 @@ import ComposableArchitecture
 ///
 /// Skipped in CI along with the other snapshot suites — the references were recorded
 /// against a local simulator (see `.github/workflows/tests.yml`).
+@MainActor
 final class WelcomeSnapshotTests: XCTestCase {
 
     /// Same device config as `DeviceManagementSnapshotTests` — the iPhone 17 Pro

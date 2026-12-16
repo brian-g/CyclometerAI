@@ -10,7 +10,7 @@ import ComposableArchitecture
 /// a failing count instead of a hang, the clock cancels the sleeping task itself once it
 /// has been asked to sleep `bound` times: any ladder honours cancellation, so it stops
 /// there and the test can read how often it spun.
-private final class FailingClock: Clock, @unchecked Sendable {
+private final class FailingClock: Clock, Sendable {
     struct SleepFailed: Error {}
 
     let bound: Int

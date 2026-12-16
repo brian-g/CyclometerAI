@@ -48,10 +48,10 @@ struct NavigationPipelineTests {
     /// One store file, and everything that outlives a launch: the rider's preferences, the
     /// track-point stack, and what the speaker was asked to play.
     ///
-    /// `@unchecked Sendable` so `expectEventually`'s predicates can read the store file through it:
-    /// every stored property is a `let`, and the mutable ones are `LockIsolated`.
+    /// Sendable, as a `@MainActor` class is, so `expectEventually`'s predicates can read the store
+    /// file through it. Its `nonisolated` members read only `let`s, the mutable ones `LockIsolated`.
     @MainActor
-    private final class Harness: @unchecked Sendable {
+    private final class Harness {
         let storeURL: URL
         let storage = FileStorage.inMemory
         let coreData = CoreDataStack(inMemory: true)

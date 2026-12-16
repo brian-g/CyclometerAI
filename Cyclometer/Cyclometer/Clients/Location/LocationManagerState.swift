@@ -11,8 +11,10 @@ private let logger = Logger.cyclometer(.location)
 /// consumes it for the position stream; `PermissionsClient` consumes it for the
 /// `.locationWhenInUse` domain.
 ///
-/// `@unchecked Sendable`: thread safety is enforced manually — the main queue for all
-/// CoreLocation calls, `lock` for continuation storage.
+/// `@unchecked Sendable`, guarded by hand (checked for #728):
+/// - `manager` is confined to the main queue: it is created there, every `CLLocationManager`
+///   call is made there, and so its delegate callbacks arrive there.
+/// - `lock` guards the continuation tables, `nextID` and `isRequestingAuth`.
 final class LocationManagerState: NSObject, @unchecked Sendable, CLLocationManagerDelegate {
 
     static let shared = LocationManagerState(makeManager: { CLLocationManager() })
