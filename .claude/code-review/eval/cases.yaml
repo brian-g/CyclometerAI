@@ -13,7 +13,17 @@ cases:
         severity: important
         summary: "fetchResumableRide treats endedAt == nil as a ride still in progress, but the Finish path calls finalizeRide through try?, so a failed finalize leaves a ride the rider already ended matching this predicate. The next launch resumes it, restarting the recorder and reconnecting sensors on a finished ride."
         failure_scenario: The rider taps Finish on a 40 km ride and finalizeRide throws; the error is swallowed. At the next launch the finished ride is resumed and the 1 Hz timer keeps adding time and points to it.
-    source: "#231 fixed in PR 240; #188 fixed in PR 189"
+      - file: Cyclometer/Cyclometer/Models/Ride.swift
+        line: 74
+        severity: important
+        summary: "Five new non-optional Ride attributes (isAutoPaused, zeroSpeedSeconds and the three sample counts) are assigned only in init, with no default at the declaration. SwiftData takes the store-level default from the declaration, so lightweight migration has nothing to write into existing rows and the whole store load fails: every launch on a device holding a store from an earlier build crashes."
+        failure_scenario: "A rider with 12 saved rides installs this build. The container fails to load with a missing mandatory attribute error and the app traps before its first frame, on every launch."
+      - file: Cyclometer/Cyclometer/Features/ActiveRide/ActiveRideFeature.swift
+        line: 779
+        severity: important
+        summary: "State(resuming:) restores recordingState as .paused but leaves calibration.isSuspended at its false default. isCalibrationSuspended is already true from the start, so the .onChange forwarder never sees a transition, and a ride resumed paused keeps feeding the wheel calibration window, skewing the circumference."
+        failure_scenario: The app is killed while a ride is paused. After relaunch the rider rolls on for a minute before tapping Resume; the wheel revolutions and GPS distance from that minute enter calibration as if the ride were recording.
+    source: "#231 fixed in PR 240; #188 fixed in PR 189; fixed in PR 205; #610 fixed in PR 618"
   - name: pr-578
     base: ef2d315c8d5420fe0e07ec88d5b6c33c8b51fd7d
     head: 76efc0117d6960a2c36bae79bd9d15cb3459141d
@@ -33,7 +43,12 @@ cases:
         severity: important
         summary: "A rejoin after off-route resets lapStartMeters to the rejoin point, and hasFinished requires half the loop to have been ridden since lapStartMeters. A loop that the rider leaves and rejoins past its midpoint can therefore never be completed; the match wraps to a new lap instead."
         failure_scenario: "On a 7 km loop the rider detours at 4.6 km and rejoins at 5.7 km. Arriving at the end, progress minus lapStartMeters is 1.3 km, under the 3.5 km required, so the route never reports complete."
-    source: "#197 fixed in PR 257"
+      - file: Cyclometer/Cyclometer/Features/ActiveRide/ActiveRideFeature.swift
+        line: 1113
+        severity: important
+        summary: "Crash recovery restores navigation.progressMeters but not isRouteComplete, which starts false again. After a relaunch on a finished route, following runs again, matches nothing past the end, and raises Off route while the rider rides on."
+        failure_scenario: The rider completes a 30 km route and keeps riding home; the app is killed and relaunched. The dashboard now shows Off route for the rest of the ride and the progress ring reads short of full.
+    source: "#197 fixed in PR 257; #406 fixed in PR 467"
   - name: pr-497
     base: 85a34ddd5f2d2729c754fac0f29bd380209a57c8
     head: 3cbb85861648e82127bc0063c5138bb538614a4c
@@ -49,3 +64,54 @@ cases:
     head: cb3d2b3a2a33bc00270d0ecc69f91f5c4c3ba92d
     expected_findings: []
     source: healthy PR for pr-578
+
+  - name: pr-183
+    base: a84dc84ed340d3be43c2001ac463193d9f8130ff
+    head: 67a08d0418c75e892baf43f59d4fc50055882c77
+    expected_findings:
+      - file: Cyclometer/Cyclometer/Features/ActiveRide/VehiclePassDetector.swift
+        line: 113
+        severity: important
+        summary: "The majority-positive closing-speed check can never reject a vehicle: VariaRadarClient decodes closing speed from an unsigned byte, so relativeVelocityMPS is never negative. With no minimum-range check either, a vehicle that turns off or is lost while still far away is recorded as a completed pass."
+        failure_scenario: "A car is tracked from 93 m to 52 m at a steady closing speed, then turns into a side road. Two seconds later it is saved as a danger-level vehicle pass at the rider's position, though it never reached the rider."
+      - file: Cyclometer/Cyclometer/Features/ActiveRide/VehiclePassDetector.swift
+        line: 130
+        severity: important
+        summary: "alertLevelAtPass is the level from the last tick that saw the vehicle. The radar reports the radial component of closing speed, which is smallest as the vehicle draws alongside, so each pass is recorded at the least severe moment of its encounter."
+        failure_scenario: "A car closes at 59 km/h, well above the danger threshold, and its last frame before passing reads 25 km/h. The saved pass says caution, while a slower car whose last frame read higher is saved as danger."
+    source: "#207 fixed in PR 213; #209 fixed in PR 215"
+  - name: pr-123
+    base: c8d617d3d0e1800ae51ca654437a7d163723f9d2
+    head: 7b3c7e6b7ee17e6423558ba31043f12f4000b186
+    expected_findings:
+      - file: Cyclometer/Cyclometer/Features/ActiveRide/ActiveRideFeature.swift
+        line: 254
+        severity: important
+        summary: "Auto-pause fires on zeroSpeedSeconds, which counts only ticks where the speed is exactly 0. A stationary iPhone's GPS reports a few hundredths of a metre per second, so the counter resets almost every tick and auto-pause never fires."
+        failure_scenario: "The rider stops for 3 minutes at a light while GPS reads 0.03 m/s. The ride never pauses, and the stop counts as riding time."
+    source: "#262 fixed in PR 264"
+  - name: pr-550
+    base: be300070b36723e2874c600fce0187c2255d907d
+    head: fd4364fab170530618fdf57e9142f7c179776b2a
+    expected_findings:
+      - file: Cyclometer/Cyclometer/Clients/Persistence/RidePersistenceActor.swift
+        line: 313
+        severity: important
+        summary: "S15 offers Share only when a file exists at the stored gpxFileURL, which is an absolute path into the app container. iOS moves the container between installs and updates, so for every ride recorded before a move the check fails and Share disappears, though the export is still in Documents/Rides. Standing rule: never persist absolute container paths; store the file name and join it to the current Documents directory."
+        failure_scenario: "A rider has 10 rides, then an app update moves the container. Opening any of those 10 rides in S15 shows no Share button."
+    source: "#546 fixed in PR 571"
+  - name: pr-551
+    base: fd4364fab170530618fdf57e9142f7c179776b2a
+    head: 6e7e333facfedbbb7acd6ca05d1d40d849b8a136
+    expected_findings: []
+    source: healthy PR for pr-183
+  - name: pr-554
+    base: 02bde16abfe4923149d32bab6be92c8c65029b15
+    head: bfa87691b784fcf9d7044df0708902e39b35ebb1
+    expected_findings: []
+    source: healthy PR for pr-550
+  - name: pr-443
+    base: 365ea69a0b3321e8a6d01870e2114b500a2aa609
+    head: 6762a1016e5f3878bdaa762d03f7bfda05e2d64e
+    expected_findings: []
+    source: healthy PR for pr-123
