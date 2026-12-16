@@ -4600,3 +4600,21 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
   The location one-shot suite runs on the main actor.
 - Found by the audit, filed: #742 (an overlapping location request never returns). App target to Swift 6: #741.
 - Brian verified on device before the test run.
+
+---
+
+## #742 — Overlapping location requests all get the answer
+
+- [x] `LocationManagerState`: a list of waiters replaces the single `authContinuation`; only the first raises the
+      prompt; the delegate answers all of them
+- [x] Stub authorization in `StubLocationManager`; test two overlapping requests, one prompt, both answered
+- [x] Revert check, then the full `CyclometerTests` run
+
+### Review
+
+- `isRequestingAuth` is gone: a non-empty waiter list is the "prompt is up" state.
+- Collected answers with a deadline instead of `await task.value`, so a regression fails instead of hanging. Against
+  the old code the test failed at its 30 s deadline.
+- Full `CyclometerTests`: the first run failed only `LocationOneShotTests.concurrentRequestsAllResolve` on its
+  elapsed-time check (88 s against a 60 s window; the values were right), under heavy contention. The rerun passed
+  (3,859). That test's 60 s wall-clock window is load-sensitive whatever this change does.

@@ -14,7 +14,7 @@ private let logger = Logger.cyclometer(.location)
 /// `@unchecked Sendable`, guarded by hand (checked for #728):
 /// - `manager` is confined to the main queue: it is created there, every `CLLocationManager`
 ///   call is made there, and so its delegate callbacks arrive there.
-/// - `lock` guards the continuation tables, `nextID` and `isRequestingAuth`.
+/// - `lock` guards the continuation tables and `nextID`.
 final class LocationManagerState: NSObject, @unchecked Sendable, CLLocationManagerDelegate {
 
     static let shared = LocationManagerState(makeManager: { CLLocationManager() })
@@ -22,9 +22,10 @@ final class LocationManagerState: NSObject, @unchecked Sendable, CLLocationManag
     private var manager: CLLocationManager?
     private var updateContinuations: [Int: AsyncStream<LocationUpdate>.Continuation] = [:]
     private var oneShotContinuations: [Int: CheckedContinuation<Coordinate?, Never>] = [:]
-    private var authContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
+    /// Every caller waiting on the prompt in flight, answered together (#742). Non-empty
+    /// exactly while a prompt is up, so it doubles as the "already asked" flag.
+    private var authContinuations: [CheckedContinuation<CLAuthorizationStatus, Never>] = []
     private var authObservers: [Int: AsyncStream<CLAuthorizationStatus>.Continuation] = [:]
-    private var isRequestingAuth = false
     private var nextID = 0
     private let lock = NSLock()
     private let makeManager: @MainActor () -> CLLocationManager
@@ -61,7 +62,17 @@ final class LocationManagerState: NSObject, @unchecked Sendable, CLLocationManag
                     return
                 }
 
-                lock.withLock { authContinuation = continuation; isRequestingAuth = true }
+                // A second caller while the prompt is up (a double tap on S01's row, two
+                // features asking at once) waits for the same answer rather than taking the
+                // first caller's place, and raises no second prompt (#742).
+                let isFirst = lock.withLock { () -> Bool in
+                    authContinuations.append(continuation)
+                    return authContinuations.count == 1
+                }
+                guard isFirst else {
+                    logger.notice("authorization prompt already up — waiting on its answer")
+                    return
+                }
                 logger.notice("requesting when-in-use authorization")
                 mgr.requestWhenInUseAuthorization()
             }
@@ -271,14 +282,11 @@ final class LocationManagerState: NSObject, @unchecked Sendable, CLLocationManag
         // callback arrives with .notDetermined before the user responds — ignore it.
         guard status != .notDetermined else { return }
 
-        let pending = lock.withLock { () -> CheckedContinuation<CLAuthorizationStatus, Never>? in
-            guard isRequestingAuth else { return nil }
-            isRequestingAuth = false
-            let c = authContinuation
-            authContinuation = nil
-            return c
+        let pending = lock.withLock { () -> [CheckedContinuation<CLAuthorizationStatus, Never>] in
+            defer { authContinuations.removeAll() }
+            return authContinuations
         }
-        pending?.resume(returning: status)
+        for c in pending { c.resume(returning: status) }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {

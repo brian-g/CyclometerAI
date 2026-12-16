@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 import Testing
 import CoreLocation
@@ -318,14 +319,75 @@ struct LocationOneShotTests {
     }
 }
 
+// MARK: - Authorization (#742)
+
+/// Runs on `StubLocationManager` for the one-shot suite's reasons, and so that no real prompt
+/// is ever raised: the stub answers `authorizationStatus` itself and swallows the request.
+@MainActor
+@Suite("LocationManagerState — authorization")
+struct LocationAuthorizationTests {
+
+    /// Two requests overlap while the prompt is up. Before #742 the second replaced the first's
+    /// continuation, so only the second was answered and the first waited forever.
+    @Test("Overlapping requests both get the rider's answer, from one prompt")
+    func overlappingRequestsBothResolve() async throws {
+        let manager = StubLocationManager()
+        let state = LocationManagerState(makeManager: { manager })
+
+        // Create the manager up front and let CoreLocation's on-creation delegate callback,
+        // which also reads the status, land before counting from here.
+        _ = await state.authorizationStatus()
+        await allowStrayCallsToLand()
+        let baseline = manager.authorizationStatusReads
+
+        // Collected rather than awaited, so a caller left unanswered fails the test at the
+        // deadline below instead of hanging the run.
+        let answers = LockIsolated<[CLAuthorizationStatus]>([])
+        for _ in 0..<2 {
+            Task {
+                let status = await state.requestAuthorization()
+                answers.withValue { $0.append(status) }
+            }
+        }
+
+        // Each request reads the status in the same main-queue step that parks its waiter, and
+        // this test is on the main actor, so two more reads means both waiters are parked.
+        // Generous for the same reason as the one-shot suite's `waitForRequests`.
+        let deadline = ContinuousClock.now + .seconds(30)
+        while manager.authorizationStatusReads < baseline + 2 {
+            try #require(ContinuousClock.now < deadline, "the two requests never both reached the manager")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(manager.requestWhenInUseAuthorizationCalls == 1, "the second request raised a second prompt")
+
+        manager.authorization = .authorizedWhenInUse
+        state.locationManagerDidChangeAuthorization(manager)
+
+        while answers.value.count < 2 {
+            try #require(ContinuousClock.now < deadline,
+                         "only \(answers.value.count) of 2 callers were answered")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(answers.value == [.authorizedWhenInUse, .authorizedWhenInUse])
+    }
+}
+
 /// A `CLLocationManager` that never starts location services: no update or fix is requested,
 /// so no fix and no denial ever come back. Callbacks are driven by calling the delegate
-/// directly. Authorization (`authorizationStatus`, `requestWhenInUseAuthorization()`) is not
-/// stubbed and still reaches CoreLocation.
+/// directly. Authorization is stubbed too: `authorizationStatus` reports `authorization`, and
+/// `requestWhenInUseAuthorization()` is only counted, so no prompt is ever raised.
 private final class StubLocationManager: CLLocationManager {
     private(set) var requestLocationCalls = 0
     private(set) var stopUpdatingLocationCalls = 0
+    private(set) var requestWhenInUseAuthorizationCalls = 0
+    private(set) var authorizationStatusReads = 0
+    var authorization: CLAuthorizationStatus = .notDetermined
 
+    override var authorizationStatus: CLAuthorizationStatus {
+        authorizationStatusReads += 1
+        return authorization
+    }
+    override func requestWhenInUseAuthorization() { requestWhenInUseAuthorizationCalls += 1 }
     override var location: CLLocation? { nil }
     override func startUpdatingLocation() {}
     override func stopUpdatingLocation() { stopUpdatingLocationCalls += 1 }

@@ -611,7 +611,10 @@ struct ActiveRideFeature {
                     .run { [locationClient, permissionsClient] send in
                         let status = await permissionsClient.request(.locationWhenInUse)
                         await send(.locationAuthorizationResult(status))
-                        guard status.isGranted else { return }
+                        // The request ignores cancellation, and since #742 every waiter gets the
+                        // answer: a ride that ended while this one waited must not start and then
+                        // `stopUpdates()`, which finishes every stream, a later ride's included.
+                        guard status.isGranted, !Task.isCancelled else { return }
                         for await update in locationClient.startUpdates() {
                             await send(.locationUpdated(update))
                         }
