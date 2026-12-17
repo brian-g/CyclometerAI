@@ -27,8 +27,8 @@ struct WidgetAccessibilityTests {
         let live = { (size: WidgetSize) in
             CadenceWidget(cadence: 92, cadenceHistory: [], averageCadence: 88, maxCadence: 110, size: size)
         }
-        #expect(live(.oneByOne).accessibilityValue == "92 rpm")
-        #expect(live(.twoByOne).accessibilityValue == "92 rpm, average 88, maximum 110")
+        #expect(live(.oneByOne).accessibilityValue == "92 rpm, zone 3")
+        #expect(live(.twoByOne).accessibilityValue == "92 rpm, zone 3, average 88, maximum 110")
     }
 
     /// A ride averaging 88 rpm, at `rpm` now.
@@ -39,18 +39,18 @@ struct WidgetAccessibilityTests {
 
     /// The ▲/▼ against the ride average, read as W1's is (#401).
     @Test func cadenceReadsItsTrend() {
-        #expect(cadence(95, .oneByOne) == "95 rpm, above average")
-        #expect(cadence(95, .twoByOne) == "95 rpm, above average, average 88, maximum 110")
-        #expect(cadence(80, .oneByOne) == "80 rpm, below average")
-        #expect(cadence(80, .twoByOne) == "80 rpm, below average, average 88, maximum 110")
+        #expect(cadence(95, .oneByOne) == "95 rpm, zone 4, above average")
+        #expect(cadence(95, .twoByOne) == "95 rpm, zone 4, above average, average 88, maximum 110")
+        #expect(cadence(80, .oneByOne) == "80 rpm, zone 2, below average")
+        #expect(cadence(80, .twoByOne) == "80 rpm, zone 2, below average, average 88, maximum 110")
     }
 
     /// No ▲/▼ to read: within 5 rpm of the average, coasting, with no reading, or before any pedalling.
     @Test func cadenceReadsNoTrendWhenEvenCoastingOrWithoutAReading() {
         let noAverage = CadenceWidget(cadence: 95, cadenceHistory: [], averageCadence: 0, maxCadence: 0, size: .oneByOne)
-        #expect(noAverage.accessibilityValue == "95 rpm")
-        #expect(cadence(93, .oneByOne) == "93 rpm")
-        #expect(cadence(93, .twoByOne) == "93 rpm, average 88, maximum 110")
+        #expect(noAverage.accessibilityValue == "95 rpm, zone 4")
+        #expect(cadence(93, .oneByOne) == "93 rpm, zone 3")
+        #expect(cadence(93, .twoByOne) == "93 rpm, zone 3, average 88, maximum 110")
         #expect(cadence(0, .oneByOne) == "0 rpm")
         #expect(cadence(0, .twoByOne) == "0 rpm, average 88, maximum 110")
         #expect(cadence(nil, .oneByOne) == "No reading")
@@ -485,7 +485,7 @@ enum TappableWidget: CaseIterable, CustomTestStringConvertible {
     var value: String {
         switch self {
         case .map: ""
-        case .cadence: "92 rpm, average 88, maximum 110"
+        case .cadence: "92 rpm, zone 3, average 88, maximum 110"
         case .speed, .speedGauge: "36.0 kilometers per hour, above average, average 28.8, maximum 43.2, distance 12.4 kilometers, time 1 hour, 2 minutes, 33 seconds"
         case .averageSpeed: "28.8 kilometers per hour"
         case .duration: "1 hour, 2 minutes, 33 seconds"
