@@ -56,7 +56,7 @@ struct AppOpenURLTests {
             handed.withValue { $0.append(url) }
             return true
         }
-        let redirect = URL(string: "cyclometer://acmeapps.xyz/strava?state=s&code=c&scope=read")!
+        let redirect = URL(string: "xyz.acmeapps.ride://acmeapps.xyz/strava?state=s&code=c&scope=read")!
 
         await store.send(.urlOpened(redirect))
         await store.finish()

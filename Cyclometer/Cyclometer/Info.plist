@@ -43,7 +43,7 @@
 			<string>xyz.acmeapps.ride.oauth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>cyclometer</string>
+				<string>xyz.acmeapps.ride</string>
 			</array>
 		</dict>
 	</array>
