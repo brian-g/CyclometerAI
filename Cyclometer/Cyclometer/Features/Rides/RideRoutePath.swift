@@ -16,6 +16,18 @@ enum RideRoutePath {
 extension RideRoutePath.State: Equatable {}
 
 extension RideRoutePath.State {
+    /// The ride an S15 shows, for closing it when the ride is deleted (#747).
+    var rideID: UUID? {
+        guard case let .ride(ride) = self else { return nil }
+        return ride.summary.id
+    }
+
+    /// The route an S20 shows, for closing it when the route is deleted (#747).
+    var routeID: UUID? {
+        guard case let .route(route) = self else { return nil }
+        return route.summary.id
+    }
+
     var hasUnfinishedPresentation: Bool {
         guard case let .ride(ride) = self else { return false }
         return ride.hasUnfinishedPresentation

@@ -4,7 +4,7 @@ import Testing
 @testable import Cyclometer
 
 /// `IntentCommand.openRide` / `openRoute` (#529): what Spotlight runs when a result is tapped. S15 or
-/// S20 pushed on its tab's stack. A dashboard that is up is minimized, unless the Finish alert, one of
+/// S20 opened in its tab's detail column (#747), replacing what that column showed. A dashboard that is up is minimized, unless the Finish alert, one of
 /// its sheets or edit mode holds it (#696); it, S10, the Start Sheet and a tab's own sheets stay, with
 /// the screen waiting beneath them.
 @MainActor
@@ -53,6 +53,15 @@ struct AppOpenEntityTests {
         case ride(UUID), route(UUID)
     }
 
+    /// The tab's screens past its list: the detail column's, then those pushed over it.
+    private static func screens(_ tab: RidesFeature.State) -> [Screen] {
+        (tab.detail.map { [.ride($0.summary.id)] } ?? []) + screens(tab.path)
+    }
+
+    private static func screens(_ tab: RoutesFeature.State) -> [Screen] {
+        (tab.detail.map { [.route($0.summary.id)] } ?? []) + screens(tab.path)
+    }
+
     private static func screens(_ path: StackState<RideRoutePath.State>) -> [Screen] {
         path.map {
             switch $0 {
@@ -70,7 +79,7 @@ struct AppOpenEntityTests {
         await store.receive(\.intentOpenRideResolved, Self.ride)
 
         #expect(store.state.selectedTab == .rides)
-        #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
+        #expect(Self.screens(store.state.rides) == [.ride(Self.ride.id)])
     }
 
     @Test("A route opens S20 on the Routes tab")
@@ -81,7 +90,7 @@ struct AppOpenEntityTests {
         await store.receive(\.intentOpenRouteResolved, Self.route)
 
         #expect(store.state.selectedTab == .routes)
-        #expect(Self.screens(store.state.routes.path) == [.route(Self.route.id)])
+        #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
     }
 
     @Test("A ride or route that no longer exists opens nothing, and the app stays where it was")
@@ -94,7 +103,7 @@ struct AppOpenEntityTests {
         await store.receive(\.intentOpenRouteResolved, nil)
 
         #expect(store.state.selectedTab == .settings)
-        #expect(store.state.rides.path.isEmpty && store.state.routes.path.isEmpty)
+        #expect(Self.screens(store.state.rides).isEmpty && Self.screens(store.state.routes).isEmpty)
     }
 
     @Test("A read that fails opens nothing")
@@ -109,7 +118,7 @@ struct AppOpenEntityTests {
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, nil)
 
-        #expect(store.state.rides.path.isEmpty && store.state.routes.path.isEmpty)
+        #expect(Self.screens(store.state.rides).isEmpty && Self.screens(store.state.routes).isEmpty)
     }
 
     @Test("Mid-ride, the dashboard is minimized to the accessory and the ride keeps recording")
@@ -123,7 +132,7 @@ struct AppOpenEntityTests {
 
         #expect(store.state.isDashboardPresented == false)
         #expect(store.state.activeRide?.recordingState == .active)
-        #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
+        #expect(Self.screens(store.state.rides) == [.ride(Self.ride.id)])
     }
 
     /// What the rider's own swipe can't get past on the dashboard (#696).
@@ -162,7 +171,7 @@ struct AppOpenEntityTests {
         #expect(store.state.isDashboardPresented)
         #expect(store.state.activeRide?.isMinimizable == false)
         #expect(store.state.selectedTab == .rides)
-        #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
+        #expect(Self.screens(store.state.rides) == [.ride(Self.ride.id)])
     }
 
     @Test("Over S10 the screen is pushed beneath it, and S10 stays")
@@ -177,7 +186,7 @@ struct AppOpenEntityTests {
         await store.receive(\.intentOpenRouteResolved, Self.route)
 
         #expect(store.state.rideSummary != nil)
-        #expect(Self.screens(store.state.routes.path) == [.route(Self.route.id)])
+        #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
     }
 
     @Test("Over the Start Sheet the screen is pushed beneath it, and the sheet keeps its route")
@@ -192,24 +201,27 @@ struct AppOpenEntityTests {
         await store.receive(\.intentOpenRideResolved, Self.ride)
 
         #expect(store.state.startSheet?.route == Self.route.reference)
-        #expect(Self.screens(store.state.rides.path) == [.ride(Self.ride.id)])
+        #expect(Self.screens(store.state.rides) == [.ride(Self.ride.id)])
     }
 
-    @Test("Pushed on top of what the tab already shows, but never twice for the same screen")
-    func appendsOnceForTheSameScreen() async {
+    @Test("Replaces what the tab shows, and the route it already shows comes back to the top")
+    func replacesWhatTheTabShows() async {
         let other = RouteSummary.previewRoutes[0]
         let store = makeStore {
             var state = AppFeature.State()
-            state.routes.path.append(.route(RouteDetailFeature.State(summary: other)))
+            state.routes.detail = RouteDetailFeature.State(summary: other)
             return state
         }
 
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, Self.route)
+        #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
+
+        // S15 from S20's Previous Rides, then Open Route for the same S20 again.
+        await store.send(.routes(.path(.push(id: 0, state: .ride(RideDetailFeature.State(summary: Self.ride))))))
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, Self.route)
-
-        #expect(Self.screens(store.state.routes.path) == [.route(other.id), .route(Self.route.id)])
+        #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
     }
 
     @Test("Before onboarding is finished, nothing opens")
@@ -220,6 +232,6 @@ struct AppOpenEntityTests {
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.finish()
 
-        #expect(store.state.rides.path.isEmpty && store.state.routes.path.isEmpty)
+        #expect(Self.screens(store.state.rides).isEmpty && Self.screens(store.state.routes).isEmpty)
     }
 }

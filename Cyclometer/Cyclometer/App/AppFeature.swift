@@ -314,9 +314,9 @@ struct AppFeature {
                 // GPX is the only declared document type, so any file arriving here is a route.
                 state.selectedTab = .routes
                 Self.dropPendingSharedRoute(&state)
-                // Straight to the list: a route detail left on the stack would hide the row
-                // the import is about to insert, and the failure alert with it.
-                state.routes.path.removeAll()
+                // Straight to the list: a route detail left open would hide the row the import
+                // is about to insert, and the failure alert with it.
+                state.routes.showList()
                 // Forwarded rather than reimplemented — `.fileSelected` owns the
                 // security-scoped read, the re-entrancy guard and both alert paths, and an
                 // in-place open is scoped exactly like a picked file.
@@ -454,8 +454,7 @@ struct AppFeature {
                 // Gone since Spotlight indexed it: the app opens where it was.
                 guard let ride else { return .none }
                 Self.revealTab(.rides, &state)
-                if case .ride(let detail) = state.rides.path.last, detail.summary.id == ride.id { return .none }
-                state.rides.path.append(.ride(RideDetailFeature.State(summary: ride)))
+                state.rides.open(ride)
                 return .none
 
             case .intent(.openRoute(let id)):
@@ -474,8 +473,7 @@ struct AppFeature {
             case .intentOpenRouteResolved(let route):
                 guard let route else { return .none }
                 Self.revealTab(.routes, &state)
-                if case .route(let detail) = state.routes.path.last, detail.summary.id == route.id { return .none }
-                state.routes.path.append(.route(RouteDetailFeature.State(summary: route)))
+                state.routes.open(route)
                 return .none
 
             case .intent(let command):
@@ -1183,7 +1181,7 @@ struct AppFeature {
     private static func openSharedRoute(_ stravaRouteID: String, in state: inout State) -> Effect<Action> {
         state.pendingSharedStravaRouteID = nil
         state.selectedTab = .routes
-        state.routes.path.removeAll()
+        state.routes.showList()
         state.routes.source = .strava
         return .send(.routes(.strava(.openSharedRoute(stravaRouteID: stravaRouteID))))
     }

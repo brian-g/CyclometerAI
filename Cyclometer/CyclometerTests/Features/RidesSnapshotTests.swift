@@ -114,7 +114,7 @@ final class RidesSnapshotTests: XCTestCase {
         // The app's own stack, which the rows' `NavigationLink(state:)` needs (#251). Start Ride
         // hidden, as these references were recorded without it. The same flag says a ride is
         // recording, which disables #206's reset, so its references turn it off.
-        return RidesNavigationStack(store: store, isStartRideHidden: isRideInProgress, now: Self.now)
+        return RidesSplitView(store: store, isStartRideHidden: isRideInProgress, now: Self.now)
         // Explicit rather than ambient: a reference recorded against whatever the host
         // bundle resolved would silently encode that instead of the token.
         .tint(Color.cyPrimary)

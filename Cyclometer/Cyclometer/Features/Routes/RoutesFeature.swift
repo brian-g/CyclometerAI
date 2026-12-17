@@ -8,7 +8,7 @@ private let logger = Logger.cyclometer(.routes)
 /// S19 — the Routes tab: saved routes as a list or a map, plus GPX import from the Files app.
 ///
 /// Everything the screen shows comes from `PersistenceClient`; nothing reads the demo data
-/// the prototype was built on. Tapping a row pushes S20 onto `path` (#195).
+/// the prototype was built on. Tapping a row opens S20 in the detail column (#195, #747).
 ///
 /// Three filters narrow the list and compose: a distance range and an elevation-gain maximum
 /// from the sheet (`RouteFilter`), and the map's own viewport, captured when the rider switches
@@ -102,10 +102,18 @@ struct RoutesFeature {
 
         @Presents var alert: AlertState<Action.Alert>?
 
-        /// The tab's navigation stack: S20, pushed from a row (#195), and S15 from S20's Previous
-        /// Rides (#426). A stack rather than a `Scope`d child because S20 is one screen per route,
-        /// and `NavigationLink(state:)` is what tells the reducer which one was tapped.
+        /// The route open in the detail column (#747): S20, picked from a row of either tab or by
+        /// Open Route. The root of that column's stack, beside the list on a wide display and
+        /// pushed over it on a narrow one. Nil shows the column's placeholder.
+        @Presents var detail: RouteDetailFeature.State?
+
+        /// What `detail`'s cross-links push over it: S15 from S20's Previous Rides (#426), and S20
+        /// again from that S15's Route row. A stack because each screen is one ride or route, and
+        /// `NavigationLink(state:)` is what tells the reducer which one was tapped.
         var path = StackState<RideRoutePath.State>()
+
+        /// The Local row the detail column shows, for the list's selection.
+        var selectedRouteID: UUID? { detail?.summary.id }
 
         /// Which tab of S19's segmented control shows (UX.md §S19): the library, or the rider's
         /// Strava routes (#634). The control shows only while Strava is connected.
@@ -117,6 +125,30 @@ struct RoutesFeature {
         /// See `AppFeature.State.closeTabPresentations()` (#691).
         var hasUnfinishedPresentation: Bool { path.hasUnfinishedPresentation }
 
+        /// Back to the list alone (#747): no route in the detail column, nothing pushed over it.
+        mutating func showList() {
+            detail = nil
+            path.removeAll()
+        }
+
+        /// Shows `route` in the detail column, over nothing (#747): a row of either tab, or Open
+        /// Route.
+        mutating func open(_ route: RouteSummary) {
+            path.removeAll()
+            guard detail?.summary.id != route.id else { return }
+            detail = RouteDetailFeature.State(summary: route)
+        }
+
+        /// The route is gone (#747): with the list beside it, a swipe can delete the route the
+        /// detail column shows. Every screen of it closes, and whatever was pushed over one.
+        mutating func closeScreens(ofRoute id: UUID) {
+            if detail?.summary.id == id {
+                showList()
+            } else if let index = path.firstIndex(where: { $0.routeID == id }) {
+                path.removeSubrange(index...)
+            }
+        }
+
         /// Closes S19's picker, filter sheet and alert, the Strava tab's, and those of the screens
         /// pushed on the stack (#691).
         mutating func closePresentations() {
@@ -125,6 +157,13 @@ struct RoutesFeature {
             alert = nil
             strava.isFilterSheetPresented = false
             strava.alert = nil
+            // S20's alert goes as its OK takes it: with S20, as `StackState.closePresentations`
+            // does for one on the stack (#691).
+            if detail?.alert != nil {
+                detail = nil
+                path.removeAll()
+            }
+            detail?.closePresentations()
             path.closePresentations()
         }
 
@@ -179,6 +218,10 @@ struct RoutesFeature {
         /// look again.
         case mapThumbnailsCaptured
         case rowAppeared(UUID)
+        /// The Local list's selection (#747): a row tapped, or nil as the rider goes back to the
+        /// list from either tab's route.
+        case selectionChanged(UUID?)
+        case detail(PresentationAction<RouteDetailFeature.Action>)
         case thumbnailLoaded(UUID, MapThumbnailImages?)
 
         case mapToggled
@@ -343,6 +386,9 @@ struct RoutesFeature {
                     state.routes[index].surface = surface
                 }
                 // An open S20 was seeded with a copy of the summary, so it is told too.
+                if state.detail?.summary.id == id {
+                    state.detail?.summary.surface = surface
+                }
                 for elementID in state.path.ids {
                     if state.path[id: elementID, case: \.route]?.summary.id == id {
                         state.path[id: elementID, case: \.route]?.summary.surface = surface
@@ -355,6 +401,9 @@ struct RoutesFeature {
                     state.routes[index].narrative = narrative
                 }
                 // As `.surfaceResolved`: an open S20 holds its own copy of the summary.
+                if state.detail?.summary.id == id {
+                    state.detail?.summary.narrative = narrative
+                }
                 for elementID in state.path.ids {
                     if state.path[id: elementID, case: \.route]?.summary.id == id {
                         state.path[id: elementID, case: \.route]?.summary.narrative = narrative
@@ -603,6 +652,7 @@ struct RoutesFeature {
                 // gesture that didn't take. `.deleteFailed` puts the list back.
                 let domainBefore = state.filterDomain
                 state.routes.removeAll { $0.id == id }
+                state.closeScreens(ofRoute: id)
                 state.polylines[id] = nil
                 state.thumbnails[id] = nil
                 Self.refreshFilters(&state, from: domainBefore)
@@ -639,13 +689,29 @@ struct RoutesFeature {
                 return StravaRoutesFeature.reset(&state.strava)
 
             case .strava(.delegate(.open(let route))):
-                state.path.append(.route(RouteDetailFeature.State(summary: route)))
+                state.open(route)
                 return .none
 
-            case .path(.element(id: _, action: .route(.delegate(.stravaRouteGone(let id))))):
+            case .selectionChanged(let id):
+                guard let id else {
+                    state.showList()
+                    return .none
+                }
+                guard let route = state.routes.first(where: { $0.id == id }) else { return .none }
+                state.open(route)
+                return .none
+
+            // S20 closed itself (a Strava route found gone): nothing pushed over it outlives it.
+            case .detail(.dismiss):
+                state.path.removeAll()
+                return .none
+
+            case .path(.element(id: _, action: .route(.delegate(.stravaRouteGone(let id))))),
+                 .detail(.presented(.delegate(.stravaRouteGone(let id)))):
                 return .send(.strava(.routeGone(stravaRouteID: id)))
 
-            case .path(.element(id: _, action: .route(.delegate(.useRoute(let route))))):
+            case .path(.element(id: _, action: .route(.delegate(.useRoute(let route))))),
+                 .detail(.presented(.delegate(.useRoute(let route)))):
                 return .send(.delegate(.useRoute(route)))
 
             // S15 opened from S20's Previous Rides (#426). S14, on the other tab, is
@@ -659,11 +725,12 @@ struct RoutesFeature {
             case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))
 
-            case .alert, .path, .delegate, .strava:
+            case .alert, .path, .detail, .delegate, .strava:
                 return .none
             }
         }
         .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$detail, action: \.detail) { RouteDetailFeature() }
         .forEach(\.path, action: \.path)
     }
 

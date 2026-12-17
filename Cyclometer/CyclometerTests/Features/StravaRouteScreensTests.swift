@@ -49,13 +49,13 @@ struct StravaRouteScreensTests {
         #expect(!makeRoutesStore(connected: false).state.isStravaConnected)
     }
 
-    @Test("Opening a Strava route pushes its S20")
-    func openPushesS20() async {
+    @Test("Opening a Strava route opens its S20 in the detail column")
+    func openOpensS20() async {
         let store = makeRoutesStore(connected: true)
         let route = Self.strava().summary
         await store.send(.sourceChanged(.strava)) { $0.source = .strava }
         await store.send(.strava(.delegate(.open(route)))) {
-            $0.path[id: 0] = .route(RouteDetailFeature.State(summary: route))
+            $0.detail = RouteDetailFeature.State(summary: route)
         }
     }
 
@@ -80,7 +80,7 @@ struct StravaRouteScreensTests {
         store.exhaustivity = .off(showSkippedAssertions: false)
         let route = Self.strava().summary
         await store.send(.strava(.delegate(.open(route))))
-        await store.send(.path(.element(id: 0, action: .route(.delegate(.stravaRouteGone(stravaRouteID: "s-1"))))))
+        await store.send(.detail(.presented(.delegate(.stravaRouteGone(stravaRouteID: "s-1")))))
         await store.receive(.strava(.routeGone(stravaRouteID: "s-1")))
     }
 
