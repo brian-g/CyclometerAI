@@ -1081,7 +1081,7 @@ Not in scope: reading the rider's Strava activity history into Cyclometer, and l
   `https://www.strava.com/oauth/mobile/authorize` in an `ASWebAuthenticationSession`, so the rider never leaves the
   app. `LSApplicationQueriesSchemes` gains `strava`. The redirect is `xyz.acmeapps.ride://acmeapps.xyz/strava`; the host must
   match the Authorization Callback Domain in Strava's API settings. The scheme is the bundle id, not a common word,
-  so no other app registers it and receives the code (#730)
+  so another app doesn't register it by chance (#730)
 - Scopes requested: `read`, `read_all` (private routes and the rider's segment data), `profile:read_all` (the
   athlete's bikes, for gear), `activity:read_all` (segment efforts on Only Me activities) and `activity:write`
   (uploads). Strava's consent screen lets the rider untick any of them. The callback's `scope` parameter is what was
