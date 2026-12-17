@@ -42,25 +42,41 @@ final class ShareViewController: UIViewController {
     /// the route's URL alone; other apps may send it as text, or as the item's content text.
     private static func link(in items: [NSExtensionItem]) async -> StravaRouteLink {
         let providers = items.flatMap { $0.attachments ?? [] }
-        // A URL item usually loads as a URL, but a provider may hand it over as its bytes or a string.
+        // A URL item usually loads as a URL, but a provider may hold it as a string.
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
             let link: StravaRouteLink
-            switch try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) {
-            case let url as URL: link = StravaRouteLink(url: url)
-            case let data as Data: link = URL(dataRepresentation: data, relativeTo: nil).map(StravaRouteLink.init(url:)) ?? .unsupported
-            case let string as String: link = StravaRouteLink(text: string)
-            default: link = .unsupported
+            if let url = await provider.loadObject(ofClass: URL.self) {
+                link = StravaRouteLink(url: url)
+            } else {
+                link = await provider.archivedURLString().map(StravaRouteLink.init(text:)) ?? .unsupported
             }
             if link != .unsupported { return link }
         }
         var texts = items.compactMap { $0.attributedContentText?.string }
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-            switch try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) {
-            case let text as String: texts.append(text)
-            case let data as Data: texts.append(String(decoding: data, as: UTF8.self))
-            default: break
-            }
+            if let text = await provider.loadObject(ofClass: String.self) { texts.append(text) }
         }
         return texts.lazy.map(StravaRouteLink.init(text:)).first { $0 != .unsupported } ?? .unsupported
+    }
+}
+
+private extension NSItemProvider {
+    /// `loadObject(ofClass:completionHandler:)`, awaited: nil when the item doesn't load as `T`.
+    /// Replaces `loadItem(forTypeIdentifier:)`, deprecated in iOS 27 (#750); `T`'s reader
+    /// decodes a data or string representation itself.
+    func loadObject<T: Sendable & _ObjectiveCBridgeable>(ofClass: T.Type) async -> T?
+    where T._ObjectiveCType: NSItemProviderReading {
+        await withCheckedContinuation { continuation in
+            _ = loadObject(ofClass: T.self) { object, _ in continuation.resume(returning: object) }
+        }
+    }
+
+    /// A string filed as a URL item, `NSItemProvider(item: string as NSString, typeIdentifier:
+    /// UTType.url.identifier)`: neither `URL` nor `String` loads it, but its data is the archived string.
+    func archivedURLString() async -> String? {
+        let data: Data? = await withCheckedContinuation { continuation in
+            _ = loadDataRepresentation(for: .url) { data, _ in continuation.resume(returning: data) }
+        }
+        return data.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSString.self, from: $0) as String? }
     }
 }
