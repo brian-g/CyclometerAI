@@ -44,14 +44,18 @@ struct RideDashboardView: View {
             TabView(selection: selectedSpread) {
                 // A spread is identified by its first page, and each page inside it by its own id
                 // (`DashboardSpreadView`), never by index: S07 (#141) inserts and prunes pages, and
-                // a view keyed by index would carry one page's widget state onto another. The first
-                // page's views also survive a fold between one page a screen and two.
+                // a view keyed by index would carry one page's widget state onto another.
                 let pages = store.dashboardLayout.pages
                 ForEach(Array(spreads.spreads.map { Array(pages[$0]) }.enumerated()), id: \.element[0].id) { index, spread in
                     DashboardSpreadView(pages: spread, isTwoUp: spreads.isTwoUp, fold: pagerFold, store: store)
                         .tag(index)
                 }
             }
+            // A new pager when a fold turns two-up on or off, opening on the spread that shows the
+            // rider's page. Kept, it lost the selected item when a second page joined its spread,
+            // whose id is its first page, and paged on to the next spread. The widgets rebuild, maps
+            // included; folding mid-ride is rare.
+            .id(spreads.isTwoUp)
             .environment(\.isEditingDashboard, store.isEditingDashboard)
             .environment(\.widgetDetailPresentation, WidgetDetailPresentationReporter(store: store))
             .tabViewStyle(.page(indexDisplayMode: .never))

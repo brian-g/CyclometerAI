@@ -43,8 +43,7 @@ struct DashboardPageView: View {
 ///
 /// Two-up, the pages split the width evenly. When a book fold is active (an iPhone Duo partly open)
 /// each page takes its own side of it and the fold stays empty, so no widget crosses the hinge.
-/// An odd last page keeps its half, beside an empty one. One layout for both, each page keyed by
-/// its id, so a fold that turns two-up on or off resizes the first page rather than rebuilding it.
+/// An odd last page keeps its half, beside an empty one. Each page is keyed by its id.
 struct DashboardSpreadView: View {
     let pages: [DashboardPage]
     let isTwoUp: Bool

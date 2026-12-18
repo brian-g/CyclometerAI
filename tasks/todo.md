@@ -4653,3 +4653,7 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
 - Known, not fixed: editing hides the status bar, so on the Duo the dashboard widens into the status column while
   editing; partly open, the dots and grabber stay centred on the pager, not over the fold. The map close-zoom seen
   in sim drives could not be pinned to this change (a preview render shared the simulator); Brian saw nothing wrong.
+- Review fixes: the book fold is read once on the pager, not in each spread (an off-screen spread saw none). Unfolding
+  on page 2 or 4 landed a spread too far: two-up spreads are keyed by their first page, so the selected item vanished
+  and the pager paged on. The pager now gets a new identity when two-up turns on or off (Brian chose this over
+  keying the spread by the rider's page), so a fold rebuilds the widgets. Dashboard suites passed (40).
