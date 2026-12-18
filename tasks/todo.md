@@ -4657,3 +4657,13 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
   on page 2 or 4 landed a spread too far: two-up spreads are keyed by their first page, so the selected item vanished
   and the pager paged on. The pager now gets a new identity when two-up turns on or off (Brian chose this over
   keying the spread by the rider's page), so a fold rebuilds the widgets. Dashboard suites passed (40).
+
+## #747 item 5 — Live Activity island on iPhone Duo: left as is
+
+- Spiked on the Duo and iPhone 17 Pro sims: with the row in `.center`, or with a smaller top content margin, the
+  expanded island still reserves ~36 pt at the top on every device (Duo Folded/Open, iPhone 17 Pro). That is the
+  camera's row: on iPhone the camera sits in it, on the Duo it doesn't (Folded the camera is in a 45 pt column on the
+  right; Open it isn't in the island). Only `.leading`/`.trailing` fill that row, and no API says whether the camera
+  is in the island, so a single Lock-Screen-style row would need a device check (ruled out) or splitting the row
+  around the camera on every phone.
+- Brian (2026-12-18): leave it as is. No PR C.
