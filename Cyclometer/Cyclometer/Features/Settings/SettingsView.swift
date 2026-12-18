@@ -145,6 +145,7 @@ private struct ZonesSection: View {
                     title: "HR Zones",
                     unit: "bpm",
                     colors: HeartRateZone.allCases.map { .hrZone($0.rawValue) },
+                    widths: store.hrZoneScaleWidths,
                     boundaries: store.hrZoneScaleBoundaries,
                     spokenZones: store.hrZoneRows.map { "\($0.displayName), \($0.rangeText)" }
                 )
@@ -156,6 +157,7 @@ private struct ZonesSection: View {
                     title: "Cadence Zones",
                     unit: "rpm",
                     colors: CadenceZone.allCases.map(\.color),
+                    widths: store.cadenceZoneScaleWidths,
                     boundaries: store.cadenceZoneScaleBoundaries,
                     spokenZones: store.cadenceZoneRows.map { "\($0.displayName), \($0.rangeText)" }
                 )
@@ -170,13 +172,14 @@ private struct ZoneSummaryRow: View {
     let title: LocalizedStringKey
     let unit: LocalizedStringKey
     let colors: [Color]
+    let widths: [Double]
     let boundaries: [String]
     let spokenZones: [String]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             LabeledContent(title) { Text(unit) }
-            ZoneScale(colors: colors, boundaries: boundaries)
+            ZoneScale(colors: colors, widths: widths, boundaries: boundaries)
         }
         .padding(.vertical, Spacing.xs)
         .accessibilityElement(children: .ignore)
