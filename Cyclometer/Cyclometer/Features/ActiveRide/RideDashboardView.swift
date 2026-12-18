@@ -7,27 +7,58 @@ import ComposableArchitecture
 /// Its pages come from the rider's `dashboardLayout` (#139), each a 2-col × 7-row widget grid.
 struct RideDashboardView: View {
     @Bindable var store: StoreOf<ActiveRideFeature>
-    /// The dashboard's full-screen size, which S08's previews take their proportions from (#142).
-    @State private var canvas = CGSize.zero
+    /// The pager's size, which decides two-up (#747) and the grid's size.
+    @State private var pagerSize = CGSize.zero
+
+    private var spreads: DashboardSpreads {
+        DashboardSpreads(pageCount: store.dashboardLayout.pages.count, pagerSize: pagerSize)
+    }
+
+    /// One page's grid, which S08's previews take their proportions from (#142): half the pager
+    /// two-up.
+    private var gridSize: CGSize {
+        CGSize(width: pagerSize.width / CGFloat(spreads.pagesPerSpread), height: pagerSize.height)
+    }
+
+    /// The pager selects a spread, the store a page: a swipe lands on the spread's first page.
+    private var selectedSpread: Binding<Int> {
+        let spreads = spreads
+        return Binding(
+            get: { spreads.spread(containing: store.visibleDashboardPage) },
+            set: { store.send(.dashboardPageChanged(spreads.firstPage(of: $0))) }
+        )
+    }
 
     var body: some View {
-        // S05 — Map widget safe-area bleed. The toolbar floats as an overlay
-        // (not a safe-area inset) so the grid's map cell can extend behind it
-        // all the way to the physical screen bottom.
-        TabView(selection: $store.visibleDashboardPage.sending(\.dashboardPageChanged)) {
-            // Identified by page, not index: S07 (#141) inserts and prunes pages, and a view keyed
-            // by index would carry one page's widget state onto another.
-            ForEach(Array(store.dashboardLayout.pages.enumerated()), id: \.element.id) { index, page in
-                DashboardPageView(page: page, store: store)
-                    .tag(index)
+        HStack(spacing: 0) {
+            // S05 — Map widget safe-area bleed. The toolbar floats as an overlay
+            // (not a safe-area inset) so the grid's map cell can extend behind it
+            // all the way to the physical screen bottom.
+            //
+            // Not into the sides (#747). An iPhone Duo puts the status bar, island and bars in a
+            // column on the trailing edge, and the grid stays clear of it. A pager that took it
+            // too was wider than the safe area and opened scrolled by half the inset, showing a
+            // sliver of page 2.
+            TabView(selection: selectedSpread) {
+                // A spread is identified by its first page, and each page inside it by its own id
+                // (`DashboardSpreadView`), never by index: S07 (#141) inserts and prunes pages, and
+                // a view keyed by index would carry one page's widget state onto another. The first
+                // page's views also survive a fold between one page a screen and two.
+                let pages = store.dashboardLayout.pages
+                ForEach(Array(spreads.spreads.map { Array(pages[$0]) }.enumerated()), id: \.element[0].id) { index, spread in
+                    DashboardSpreadView(pages: spread, isTwoUp: spreads.isTwoUp, store: store)
+                        .tag(index)
+                }
             }
+            .environment(\.isEditingDashboard, store.isEditingDashboard)
+            .environment(\.widgetDetailPresentation, WidgetDetailPresentationReporter(store: store))
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea(edges: .vertical)
+            .onGeometryChange(for: CGSize.self, of: \.size) { pagerSize = $0 }
+
+            RadarLane(store: store)
         }
-        .environment(\.isEditingDashboard, store.isEditingDashboard)
-        .environment(\.widgetDetailPresentation, WidgetDetailPresentationReporter(store: store))
         .background(Color.cyBgSecondary)
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .ignoresSafeArea(.all)
-        .onGeometryChange(for: CGSize.self, of: \.size) { canvas = $0 }
         .overlay { DashboardTurnOverlay(store: store) }
         // Grabber floats as a top overlay (not a safe-area inset) so it does not
         // push page content down. The overlay keeps the safe area, so the grabber
@@ -37,7 +68,7 @@ struct RideDashboardView: View {
         // sit beneath them: a long indicator can be drawn over, but never takes a button's touch.
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
-                DashboardPageIndicator(store: store)
+                DashboardPageIndicator(store: store, spreads: spreads)
                 RideControls(store: store)
             }
             .padding(.bottom, -1 * Spacing.cornerMd)
@@ -63,12 +94,6 @@ struct RideDashboardView: View {
         .sheet(isPresented: $store.isSensorsSheetPresented.sending(\.sensorsSheetPresentationChanged)) {
             SensorsSheet { store.sensorHealth.devices }
         }
-    }
-
-    /// The widget grid's size: the screen, less the radar lane beside it when it shows
-    /// (`DashboardPageView`).
-    private var gridSize: CGSize {
-        CGSize(width: canvas.width - (store.isRadarSidebarVisible ? Spacing.radarColumnWidth : 0), height: canvas.height)
     }
 
     /// The banner slot holds exactly one notice. Four sources can be armed at once, so they
@@ -110,6 +135,35 @@ struct RideDashboardView: View {
         }
         if isOffRoute { return RideBanner(text: NavigationFeature.offRouteBannerText, icon: "exclamationmark.triangle") }
         return nil
+    }
+}
+
+/// W7 — Radar full-height lane (S06), beside the pager, not in it, so it stays put while the
+/// pages swipe (#747).
+///
+/// Per PRD §8.2/UX.md §S06 it represents the road behind the rider and needs the dashboard's full
+/// height to space vehicles readably, which no grid row can give it. `isRadarSidebarVisible`
+/// reserves its width only once radar has paired this ride; the grid gets the rest. Its own view so
+/// radar updates, several a second, redraw only the lane and not the pages.
+///
+/// `RadarColumnView`'s body is a `GeometryReader`, which has no intrinsic height of its own —
+/// sitting next to the pager in an `HStack`, it collapses toward a tiny cross-axis size unless told
+/// to be greedy. `.frame(maxHeight: .infinity)` makes it claim the same full height the grid gets,
+/// to the physical top and bottom edges. It also takes the trailing safe area, the iPhone Duo's
+/// status column, which the grid leaves alone: the threat colour runs to the screen edge there.
+private struct RadarLane: View {
+    let store: StoreOf<ActiveRideFeature>
+
+    var body: some View {
+        if store.isRadarSidebarVisible {
+            // Inside the frame: the lane keeps its 24 pt in the layout, and only the column's
+            // drawing grows into the safe area, its glyphs still in the leading 24 pt.
+            RadarColumnView(targets: store.radarTargets, isOffline: store.isRadarOffline)
+                .ignoresSafeArea(edges: [.vertical, .trailing])
+                .frame(width: Spacing.radarColumnWidth)
+                .frame(maxHeight: .infinity)
+                .dashboardEditLongPress(store: store)
+        }
     }
 }
 

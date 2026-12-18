@@ -655,9 +655,13 @@ struct ActiveRideFeature {
                 state.isAddWidgetPresented = true
                 return .none
             case .emptyCellTapped(let pageID, let cell):
-                // The sheet adds to the page the rider is on, so the tap must be from that page.
-                let page = state.dashboardLayout.pages[state.visibleDashboardPage]
-                guard state.isEditingDashboard, page.id == pageID, page.emptyCells.contains(cell) else { return .none }
+                // The sheet adds to the rider's page, so the tapped page becomes it. Two-up (#747)
+                // the spread's second page is on screen too.
+                guard state.isEditingDashboard,
+                      let index = state.dashboardLayout.pages.firstIndex(where: { $0.id == pageID }),
+                      state.dashboardLayout.pages[index].emptyCells.contains(cell)
+                else { return .none }
+                state.dashboardPage = index
                 state.addWidgetCell = cell
                 state.isAddWidgetPresented = true
                 return .none

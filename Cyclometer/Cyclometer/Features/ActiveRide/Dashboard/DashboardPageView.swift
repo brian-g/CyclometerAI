@@ -1,11 +1,12 @@
 import SwiftUI
 import ComposableArchitecture
 
-/// One dashboard page: its widgets on the 2 × 7 grid (#139), with the radar lane beside them.
+/// One dashboard page: its widgets on the 2 × 7 grid (#139). The radar lane sits beside the pager,
+/// not in a page (`RideDashboardView`).
 ///
-/// The parent's `TabView` ignores the safe areas, so this measures the full screen and a widget
-/// in rows 1–2 or 6–7 bleeds under the Dynamic Island or behind the floating toolbar (UX.md §S05
-/// "Map widget — safe area bleed").
+/// The parent's `TabView` ignores the top and bottom safe areas, so this measures the full height
+/// and a widget in rows 1–2 or 6–7 bleeds under the Dynamic Island or behind the floating toolbar
+/// (UX.md §S05 "Map widget — safe area bleed").
 struct DashboardPageView: View {
     let page: DashboardPage
     let store: StoreOf<ActiveRideFeature>
@@ -13,37 +14,86 @@ struct DashboardPageView: View {
     @State private var gridSize = CGSize.zero
 
     var body: some View {
-        HStack(spacing: 0) {
-            DashboardGridLayout {
-                // S07's add-here slots (#368), drawn first so a remove button that overhangs into an
-                // empty cell sits above its slot. Only edit mode draws them.
-                ForEach(page.emptyCells, id: \.self) { cell in
-                    DashboardEmptySlot(cell: cell) {
-                        store.send(.emptyCellTapped(pageID: page.id, cell: cell))
-                    }
-                    .dashboardPlacement(at: cell, size: .oneByOne)
+        DashboardGridLayout {
+            // S07's add-here slots (#368), drawn first so a remove button that overhangs into an
+            // empty cell sits above its slot. Only edit mode draws them.
+            ForEach(page.emptyCells, id: \.self) { cell in
+                DashboardEmptySlot(cell: cell) {
+                    store.send(.emptyCellTapped(pageID: page.id, cell: cell))
                 }
-                // A widget appears at most once per page (`DashboardLayoutValidator`), so its id is
-                // the identity. A placement the catalog doesn't know is dropped at decode. Drawn in
-                // reading order, so S07's remove button, which overhangs its widget up and to the
-                // left, sits above the widgets there rather than under them.
-                ForEach(page.placements.sorted { ($0.row, $0.column) < ($1.row, $1.column) }, id: \.widgetID) { placement in
-                    if let widget = DashboardWidgetCatalog.widget(id: placement.widgetID) {
-                        DashboardWidgetCell(widget: widget, placement: placement, page: page, gridSize: gridSize, store: store)
-                    }
+                .dashboardPlacement(at: cell, size: .oneByOne)
+            }
+            // A widget appears at most once per page (`DashboardLayoutValidator`), so its id is
+            // the identity. A placement the catalog doesn't know is dropped at decode. Drawn in
+            // reading order, so S07's remove button, which overhangs its widget up and to the
+            // left, sits above the widgets there rather than under them.
+            ForEach(page.placements.sorted { ($0.row, $0.column) < ($1.row, $1.column) }, id: \.widgetID) { placement in
+                if let widget = DashboardWidgetCatalog.widget(id: placement.widgetID) {
+                    DashboardWidgetCell(widget: widget, placement: placement, page: page, gridSize: gridSize, store: store)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGSize.self, of: \.size) { gridSize = $0 }
-
-            RadarLane(store: store)
         }
-        // S07 (#141): a long press anywhere on the page — empty cells and the radar lane included
-        // — enters edit mode. Simultaneous, so it still fires over a widget's own tap.
-        .contentShape(Rectangle())
-        .simultaneousGesture(LongPressGesture().onEnded { _ in
-            store.send(.dashboardLongPressed, animation: .default)
-        })
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self, of: \.size) { gridSize = $0 }
+        .dashboardEditLongPress(store: store)
+    }
+}
+
+/// One screen of the pager: a page, or two-up a spread of two (`DashboardSpreads`, #747).
+///
+/// Two-up, the pages split the width evenly. When a book fold is active (an iPhone Duo partly open)
+/// each page takes its own side of it and the fold stays empty, so no widget crosses the hinge.
+/// An odd last page keeps its half, beside an empty one. One layout for both, each page keyed by
+/// its id, so a fold that turns two-up on or off resizes the first page rather than rebuilding it.
+struct DashboardSpreadView: View {
+    let pages: [DashboardPage]
+    let isTwoUp: Bool
+    let store: StoreOf<ActiveRideFeature>
+
+    var body: some View {
+        GeometryReader { proxy in
+            let widths = pageWidths(in: proxy)
+            HStack(spacing: 0) {
+                ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+                    DashboardPageView(page: page, store: store)
+                        .frame(width: widths[index])
+                    if index == 0 {
+                        Spacer(minLength: 0)
+                    }
+                }
+                // An odd last page keeps the left half.
+                if isTwoUp, pages.count == 1 {
+                    Color.clear.frame(width: widths[1])
+                }
+            }
+        }
+    }
+
+    /// The width of each half, left then right; the whole width when not two-up.
+    private func pageWidths(in proxy: GeometryProxy) -> [CGFloat] {
+        guard isTwoUp else { return [proxy.size.width] }
+        guard let fold = Self.bookFold(in: proxy) else {
+            return [proxy.size.width / 2, proxy.size.width / 2]
+        }
+        return [max(fold.minX, 0), max(proxy.size.width - fold.maxX, 0)]
+    }
+
+    /// An active fold running top to bottom, in `proxy`'s space; `nil` before iOS 27.1, which
+    /// first reports one, and on a phone that doesn't fold.
+    private static func bookFold(in proxy: GeometryProxy) -> CGRect? {
+        guard #available(iOS 27.1, *) else { return nil }
+        return proxy.reservedRegions(kind: .division).first { $0.frame.height > $0.frame.width }?.frame
+    }
+}
+
+extension View {
+    /// S07 (#141): a long press anywhere on the page — empty cells and the radar lane included
+    /// — enters edit mode. Simultaneous, so it still fires over a widget's own tap.
+    func dashboardEditLongPress(store: StoreOf<ActiveRideFeature>) -> some View {
+        contentShape(Rectangle())
+            .simultaneousGesture(LongPressGesture().onEnded { _ in
+                store.send(.dashboardLongPressed, animation: .default)
+            })
     }
 }
 
@@ -171,30 +221,6 @@ private struct DashboardLiftGesture: UIGestureRecognizerRepresentable {
             onEnded(nil)
         default:
             break
-        }
-    }
-}
-
-/// W7 — Radar full-height lane (S06), beside the grid, not in it, on every page.
-///
-/// Per PRD §8.2/UX.md §S06 it represents the road behind the rider and needs the dashboard's full
-/// height to space vehicles readably, which no grid row can give it. `isRadarSidebarVisible`
-/// reserves its width only once radar has paired this ride; the grid gets the rest. Its own view so
-/// radar updates, several a second, redraw only the lane and not every page's grid.
-///
-/// `RadarColumnView`'s body is a `GeometryReader`, which has no intrinsic height of its own —
-/// sitting next to the grid in an `HStack`, it collapses toward a tiny cross-axis size unless told
-/// to be greedy. `.frame(maxHeight: .infinity)` makes it claim the same full height the grid gets,
-/// to the physical top and bottom edges.
-private struct RadarLane: View {
-    let store: StoreOf<ActiveRideFeature>
-
-    var body: some View {
-        if store.isRadarSidebarVisible {
-            RadarColumnView(targets: store.radarTargets, isOffline: store.isRadarOffline)
-                .frame(width: Spacing.radarColumnWidth)
-                .frame(maxHeight: .infinity)
-                .ignoresSafeArea()
         }
     }
 }

@@ -563,7 +563,11 @@ The grid always occupies the full screen height between the Dynamic Island and t
 
 **Adaptive content** Each widget is size-aware. At `1×1` it surfaces the single most critical value — the number readable in under a second. At `2×1` it adds a secondary metric or sparkline. At `2×2` it exposes the full picture: hero number, trend watermark, supporting stats, and contextual detail. The content hierarchy within each widget is defined in the widget specifications below.
 
-**Multiple pages** The dashboard supports multiple swipeable pages, each with its own independent widget layout. Pages are managed through the customisation flow (S07). The paging indicator is always visible, one dot per page, even when only one page is defined. It sits in the bottom toolbar's row, centred on the screen, its bottom flush with the buttons' bottom edge (#447). The factory default shows two paging dots, signalling that multi-page use is a first-class pattern, not an edge case. The widgets for the second page are TBD for this document. 
+**Multiple pages** The dashboard supports multiple swipeable pages, each with its own independent widget layout. Pages are managed through the customisation flow (S07). The paging indicator is always visible, one dot per page, even when only one page is defined.
+
+**Two pages side by side** When the dashboard is wider than tall, as on an open iPhone Duo, each screen shows two pages side by side, each half the width (#747). They pair as 1–2, 3–4 and so on. An odd last page stands alone in the left half, beside empty space. A swipe moves a whole spread, and the paging indicator shows one dot per spread. When the device is partly folded like a book, each page takes its own side of the fold and the fold stays empty, so no widget crosses the hinge. The decision follows the dashboard's shape, never the device model.
+
+**Side safe areas** The grid bleeds into the top and bottom safe areas only, never the sides. On iPhone Duo the status bar and Dynamic Island sit in a column on the trailing edge, so the grid ends where that column begins, and only the dashboard background fills the space beneath it (#747). It sits in the bottom toolbar's row, centred on the screen, its bottom flush with the buttons' bottom edge (#447). The factory default shows two paging dots, signalling that multi-page use is a first-class pattern, not an edge case. The widgets for the second page are TBD for this document. 
 
 **Customisation** The rider configures the dashboard by choosing which widgets to display, their sizes, and their positions. The layout must satisfy:
 - All widgets fit within the 2-column × 7-row boundary
@@ -767,6 +771,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 **Sizes:** 2x2, 2x1, 1x1
 
 - 24pt-wide vertical strip on the right edge representing the road behind the rider. Technically not a widget.
+- Fixed beside the pages, not part of them: it stays put while the pages swipe, and two-up there is one strip, not one per page (#747). Where the trailing edge has a side safe area (iPhone Duo's status column), the strip's background extends into it to the screen edge, its vehicles staying in the 24 pt beside the grid.
 - Vehicles as car icons; vertical position = relative distance (closer = lower); icon color = closing speed severity
 - Background: `brRatingOkayBg` / `brRatingBadBg` by alert level; neutral/transparent at L0
 - Layer naming in Design.sketch: background (strip bg), `critical` (L3 vehicle icon), `warning` (L2 vehicle icon), `car` (L1/neutral vehicle icon)
