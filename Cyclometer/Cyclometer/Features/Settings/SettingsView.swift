@@ -21,7 +21,7 @@ struct SettingsView: View {
 }
 
 /// The Settings tab's stack, driven by `SettingsFeature.path` so S12.1's Disconnect can pop it
-/// (#629). Shaped like `RidesNavigationStack`.
+/// (#629). Shaped like the detail-column stacks of `RidesSplitView` and `RoutesSplitView`.
 struct SettingsNavigationStack: View {
     @Bindable var store: StoreOf<SettingsFeature>
     /// Hides Start Ride while a ride records, as every tab does.
@@ -214,14 +214,14 @@ struct HRZonesView: View {
                 ForEach(store.hrZoneRows) { row in
                     if row.isSteppable {
                         Stepper {
-                            LabeledContent(row.displayName, value: row.rangeText)
+                            ZoneEditorRowLabel(color: .hrZone(row.zone.rawValue), name: row.displayName, range: row.rangeText)
                         } onIncrement: {
                             store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: 1))
                         } onDecrement: {
                             store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: -1))
                         }
                     } else {
-                        LabeledContent(row.displayName, value: row.rangeText)
+                        ZoneEditorRowLabel(color: .hrZone(row.zone.rawValue), name: row.displayName, range: row.rangeText)
                     }
                 }
                 Button("Reset HR Zones to Defaults") {
@@ -245,6 +245,25 @@ struct HRZonesView: View {
     }
 }
 
+/// A zone page's row (#753): the zone's colour dot, keying it to the charts' bands and the sheets'
+/// rows, then its name, with its range trailing. The dot is decorative: VoiceOver reads the name.
+private struct ZoneEditorRowLabel: View {
+    let color: Color
+    let name: String
+    let range: String
+
+    var body: some View {
+        LabeledContent {
+            Text(range)
+        } label: {
+            HStack(spacing: Spacing.sm) {
+                ZoneDot(color: color)
+                Text(name)
+            }
+        }
+    }
+}
+
 /// The cadence zones editor (#79, #714), pushed from S12: what S12's Cadence Zones section held before.
 struct CadenceZonesView: View {
     let store: StoreOf<SettingsFeature>
@@ -255,14 +274,14 @@ struct CadenceZonesView: View {
                 ForEach(store.cadenceZoneRows) { row in
                     if row.isSteppable {
                         Stepper {
-                            LabeledContent(row.displayName, value: row.rangeText)
+                            ZoneEditorRowLabel(color: row.zone.color, name: row.displayName, range: row.rangeText)
                         } onIncrement: {
                             store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: 1))
                         } onDecrement: {
                             store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: -1))
                         }
                     } else {
-                        LabeledContent(row.displayName, value: row.rangeText)
+                        ZoneEditorRowLabel(color: row.zone.color, name: row.displayName, range: row.rangeText)
                     }
                 }
                 Button("Reset Cadence Zones to Defaults") {

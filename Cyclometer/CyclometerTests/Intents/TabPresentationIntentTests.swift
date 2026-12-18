@@ -26,13 +26,15 @@ struct TabPresentationIntentTests {
 
     /// Each presentation the tabs can have up that an intent closes.
     enum Closable: String, CaseIterable, CustomTestStringConvertible {
-        case routeMapSheet, routeAlert, rideMapSheetOnRoutes, rideMapSheet, ridePasses, rideEditUnchanged,
+        case routeMapSheet, routeAlert, routeAlertInDetail, rideMapSheetOnRoutes, rideMapSheet, ridePasses,
+             rideEditUnchanged,
              rideSegments, importer, filterSheet, routesAlert, stravaFilterSheet, stravaAlert, accountAlert
 
         var testDescription: String { rawValue }
 
-        /// S20's alert takes S20 with it, as its only button, OK, does.
-        var screensItCloses: Int { self == .routeAlert ? 1 : 0 }
+        /// S20's alert takes S20 with it, as its only button, OK, does: from the stack, or out of
+        /// the detail column (#747).
+        var screensItCloses: Int { self == .routeAlert || self == .routeAlertInDetail ? 1 : 0 }
 
         func open(in state: inout AppFeature.State) {
             let route = TabPresentationIntentTests.route
@@ -47,26 +49,31 @@ struct TabPresentationIntentTests {
             case .routeMapSheet:
                 // S20's map sheet, the case #691 was found with.
                 routeDetail.mapSheet = RouteMapSheetFeature.State(summary: route, coordinates: [], wind: [])
-                state.routes.path.append(.route(routeDetail))
+                state.routes.detail = routeDetail
             case .routeAlert:
+                // S20 pushed from S15's Route row.
                 routeDetail.alert = Self.alert()
+                state.rides.detail = rideDetail
                 state.rides.path.append(.route(routeDetail))
+            case .routeAlertInDetail:
+                routeDetail.alert = Self.alert()
+                state.routes.detail = routeDetail
             case .rideMapSheetOnRoutes:
                 rideDetail.destination = .mapSheet(mapSheet)
-                state.routes.path.append(.route(routeDetail))
+                state.routes.detail = routeDetail
                 state.routes.path.append(.ride(rideDetail))
             case .rideMapSheet:
                 rideDetail.destination = .mapSheet(mapSheet)
-                state.rides.path.append(.ride(rideDetail))
+                state.rides.detail = rideDetail
             case .ridePasses:
                 rideDetail.destination = .passes(RidePassesFeature.State(passes: [], unitSystem: .metric))
-                state.rides.path.append(.ride(rideDetail))
+                state.rides.detail = rideDetail
             case .rideEditUnchanged:
                 rideDetail.destination = .edit(RideEditFeature.State(title: "River Loop", notes: ""))
-                state.rides.path.append(.ride(rideDetail))
+                state.rides.detail = rideDetail
             case .rideSegments:
                 rideDetail.segments.isSheetPresented = true
-                state.rides.path.append(.ride(rideDetail))
+                state.rides.detail = rideDetail
             case .importer:
                 state.routes.isImporterPresented = true
             case .filterSheet:
@@ -90,11 +97,11 @@ struct TabPresentationIntentTests {
 
         func isOpen(in state: AppFeature.State) -> Bool {
             let screens = Array(state.rides.path) + Array(state.routes.path)
-            let rideDetails = screens.compactMap(\.ride)
-            let routeDetails = screens.compactMap(\.route)
+            let rideDetails = [state.rides.detail].compactMap { $0 } + screens.compactMap(\.ride)
+            let routeDetails = [state.routes.detail].compactMap { $0 } + screens.compactMap(\.route)
             switch self {
             case .routeMapSheet: return routeDetails.contains { $0.mapSheet != nil }
-            case .routeAlert: return routeDetails.contains { $0.alert != nil }
+            case .routeAlert, .routeAlertInDetail: return routeDetails.contains { $0.alert != nil }
             case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged:
                 return rideDetails.contains { $0.destination != nil }
             case .rideSegments: return rideDetails.contains { $0.segments.isSheetPresented }
@@ -125,7 +132,7 @@ struct TabPresentationIntentTests {
                 var edit = RideEditFeature.State(title: "River Loop", notes: "")
                 edit.notes = "Headwind out"
                 rideDetail.destination = .edit(edit)
-                state.rides.path.append(.ride(rideDetail))
+                state.rides.detail = rideDetail
             case .sensorRoleDialog:
                 state.settings.deviceManagement.roleDialog = ConfirmationDialogState { TextState("Use As") }
             case .sensorCollisionAlert:
@@ -136,7 +143,7 @@ struct TabPresentationIntentTests {
         func isOpen(in state: AppFeature.State) -> Bool {
             switch self {
             case .rideEditWithChanges:
-                return state.rides.path.contains { $0.ride?.destination != nil }
+                return state.rides.detail?.destination != nil
             case .sensorRoleDialog: return state.settings.deviceManagement.roleDialog != nil
             case .sensorCollisionAlert: return state.settings.deviceManagement.collisionAlert != nil
             }
@@ -235,8 +242,10 @@ struct TabPresentationIntentTests {
         #expect(log.value == Self.begun)
     }
 
+    /// Screens past each tab's list: the Rides and Routes detail columns', and every stack's.
     private static func pushedScreens(_ state: AppFeature.State) -> Int {
-        state.rides.path.count + state.routes.path.count + state.settings.path.count
+        (state.rides.detail == nil ? 0 : 1) + (state.routes.detail == nil ? 0 : 1)
+            + state.rides.path.count + state.routes.path.count + state.settings.path.count
     }
 
     // MARK: - Opening the dashboard
@@ -456,7 +465,7 @@ private extension TabPresentationIntentTests.Unfinished {
     func closeAction(in state: AppFeature.State) -> AppFeature.Action {
         switch self {
         case .rideEditWithChanges:
-            .rides(.path(.element(id: state.rides.path.ids.first!, action: .ride(.destination(.dismiss)))))
+            .rides(.detail(.presented(.destination(.dismiss))))
         case .sensorRoleDialog: .settings(.deviceManagement(.roleDialog(.dismiss)))
         case .sensorCollisionAlert: .settings(.deviceManagement(.collisionAlert(.dismiss)))
         }

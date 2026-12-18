@@ -38,7 +38,9 @@ struct RouteDetailView: View {
                 )
             }
         }
-        .task { await store.send(.task).finish() }
+        // Not awaited, for the reason `RideDetailView` gives (#747): the reads belong to the
+        // presented S20, which `.ifLet`/`.forEach` cancel with it.
+        .task { store.send(.task) }
     }
 }
 
@@ -346,7 +348,7 @@ struct RouteHeaderMap: View {
 
 // MARK: - Previews
 
-/// S20 already pushed on the Routes tab's own stack, as the app hosts it: a Previous Rides row is a
+/// S20 already open in the Routes tab's detail column, as the app hosts it: a Previous Rides row is a
 /// `NavigationLink(state:)`, which reports "not presentable" in a plain `NavigationStack` (#426).
 @MainActor
 private func routeDetailPreview(_ route: RouteSummary, persistenceClient: PersistenceClient,
@@ -356,8 +358,8 @@ private func routeDetailPreview(_ route: RouteSummary, persistenceClient: Persis
         $0.defaultFileStorage = .inMemory
     } operation: {
         var state = RoutesFeature.State()
-        state.path.append(.route(RouteDetailFeature.State(summary: route)))
-        return RoutesNavigationStack(store: Store(initialState: state) {
+        state.detail = RouteDetailFeature.State(summary: route)
+        return RoutesSplitView(store: Store(initialState: state) {
             RoutesFeature()
         } withDependencies: {
             $0.persistenceClient = persistenceClient

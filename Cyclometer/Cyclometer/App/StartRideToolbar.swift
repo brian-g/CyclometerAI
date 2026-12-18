@@ -6,16 +6,29 @@ import SwiftUI
 /// Routes wants Start Ride *last*, so it declares this alongside its own items (S19, #193).
 struct StartRideButton: View {
     let action: () -> Void
+    @Environment(\.isStartRideIconOnly) private var isIconOnly
 
     var body: some View {
         Button(action: action) {
-            Label("Start Ride", systemImage: "play.fill")
+            if isIconOnly {
+                Image(systemName: "play.fill")
+            } else {
+                Label("Start Ride", systemImage: "play.fill")
+                    .labelStyle(.titleAndIcon)
+            }
         }
-        .labelStyle(.titleAndIcon)
         .buttonStyle(.bordered)
         .foregroundStyle(Color.cyPrimary)
         .accessibilityLabel("Start ride")
     }
+}
+
+extension EnvironmentValues {
+    /// Start Ride shows only its play glyph (#747). On a wide display, such as an open iPhone Duo,
+    /// Rides and Routes put their list in a narrow column whose toolbar can't hold the title too.
+    /// Set from the scene's width class, above the split views, because a sidebar column doesn't
+    /// see the scene's.
+    @Entry var isStartRideIconOnly = false
 }
 
 extension View {
@@ -38,6 +51,15 @@ extension View {
             .navigationTitle("Rides")
             .startRideToolbarItem(isHidden: false) {}
     }
+}
+
+#Preview("Start Ride Toolbar — icon only") {
+    NavigationStack {
+        Text("Rides")
+            .navigationTitle("Rides")
+            .startRideToolbarItem(isHidden: false) {}
+    }
+    .environment(\.isStartRideIconOnly, true)
 }
 
 #Preview("Start Ride Toolbar — hidden") {

@@ -492,6 +492,8 @@ struct RoutesFeatureTests {
         await store.send(.task)
         await store.receive(\.routesResponse) { $0.routes = [existing] }
         #expect(store.state.surfaceLookupsStarted == [existing.id])
+        // Open beside the list, where Import stays in reach (#747).
+        await store.send(.selectionChanged(existing.id))
 
         await store.send(.fileSelected(url))
         await store.receive(\.duplicateFound)
@@ -502,6 +504,7 @@ struct RoutesFeatureTests {
         await store.receive(\.importResponse) { $0.isImporting = false }
         await store.finish()
 
+        #expect(store.state.detail == nil, "S20 of the old file closes")
         #expect(replaced.value == [existing.id])
         #expect(store.state.routes.map(\.id) == [existing.id])
         #expect(store.state.routes.first?.coordinateCount == 3)
@@ -785,11 +788,16 @@ struct RoutesFeatureTests {
             $0.routes = [route]
             $0.surfaceLookupsStarted = [route.id]
         }
+        // S20 in the detail column, and again pushed over its own S15 (#747).
+        await store.send(.selectionChanged(route.id)) {
+            $0.detail = RouteDetailFeature.State(summary: route)
+        }
         await store.send(.path(.push(id: 0, state: .route(RouteDetailFeature.State(summary: route))))) {
             $0.path[id: 0] = .route(RouteDetailFeature.State(summary: route))
         }
         await store.send(.surfaceResolved(route.id, surface)) {
             $0.routes[0].surface = surface
+            $0.detail?.summary.surface = surface
             $0.path[id: 0, case: \.route]?.summary.surface = surface
         }
         await store.finish()
@@ -1103,11 +1111,16 @@ struct RoutesFeatureTests {
             $0.hasLoaded = true
             $0.routes = [route]
         }
+        // S20 in the detail column, and again pushed over its own S15 (#747).
+        await store.send(.selectionChanged(route.id)) {
+            $0.detail = RouteDetailFeature.State(summary: route)
+        }
         await store.send(.path(.push(id: 0, state: .route(RouteDetailFeature.State(summary: route))))) {
             $0.path[id: 0] = .route(RouteDetailFeature.State(summary: route))
         }
         await store.send(.narrativeResolved(route.id, "Written since.")) {
             $0.routes[0].narrative = "Written since."
+            $0.detail?.summary.narrative = "Written since."
             $0.path[id: 0, case: \.route]?.summary.narrative = "Written since."
         }
         await store.finish()

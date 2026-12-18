@@ -24,11 +24,16 @@ struct RouteDetailFeature {
     static let elevationProfileSampleCount = 200
 
     @ObservableState
-    struct State: Equatable {
+    struct State: Equatable, Identifiable {
         /// Units follow the S12 picker — the same read-through `RoutesFeature` does.
         @Shared(.appPreferences) var preferences
 
         var summary: RouteSummary
+
+        /// The route shown (#747), as `RideDetailFeature.State.id`: `RoutesFeature.detail` is
+        /// replaced in place, and `.ifLet` cancels the old S20's reads only when this changes. A
+        /// Strava refetch keeps it (`StravaConfig.routeUUID`).
+        var id: UUID { summary.id }
 
         /// Empty until `fetchRoute` lands, and empty for good if the polyline could not be
         /// decoded (`Route.coordinates` coalesces to `[]`) — the map header then keeps its room
