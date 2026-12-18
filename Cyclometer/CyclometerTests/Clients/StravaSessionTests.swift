@@ -544,7 +544,7 @@ struct StravaSessionTests {
         #expect(url.host() == "www.strava.com")
         #expect(url.path() == "/oauth/mobile/authorize")
         #expect(query["client_id"] == "300241")
-        #expect(query["redirect_uri"] == "cyclometer://acmeapps.xyz/strava")
+        #expect(query["redirect_uri"] == "xyz.acmeapps.ride://acmeapps.xyz/strava")
         #expect(query["response_type"] == "code")
         #expect(query["scope"] == "read,read_all,profile:read_all,activity:read_all,activity:write")
         #expect(query["state"] == "s1")
@@ -554,7 +554,7 @@ struct StravaSessionTests {
     @Test("Only Strava's redirect is taken as one")
     func recognisesTheRedirect() {
         #expect(StravaConfig.isRedirect(Self.redirect("state=s&code=c")))
-        #expect(!StravaConfig.isRedirect(URL(string: "cyclometer://acmeapps.xyz/other")!))
+        #expect(!StravaConfig.isRedirect(URL(string: "xyz.acmeapps.ride://acmeapps.xyz/other")!))
         #expect(!StravaConfig.isRedirect(URL(string: "https://acmeapps.xyz/strava")!))
         #expect(!StravaConfig.isRedirect(URL(filePath: "/tmp/route.gpx")))
     }

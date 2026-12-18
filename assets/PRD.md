@@ -1076,6 +1076,12 @@ Not in scope: reading the rider's Strava activity history into Cyclometer, and l
 
 **Connecting (OAuth 2).**
 
+- Authorization code flow. When `canOpenURL` accepts `strava://`, the app opens
+  `strava://oauth/mobile/authorize` and the Strava app handles sign-in; otherwise
+  `https://www.strava.com/oauth/mobile/authorize` in an `ASWebAuthenticationSession`, so the rider never leaves the
+  app. `LSApplicationQueriesSchemes` gains `strava`. The redirect is `xyz.acmeapps.ride://acmeapps.xyz/strava`; the host must
+  match the Authorization Callback Domain in Strava's API settings. The scheme is the bundle id, not a common word,
+  so another app doesn't register it by chance (#730)
 - Authorization code flow. The app opens `strava://oauth/mobile/authorize` and the Strava app handles sign-in; when
   that fails (Strava not installed), `https://www.strava.com/oauth/mobile/authorize` opens in an
   `ASWebAuthenticationSession`, so the rider never leaves the app. The redirect is `cyclometer://acmeapps.xyz/strava`; the host must

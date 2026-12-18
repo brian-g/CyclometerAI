@@ -8,8 +8,10 @@ enum StravaConfig {
 
     /// Where Strava sends the rider back. The host must match the Authorization Callback Domain
     /// in Strava's API settings; the scheme is registered in `CFBundleURLTypes`, which the Strava
-    /// app's redirect needs (the web session catches it without registration).
-    static let redirectScheme = "cyclometer"
+    /// app's redirect needs (the web session catches it without registration). The scheme is the
+    /// bundle id: iOS picks no defined winner when two apps register one scheme, and a common word
+    /// could hand the rider's authorization code to another app (#730).
+    static let redirectScheme = "xyz.acmeapps.ride"
     static let redirectHost = "acmeapps.xyz"
     static let redirectPath = "/strava"
     static let redirectURI = "\(redirectScheme)://\(redirectHost)\(redirectPath)"

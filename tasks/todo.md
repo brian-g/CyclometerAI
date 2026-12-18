@@ -4621,6 +4621,22 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
 
 ---
 
+## #730 — Strava sign-in URL scheme: `cyclometer` → `xyz.acmeapps.ride`
+
+- [x] `CFBundleURLSchemes` and `StravaConfig.redirectScheme` → `xyz.acmeapps.ride`; host `acmeapps.xyz` and path
+      `/strava` unchanged (Strava's Authorization Callback Domain matches the host)
+- [x] Redirect URLs in `StravaSessionTests` and `AppOpenURLTests`
+- [x] PRD §8.12; acmeapps.xyz `docs/strava-token-service.md` (separate branch there). The token service never sees
+      the redirect, so no server change
+- [x] Brian: device sign-in through the Strava app and through the web page
+- [x] `StravaSessionTests` + `AppOpenURLTests`
+
+### Review
+
+- Brian signed in on device both ways; Strava accepted the dotted scheme with the Callback Domain unchanged.
+- `StravaSessionTests` + `AppOpenURLTests` on "Cyclometer Tests": 28 passed.
+- Nothing else in the app used the old scheme: the web session's callback, `isRedirect` and the authorize URLs all
+  read `redirectScheme`.
 ## #753 — Zone colour on the HR Zones and Cadence Zones pages
 
 - [x] Each zone row on both S12 pages starts with its zone colour: `ZoneDot`, the dot the Heart rate and Cadence
