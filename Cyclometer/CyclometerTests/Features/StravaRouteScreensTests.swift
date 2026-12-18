@@ -59,6 +59,23 @@ struct StravaRouteScreensTests {
         }
     }
 
+    /// Beside the list (#747) the rider taps the row again rather than opening S20 afresh: a newer
+    /// copy replaces the one S20 shows, which reads it again. An older one changes nothing.
+    @Test("Opening the Strava route S20 already shows, fetched again since, reloads it")
+    func reopenTakesTheNewerCopy() async {
+        let store = makeRoutesStore(connected: true)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        let shown = Self.strava(age: 2 * 24 * 3_600).summary
+        let fresh = Self.strava().summary
+        await store.send(.strava(.delegate(.open(shown))))
+        await store.send(.strava(.delegate(.open(fresh))))
+        #expect(store.state.detail?.summary == fresh)
+        await store.receive(\.detail.presented.task)
+
+        await store.send(.strava(.delegate(.open(shown))))
+        #expect(store.state.detail?.summary == fresh)
+    }
+
     @Test("Losing the account goes back to Local and drops the list read from Strava")
     func disconnectFallsBack() async {
         let store = makeRoutesStore(connected: true)

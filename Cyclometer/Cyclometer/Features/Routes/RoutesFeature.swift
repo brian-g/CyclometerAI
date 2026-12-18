@@ -697,9 +697,19 @@ struct RoutesFeature {
                 state.source = .local
                 return StravaRoutesFeature.reset(&state.strava)
 
-            case .strava(.delegate(.open(let route))):
+            // A Strava row, or Open Route. The S20 already shown takes a newer Strava copy (#747):
+            // beside the list, the rider taps its row again rather than opening S20 afresh, and
+            // S20 reads its geometry only as it appears. Past seven days the old copy mustn't
+            // stay on screen (PRD §8.12).
+            case .strava(.delegate(.open(let route))), .open(let route):
+                let isShownCopyOlder = state.detail.map {
+                    $0.summary.id == route.id
+                        && ($0.summary.stravaFetchedAt ?? .distantPast) < (route.stravaFetchedAt ?? .distantPast)
+                } ?? false
                 state.open(route)
-                return .none
+                guard isShownCopyOlder, state.path.isEmpty else { return .none }
+                state.detail?.summary = route
+                return .send(.detail(.presented(.task)))
 
             case .selectionChanged(let id):
                 guard let id else {
@@ -707,10 +717,6 @@ struct RoutesFeature {
                     return .none
                 }
                 guard let route = state.routes.first(where: { $0.id == id }) else { return .none }
-                state.open(route)
-                return .none
-
-            case .open(let route):
                 state.open(route)
                 return .none
 
