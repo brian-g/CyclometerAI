@@ -4,7 +4,7 @@ import Charts
 import ComposableArchitecture
 
 struct RidesView: View {
-    let store: StoreOf<RidesFeature>
+    @Bindable var store: StoreOf<RidesFeature>
     let onStartRide: () -> Void
     /// What the row dates are relative to. Snapshots pin it; the app leaves it nil and each
     /// row follows the clock (#291).
@@ -29,14 +29,16 @@ struct RidesView: View {
     }
 
     private var rideList: some View {
-        List {
+        // Selection opens the ride in the detail column (#747): beside the list on a wide display,
+        // pushed over it on a narrow one, where a row keeps the link's chevron.
+        List(selection: $store.selectedRideID.sending(\.selectionChanged)) {
             if store.storeStatus.tracks != nil {
                 TracksUnavailableNotice(isResetDisabled: isResetDisabled) {
                     store.send(.resetStoreButtonTapped)
                 }
             }
             ForEach(store.rides) { ride in
-                NavigationLink(state: RideRoutePath.State.ride(RideDetailFeature.State(summary: ride))) {
+                NavigationLink(value: ride.id) {
                     RideRow(ride: ride, thumbnail: store.thumbnails[ride.id],
                             unitSystem: store.unitSystem, now: now)
                 }
@@ -95,13 +97,14 @@ struct RidesView: View {
     }
 }
 
-// MARK: - Navigation stack
+// MARK: - Split view
 
-/// The Rides tab's navigation stack: S14 at the root, S15 pushed as `RideRoutePath` state
-/// (#251), and S20 from S15's Route row (#426). One definition for the app, the previews and the
-/// snapshot tests, for the reason `RoutesNavigationStack` gives: a `NavigationLink(state:)` row
-/// outside a store-powered stack reports an issue and cannot push.
-struct RidesNavigationStack: View {
+/// The Rides tab (#747): S14 beside S15 on a wide display, such as an open iPhone Duo, and collapsed
+/// to one stack on a narrow one, where a row pushes S15 as it always has (#251). S15 is the root of
+/// the detail column's stack, and its Route row pushes S20 over it (#426). One definition for the
+/// app, the previews and the snapshot tests, for the reason `RoutesSplitView` gives: a
+/// `NavigationLink(state:)` outside a store-powered stack reports an issue and cannot push.
+struct RidesSplitView: View {
     @Bindable var store: StoreOf<RidesFeature>
     /// Hides Start Ride while a ride records, as every tab does.
     var isStartRideHidden: Bool = false
@@ -110,12 +113,38 @@ struct RidesNavigationStack: View {
     var now: Date?
 
     var body: some View {
-        NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+        // Both columns always (#747): with the sidebar toggle gone, a list the system hid could not
+        // come back, and side by side keeps the detail from sliding over it.
+        NavigationSplitView(columnVisibility: .constant(.all), preferredCompactColumn: compactColumn) {
             RidesView(store: store, onStartRide: onStartRide, now: now, isResetDisabled: isStartRideHidden)
                 .startRideToolbarItem(isHidden: isStartRideHidden, action: onStartRide)
-        } destination: { pathStore in
-            RideRoutePathView(store: pathStore, isUseRouteHidden: isStartRideHidden)
+                // The list keeps the whole column (#747): the system's sidebar toggle crowded this
+                // toolbar into overflow on an open iPhone Duo, and hiding the list has no use here.
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+                if let detailStore = store.scope(state: \.detail, action: \.detail.presented) {
+                    RideDetailView(store: detailStore)
+                        // A fresh S15 for each ride picked, not the last one's view state.
+                        .id(detailStore.summary.id)
+                } else {
+                    ContentUnavailableView("Select a Ride", systemImage: "figure.outdoor.cycle")
+                }
+            } destination: { pathStore in
+                RideRoutePathView(store: pathStore, isUseRouteHidden: isStartRideHidden)
+            }
         }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// Which column a narrow display shows: the detail while a ride is open in it, so Open Ride
+    /// pushes it too. SwiftUI sets it back to the sidebar as the rider leaves S15, which closes it.
+    /// A `Binding(get:set:)` because the setter turns a column into the list's selection.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { store.detail == nil ? .sidebar : .detail },
+            set: { if $0 == .sidebar { store.send(.selectionChanged(nil)) } }
+        )
     }
 }
 
@@ -239,7 +268,7 @@ struct ElevationPoint: Identifiable, Equatable {
     return withDependencies {
         $0.persistenceClient = .mock(rides: rides)
     } operation: {
-        RidesNavigationStack(
+        RidesSplitView(
             store: Store(initialState: RidesFeature.State()) { RidesFeature() },
             onStartRide: {}
         )
@@ -250,7 +279,7 @@ struct ElevationPoint: Identifiable, Equatable {
     withDependencies {
         $0.persistenceClient = .mock()
     } operation: {
-        RidesNavigationStack(
+        RidesSplitView(
             store: Store(initialState: RidesFeature.State()) { RidesFeature() },
             onStartRide: {}
         )
@@ -268,7 +297,7 @@ struct ElevationPoint: Identifiable, Equatable {
         $storeStatus.withLock {
             $0 = PersistentStoreStatus(history: StoreFailure(storeURL: URL(filePath: "/dev/null"), reason: "preview"))
         }
-        return RidesNavigationStack(
+        return RidesSplitView(
             store: Store(initialState: RidesFeature.State()) { RidesFeature() },
             onStartRide: {}
         )
@@ -288,7 +317,7 @@ struct ElevationPoint: Identifiable, Equatable {
         $storeStatus.withLock {
             $0 = PersistentStoreStatus(tracks: StoreFailure(storeURL: URL(filePath: "/dev/null"), reason: "preview"))
         }
-        return RidesNavigationStack(
+        return RidesSplitView(
             store: Store(initialState: RidesFeature.State()) { RidesFeature() },
             onStartRide: {}
         )

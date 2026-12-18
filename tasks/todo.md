@@ -4667,3 +4667,35 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
   is in the island, so a single Lock-Screen-style row would need a device check (ruled out) or splitting the row
   around the camera on every phone.
 - Brian (2026-12-18): leave it as is. No PR C.
+## #747 — iPhone Duo layout enhancements
+
+Three PRs, each `Refs #747`; the last closes it. Decisions (2026-12-17): one fixed radar lane outside the pager on
+all phones; two-up spreads (1–2, 3–4, odd last page at half width); a placeholder detail until a row is picked.
+
+### PR A — Rides & Routes split view (item 1)
+- [x] ~~Spike~~ settled from TCA's source: its stack binding drops a same-length write
+      (`NavigationStack+Observation.swift:505`), so a sidebar link can't replace the detail through `path`.
+      `path = [selected]` over a placeholder root would give the detail a Back to the placeholder.
+      Built instead (Brian approved the refactor): `@Presents detail` is the detail column's root, picked by
+      `List(selection:)` / `NavigationLink(value: id)`; `path` holds only the cross-links over it;
+      `preferredCompactColumn` follows `detail`, so Strava rows and Open Ride/Route push when folded
+- [x] "Select a Ride" / "Select a Route" placeholder in the expanded detail column
+- [x] Deleting a row closes its detail, or the pushed screen and what is above it (rides and routes), with tests
+- [x] Rename `RidesNavigationStack`/`RoutesNavigationStack` → `RidesSplitView`/`RoutesSplitView`; UX.md §S14/§S19
+- [x] Tests moved to the detail model (13 files); app + tests build
+- [x] First Duo run (Brian): fixed (a) S15/S20 unloaded after a fold, since the split view runs the detail's `.task` in a copy it discards, so the reads are no longer awaited (`.ifLet`/`.forEach` own their lifetime); (b) the sidebar toggle overflowing the list toolbar, now removed with both columns pinned visible and `.balanced`; (c) Start Ride shows only its glyph on a regular-width scene (`isStartRideIconOnly`)
+- [x] Brian re-ran it on the Duo ("looks good"); full `CyclometerTests` on "Cyclometer Tests": all passed except two new tests with test bugs (a hand-picked stack id, an unstubbed `deleteWorkout`), both fixed and passing on rerun; snapshot references unchanged
+
+**Review (PR A):** Rides and Routes are `NavigationSplitView`s with a `@Presents detail` as the detail column's root and `path` for cross-links over it. TCA's stack binding drops same-length writes, so a path-only design couldn't replace the detail. On the Duo, three fixes followed Brian's run: the detail's reads are not awaited (the fold runs `.task` in a discarded copy), the sidebar toggle is removed with both columns pinned, and Start Ride is icon-only at regular width. Left for later: the 320 pt list column truncates titles when Open.
+- [x] Back on a detail carried over by a fold: present on Brian's run (the simulator drive missed it)
+
+### PR B — Dashboard (items 2, 3, 4)
+- [ ] Reproduce the page-2 peek on a Duo sim; compare it with the trailing safe-area inset
+- [ ] Pager ignores vertical safe areas only; radar lane moves out of the pages into one fixed lane that extends
+      into the trailing safe area
+- [ ] `DashboardSpreads` (pure, tested): two-up when wider than tall; dots count spreads; fold gap on a division
+- [ ] UX.md §S05/§W7
+
+### PR C — Live Activity island (item 5)
+- [ ] Spike `.center` vs leading/trailing `.belowIfTooWide` on Duo and iPhone 17 Pro sims; keep the one that drops
+      the Duo's blank row and leaves iPhone 17 Pro unchanged
