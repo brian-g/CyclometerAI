@@ -45,13 +45,56 @@ struct RidesFeature {
         /// backfill (#452), and a read that lands meanwhile still has the row, so reads skip them.
         var deletingRideIds: Set<UUID> = []
 
-        /// The tab's navigation stack: S15, pushed from a row (#251), and S20 from S15's Route
-        /// row (#426) — the same shape as `RoutesFeature.path`, for the same reason.
+        /// The ride open in the detail column (#747): S15, picked from a row or by Open Ride. The
+        /// root of that column's stack, beside the list on a wide display and pushed over it on a
+        /// narrow one. Nil shows the column's placeholder.
+        @Presents var detail: RideDetailFeature.State?
+
+        /// What `detail`'s cross-links push over it: S20 from S15's Route row (#426), and S15 again
+        /// from that S20's Previous Rides — the same shape as `RoutesFeature.path`.
         var path = StackState<RideRoutePath.State>()
 
+        /// The row the detail column shows, for the list's selection.
+        var selectedRideID: UUID? { detail?.summary.id }
+
         /// See `AppFeature.State.closeTabPresentations()` (#691).
-        var hasUnfinishedPresentation: Bool { path.hasUnfinishedPresentation }
-        mutating func closePresentations() { path.closePresentations() }
+        var hasUnfinishedPresentation: Bool {
+            (detail?.hasUnfinishedPresentation ?? false) || path.hasUnfinishedPresentation
+        }
+        mutating func closePresentations() {
+            detail?.closePresentations()
+            path.closePresentations()
+        }
+
+        /// Back to the list alone (#747): no ride in the detail column, nothing pushed over it.
+        mutating func showList() {
+            detail = nil
+            path.removeAll()
+        }
+
+        /// Shows `ride` in the detail column, over nothing (#747): a row, or Open Ride. Not over
+        /// S15's Edit holding changes, which replacing would drop unasked (#691): Open Ride pushes
+        /// the ride beneath that sheet instead, unless it's the screen on top already.
+        mutating func open(_ ride: RideListSummary) {
+            guard !hasUnfinishedPresentation else {
+                let top = path.isEmpty ? detail?.summary.id : path.last?.rideID
+                if top != ride.id { path.append(.ride(RideDetailFeature.State(summary: ride))) }
+                return
+            }
+            path.removeAll()
+            guard detail?.summary.id != ride.id else { return }
+            detail = RideDetailFeature.State(summary: ride)
+        }
+
+        /// The ride is gone (#747): with the list beside it, a swipe can delete the ride the
+        /// detail column shows. Every screen of it closes, and whatever was pushed over one.
+        mutating func closeScreens(ofRide id: UUID) {
+            if detail?.summary.id == id {
+                showList()
+            } else if let index = path.firstIndex(where: { $0.rideID == id }) {
+                path.removeSubrange(index...)
+            }
+        }
 
         /// Which store failed to open at launch (#206). The list is replaced when history did,
         /// and led by a notice when only tracks did.
@@ -89,6 +132,12 @@ struct RidesFeature {
         /// backfill.
         case mapThumbnailsCaptured
         case rowAppeared(UUID)
+        /// The list's selection (#747): a row tapped, or nil as the rider goes back to the list.
+        case selectionChanged(UUID?)
+        /// Open Ride (#529), from `AppFeature`: an action rather than a write to `detail`, so the
+        /// `.ifLet` here sees the S15 it replaces and cancels that screen's reads (#747).
+        case open(RideListSummary)
+        case detail(PresentationAction<RideDetailFeature.Action>)
         case thumbnailLoaded(UUID, MapThumbnailImages?)
         case deleteRecordedRide(UUID)
         /// The delete is over, whether it succeeded or not. Sent before `deleteFailed`.
@@ -184,6 +233,7 @@ struct RidesFeature {
             // this optimistic removal would otherwise resurrect the row it just dropped.
             case .deleteRecordedRide(let id):
                 state.rides.removeAll { $0.id == id }
+                state.closeScreens(ofRide: id)
                 state.thumbnails[id] = nil
                 state.deletingRideIds.insert(id)
                 return .merge(
@@ -213,28 +263,45 @@ struct RidesFeature {
             case .resetStoreButtonTapped:
                 return .send(.delegate(.resetHistoryRequested))
 
+            case .selectionChanged(let id):
+                guard let id else {
+                    state.showList()
+                    return .none
+                }
+                guard let ride = state.rides.first(where: { $0.id == id }) else { return .none }
+                state.open(ride)
+                return .none
+
+            case .open(let ride):
+                state.open(ride)
+                return .none
+
             case .path(.element(id: _, action: .route(.delegate(.useRoute(let route))))):
                 return .send(.delegate(.useRoute(route)))
 
             // S14 lists the ride under its title. Any other S15 or S20 of the ride on the stack
             // reads the new title back when it next appears (#538).
-            case .path(.element(id: _, action: .ride(.delegate(.rideEdited)))):
+            case .path(.element(id: _, action: .ride(.delegate(.rideEdited)))),
+                 .detail(.presented(.delegate(.rideEdited))):
                 return .send(.reloadRides)
 
             case .syncSwiped(let id):
                 guard let ride = state.rides.first(where: { $0.id == id }), state.offersSync(ride) else { return .none }
                 return .send(.delegate(.uploadToStrava(rideId: id)))
 
-            case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))):
+            case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))),
+                 .detail(.presented(.delegate(.uploadToStrava(let id)))):
                 return .send(.delegate(.uploadToStrava(rideId: id)))
 
-            case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))):
+            case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))),
+                 .detail(.presented(.delegate(.addToAppleHealth(let id)))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))
 
-            case .path, .delegate:
+            case .path, .detail, .delegate:
                 return .none
             }
         }
+        .ifLet(\.$detail, action: \.detail) { RideDetailFeature() }
         .forEach(\.path, action: \.path)
     }
 

@@ -3,6 +3,7 @@
 **Date:** 2026-11-23
 
 **Updated:** 2026-12-18 — §S12's HR Zones and Cadence Zones pages (#753): each zone row starts with a dot in its zone colour, the colour its chart band, donut slice and the sheets' time-in-zone rows use.  
+**Updated:** 2026-12-17 — §S14 and §S19 on a wide display (#747): on an open iPhone Duo the list and the picked ride (S15) or route (S20) sit side by side, with "Select a Ride" / "Select a Route" in the detail pane until a row is tapped. Folded, or on any other iPhone, a row pushes the detail as before. Deleting the ride or route the pane shows closes it.  
 **Updated:** 2026-12-14 — §S20 Directions to Start (#736): an icon in the toolbar, before Use Route, opens the rider's maps app with directions from where they are to the route's first point, in the maps app's own travel mode. Off until the polyline loads; shown while recording and for a Strava route.  
 **Updated:** 2026-12-13 — §S19 and §S20 maps, and §W10's wind map on a route (#715): start and finish flags hide past the direction arrows' cutoff, so a zoomed-out map shows the polylines alone. S19 opens with no flags or route names until the rider zooms in; a route framed whole on S20 that runs past the cutoff shows none.  
 **Updated:** 2026-12-13 — §S22 on Apple Watch (#712): the Smart Stack gets the Lock Screen's content in two rows, the status mark and speed, then elapsed time and distance, instead of the island's compact views. CarPlay draws the same layout.  
@@ -564,7 +565,11 @@ The grid always occupies the full screen height between the Dynamic Island and t
 
 **Adaptive content** Each widget is size-aware. At `1×1` it surfaces the single most critical value — the number readable in under a second. At `2×1` it adds a secondary metric or sparkline. At `2×2` it exposes the full picture: hero number, trend watermark, supporting stats, and contextual detail. The content hierarchy within each widget is defined in the widget specifications below.
 
-**Multiple pages** The dashboard supports multiple swipeable pages, each with its own independent widget layout. Pages are managed through the customisation flow (S07). The paging indicator is always visible, one dot per page, even when only one page is defined. It sits in the bottom toolbar's row, centred on the screen, its bottom flush with the buttons' bottom edge (#447). The factory default shows two paging dots, signalling that multi-page use is a first-class pattern, not an edge case. The widgets for the second page are TBD for this document. 
+**Multiple pages** The dashboard supports multiple swipeable pages, each with its own independent widget layout. Pages are managed through the customisation flow (S07). The paging indicator is always visible, one dot per page, even when only one page is defined.
+
+**Two pages side by side** When the dashboard is wider than tall, as on an open iPhone Duo, each screen shows two pages side by side, each half the width (#747). They pair as 1–2, 3–4 and so on. An odd last page stands alone in the left half, beside empty space. A swipe moves a whole spread, and the paging indicator shows one dot per spread. When the device is partly folded like a book, each page takes its own side of the fold and the fold stays empty, so no widget crosses the hinge. The decision follows the dashboard's shape, never the device model.
+
+**Side safe areas** The grid bleeds into the top and bottom safe areas only, never the sides. On iPhone Duo the status bar and Dynamic Island sit in a column on the trailing edge, so the grid ends where that column begins, and only the dashboard background fills the space beneath it (#747). It sits in the bottom toolbar's row, centred on the screen, its bottom flush with the buttons' bottom edge (#447). The factory default shows two paging dots, signalling that multi-page use is a first-class pattern, not an edge case. The widgets for the second page are TBD for this document. 
 
 **Customisation** The rider configures the dashboard by choosing which widgets to display, their sizes, and their positions. The layout must satisfy:
 - All widgets fit within the 2-column × 7-row boundary
@@ -768,6 +773,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 **Sizes:** 2x2, 2x1, 1x1
 
 - 24pt-wide vertical strip on the right edge representing the road behind the rider. Technically not a widget.
+- Fixed beside the pages, not part of them: it stays put while the pages swipe, and two-up there is one strip, not one per page (#747). Where the trailing edge has a side safe area (iPhone Duo's status column), the strip's background extends into it to the screen edge, its vehicles staying in the 24 pt beside the grid.
 - Vehicles as car icons; vertical position = relative distance (closer = lower); icon color = closing speed severity
 - Background: `brRatingOkayBg` / `brRatingBadBg` by alert level; neutral/transparent at L0
 - Layer naming in Design.sketch: background (strip bg), `critical` (L3 vehicle icon), `warning` (L2 vehicle icon), `car` (L1/neutral vehicle icon)
@@ -1501,6 +1507,8 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
 ### Layout
 > *Refer to `assets/design/Design.sketch` — S14.*
 
+**Wide display (#747):** where there's room for two columns — the inner display of an open iPhone Duo — S14 is the leading column and the ride a row picks (S15) fills the trailing one, the row highlighted. Until a row is tapped the trailing column shows `ContentUnavailableView` "Select a Ride" (`figure.outdoor.cycle`). Links from that S15 (its Route row's S20, and on) push within the trailing column. Picking another row replaces what it shows. Folded, or on any other iPhone, the two collapse to one stack and a row pushes S15 as before. Deleting the ride the trailing column shows closes it.
+
 ### Per-Row Content
 - Map thumbnail (56×56pt, rounded corners). A static image captured once after the ride ends, or at the next launch if that capture failed (#177), never a live map per row, which would be a performance issue: the recorded track in `brMapTravelPath` over a muted map with points of interest hidden, stored on the ride in light and dark. It is framed so the track fills the square, with its stroke 3pt from the edge on the longer axis (#280). A ride that barely moved is shown at least 200 m across. Place and road names can't be switched off in MapKit's standard style, so a few may show. A ride recorded before #177, or with no GPS track, shows a placeholder.
 - Ride name and date/time, relative within the previous week ("Today at 3:45 PM", "Yesterday at 2:05 PM" in the locale's own pattern; "Tuesday 9:10 AM"), absolute beyond it; the year shows only when it isn't the current one
@@ -1708,7 +1716,7 @@ Sections appear on screen in the order listed below.
 - List view: route rows map thumbnail, name, distance, and the route's summary line without its distance (#252) — gain, the hardest climbs, max grade, character and surface, two lines at most. A route with neither elevation nor a surface falls back to the file's own `<desc>`
 - Order (#706): the route whose start is nearest the rider comes first, in a straight line from the rider's location. Without a fix (location denied, or not in yet) it's newest first, and the list reorders once if the fix arrives after the routes do. A route imported in the last 30 minutes goes first instead, newest first, with a **New** badge on its thumbnail's top-right corner: a `brPrimary` capsule with "New" in `textOnPrimary`, caption 2 semibold. That way an import for a trip far away can't land out of sight below the fold. On the first read after the 30 minutes (the next visit to the tab), it takes its place by distance and the badge goes. A filtered list keeps the order. The location is read, never asked for: S01 asks
 - Map view: all routes as polylines on a `Map` view; user location centered; `MapUserLocationButton`, `MapCompass`, `MapScaleView` controls. The map can act as a filter. When switching back to the list will show only those routes displayed on the map. Map will initially zoom to a 50 mile radius around the user's current location. Direction arrows follow S20's rules, so the 50-mile opening view shows none until the rider zooms in (#341). Start flags, which carry the route names, and finish flags hide past the same cutoff (#715)
-- Tap a route → navigates to S20
+- Tap a route → navigates to S20. **Wide display (#747):** as §S14 — S19 leads, the picked route's S20 fills the trailing column, "Select a Route" (the Routes tab's symbol) until one is tapped. A Strava row opens there too. Folded, or on any other iPhone, a row pushes S20 as before. The map view shows in the leading column
 - Swipe a route row left to right → "Use Route" (`play.fill`, a full swipe allowed): opens the Start Sheet with that route in S05.1's Route row, as S20's toolbar button does. Absent while a ride is recording.
 - Empty state: `ContentUnavailableView` with "No Routes" label and import action
 - Route import action — Opens the Files browser sheet that browses the File system of the iPhone and iCloud.

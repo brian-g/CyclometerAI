@@ -21,7 +21,7 @@ struct SettingsView: View {
 }
 
 /// The Settings tab's stack, driven by `SettingsFeature.path` so S12.1's Disconnect can pop it
-/// (#629). Shaped like `RidesNavigationStack`.
+/// (#629). Shaped like the detail-column stacks of `RidesSplitView` and `RoutesSplitView`.
 struct SettingsNavigationStack: View {
     @Bindable var store: StoreOf<SettingsFeature>
     /// Hides Start Ride while a ride records, as every tab does.
