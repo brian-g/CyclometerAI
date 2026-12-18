@@ -497,6 +497,28 @@ struct SettingsFeatureTests {
         #expect(store.state.cadenceZoneScaleBoundaries == ["60", "70", "85", "95", "109+"])
     }
 
+    @Test("S12's HR bar draws each zone as wide as its count of whole bpm, and follows a step (#746)")
+    func hrZoneScaleWidths() async {
+        let store = makeStore()
+        #expect(store.state.hrZoneScaleWidths == [78, 13, 13, 13, 14])
+
+        await store.send(.hrZoneBoundaryStepped(zone: .zone1, delta: 1)) {
+            $0.$riderProfile.withLock { $0.zone1CeilingOverrideBPM = 138 }
+        }
+        #expect(store.state.hrZoneScaleWidths == [79, 12, 13, 13, 14])
+    }
+
+    @Test("S12's cadence bar draws each zone by its rpm, and Sprint as wide as Zone 4 (#746)")
+    func cadenceZoneScaleWidths() async {
+        let store = makeStore()
+        #expect(store.state.cadenceZoneScaleWidths == [10, 15, 10, 15, 15])
+
+        await store.send(.cadenceZoneBoundaryStepped(zone: .zone4, delta: -1)) {
+            $0.$preferences.withLock { $0.cadenceZones = CadenceZoneBoundaries(lowerBoundsRPM: [70, 85, 95, 109])! }
+        }
+        #expect(store.state.cadenceZoneScaleWidths == [10, 15, 10, 14, 14])
+    }
+
     // MARK: - Cadence zones (#79)
 
     @Test("The Cadence Zones rows show the issue's defaults, with every row but Z5 steppable")

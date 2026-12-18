@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-18 — §S12's Zones rows (#746): each zone's segment is as wide as the zone, not a fifth of the bar. A narrow zone is at least 4 pt; Sprint is as wide as Zone 4; crowded labels move apart.  
 **Updated:** 2026-12-17 — §W4 and §W5 (#745): W4's zone-colour border on the left edge is 6 pt wide, doubled from 3 pt so the zone reads at a glance. W5 gains the same border in the current cadence zone's colour. With no reading (or coasting, for W5) neither draws a border.  
 **Updated:** 2026-12-18 — §S12's HR Zones and Cadence Zones pages (#753): each zone row starts with a dot in its zone colour, the colour its chart band, donut slice and the sheets' time-in-zone rows use.  
 **Updated:** 2026-12-17 — §S14 and §S19 on a wide display (#747): on an open iPhone Duo the list and the picked ride (S15) or route (S20) sit side by side, with "Select a Ride" / "Select a Route" in the detail pane until a row is tapped. Folded, or on any other iPhone, a row pushes the detail as before. Deleting the ride or route the pane shows closes it.  
@@ -1404,10 +1405,11 @@ a confirmation:
 
 **Zones** (#714)
 - Two rows, HR Zones and Cadence Zones, each pushing its page below. A row is its title with the unit (bpm, rpm)
-  trailing, over a bar of five equal segments in the HR zone colours, and each zone's start under the join where
-  it begins: the first under the bar's start, Anaerobic's top under its end, and Sprint's start as "110+", having
-  no top. The segments are equal, not to scale, so a narrow zone still shows. VoiceOver reads each zone's name and
-  range
+  trailing, over a bar of five segments in the HR zone colours, and each zone's start under the join where it
+  begins: the first under the bar's start, Anaerobic's top under its end, and Sprint's start as "110+", having no
+  top. Each segment is as wide as its zone's count of whole bpm or rpm (#746), at least 4 pt so a narrow zone still
+  shows its colour; Sprint, having no top, is as wide as Zone 4. Labels too close to fit move apart as a group,
+  as near their joins as they fit, inside the bar. VoiceOver reads each zone's name and range
 - No Resting HR, Max HR or Reset on S12: they are on the pages
 
 **HR Zones** (page, #714)

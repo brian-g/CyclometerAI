@@ -4726,3 +4726,25 @@ all phones; two-up spreads (1–2, 3–4, odd last page at half width); a placeh
 ### PR C — Live Activity island (item 5)
 - [ ] Spike `.center` vs leading/trailing `.belowIfTooWide` on Duo and iPhone 17 Pro sims; keep the one that drops
       the Duo's blank row and leaves iPhone 17 Pro unchanged
+
+---
+
+## #746 — S12's Zones bars drawn to scale
+
+Decisions (Brian, 2026-12-18): crowded labels nudge apart rather than the bar bending; Sprint (open-ended) is
+drawn as wide as Zone 4.
+
+- [x] `ZoneScale` takes each zone's width: a zone's share of the bar is its count of whole bpm/rpm, with a
+      `Spacing.xs` floor so a narrow zone still shows its colour
+- [x] Labels centre on their joins; a crowded run moves apart as one group, centred on where it wanted to be,
+      and stays inside the bar (pure `ZoneScaleGeometry`, tested)
+- [x] `SettingsFeature.State`: `hrZoneScaleWidths`, `cadenceZoneScaleWidths` (Sprint = Zone 4), tested
+- [x] UX.md §S12 Zones text; Brian runs it; snapshot references re-recorded and checked
+
+### Review
+
+- Full `CyclometerTests` on the "Cyclometer Tests" simulator: 3893 passed, 0 failed, 9 skipped, 12 expected
+  failures. The first run failed three: one geometry test compared two doubles exactly (both 101.0 on screen,
+  now within 0.001), and the two S12 full-height snapshot tests, as expected.
+- Re-recorded 4 references (`testSettingsFullHeight`, `testStravaNeedsReconnect`, light and dark). Each one differs from
+  main's only inside the two zone bars and their labels (pixel rows 2854–3202); everything else is identical.
