@@ -72,8 +72,15 @@ struct RidesFeature {
             path.removeAll()
         }
 
-        /// Shows `ride` in the detail column, over nothing (#747): a row, or Open Ride.
+        /// Shows `ride` in the detail column, over nothing (#747): a row, or Open Ride. Not over
+        /// S15's Edit holding changes, which replacing would drop unasked (#691): Open Ride pushes
+        /// the ride beneath that sheet instead, unless it's the screen on top already.
         mutating func open(_ ride: RideListSummary) {
+            guard !hasUnfinishedPresentation else {
+                let top = path.isEmpty ? detail?.summary.id : path.last?.rideID
+                if top != ride.id { path.append(.ride(RideDetailFeature.State(summary: ride))) }
+                return
+            }
             path.removeAll()
             guard detail?.summary.id != ride.id else { return }
             detail = RideDetailFeature.State(summary: ride)
@@ -127,6 +134,9 @@ struct RidesFeature {
         case rowAppeared(UUID)
         /// The list's selection (#747): a row tapped, or nil as the rider goes back to the list.
         case selectionChanged(UUID?)
+        /// Open Ride (#529), from `AppFeature`: an action rather than a write to `detail`, so the
+        /// `.ifLet` here sees the S15 it replaces and cancels that screen's reads (#747).
+        case open(RideListSummary)
         case detail(PresentationAction<RideDetailFeature.Action>)
         case thumbnailLoaded(UUID, MapThumbnailImages?)
         case deleteRecordedRide(UUID)
@@ -259,6 +269,10 @@ struct RidesFeature {
                     return .none
                 }
                 guard let ride = state.rides.first(where: { $0.id == id }) else { return .none }
+                state.open(ride)
+                return .none
+
+            case .open(let ride):
                 state.open(ride)
                 return .none
 

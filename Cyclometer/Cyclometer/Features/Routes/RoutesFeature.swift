@@ -132,8 +132,14 @@ struct RoutesFeature {
         }
 
         /// Shows `route` in the detail column, over nothing (#747): a row of either tab, or Open
-        /// Route.
+        /// Route. Not over an S15's Edit holding changes, as `RidesFeature.State.open` (#691): the
+        /// route is pushed beneath that sheet instead.
         mutating func open(_ route: RouteSummary) {
+            guard !hasUnfinishedPresentation else {
+                let top = path.isEmpty ? detail?.summary.id : path.last?.routeID
+                if top != route.id { path.append(.route(RouteDetailFeature.State(summary: route))) }
+                return
+            }
             path.removeAll()
             guard detail?.summary.id != route.id else { return }
             detail = RouteDetailFeature.State(summary: route)
@@ -221,6 +227,9 @@ struct RoutesFeature {
         /// The Local list's selection (#747): a row tapped, or nil as the rider goes back to the
         /// list from either tab's route.
         case selectionChanged(UUID?)
+        /// Open Route (#529), from `AppFeature`: an action, as `RidesFeature.Action.open` is, so the
+        /// `.ifLet` here cancels the reads of the S20 it replaces (#747).
+        case open(RouteSummary)
         case detail(PresentationAction<RouteDetailFeature.Action>)
         case thumbnailLoaded(UUID, MapThumbnailImages?)
 
@@ -701,6 +710,10 @@ struct RoutesFeature {
                 state.open(route)
                 return .none
 
+            case .open(let route):
+                state.open(route)
+                return .none
+
             // S20 closed itself (a Strava route found gone): nothing pushed over it outlives it.
             case .detail(.dismiss):
                 state.path.removeAll()
@@ -778,8 +791,11 @@ struct RoutesFeature {
     /// A route overwritten under its id (#721), from Routes' alert or from Shortcuts: its old
     /// polyline goes, and its surface and narrative may be asked for again. A row that has read
     /// its thumbnail reads it again — it won't appear a second time to ask — and finds the new
-    /// one, or none yet, which the capture's `.mapThumbnailsCaptured` then fills in.
+    /// one, or none yet, which the capture's `.mapThumbnailsCaptured` then fills in. An S20 of it
+    /// closes, as for a delete: beside the list (#747), Import is in reach while it's open, and it
+    /// would go on showing the old file.
     private func forgetReplacedRoute(_ id: UUID, in state: inout State) -> Effect<Action> {
+        state.closeScreens(ofRoute: id)
         state.polylines[id] = nil
         state.surfaceLookupsStarted.remove(id)
         state.narrativeRequestsStarted.remove(id)

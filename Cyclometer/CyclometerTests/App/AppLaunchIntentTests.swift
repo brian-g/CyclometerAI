@@ -87,6 +87,7 @@ struct AppLaunchIntentTests {
 
         await store.receive(\.resumableRideCheckFinished)
         await store.receive(\.intentOpenRideResolved)
+        await store.receive(\.rides.open)
         #expect(!store.state.isDashboardPresented)
         #expect(store.state.selectedTab == .rides)
         #expect(Self.screens(store.state.rides) == [Self.ride.id])
@@ -104,6 +105,8 @@ struct AppLaunchIntentTests {
         #expect(!store.state.isDashboardPresented)
 
         await store.receive(\.intentOpenRouteResolved)
+
+        await store.receive(\.routes.open)
         #expect(!store.state.isDashboardPresented)
         #expect(store.state.selectedTab == .routes)
         #expect(Self.screens(store.state.routes) == [Self.route.id])
@@ -120,6 +123,7 @@ struct AppLaunchIntentTests {
         await store.send(.task)
         await store.receive(\.resumableRideCheckFinished)
         await store.receive(\.intentOpenRideResolved)
+        await store.receive(\.rides.open)
         #expect(Self.screens(store.state.rides) == [Self.ride.id])
         #expect(store.state.activeRide == nil)
         await store.finish(timeout: effectDrainTimeout)

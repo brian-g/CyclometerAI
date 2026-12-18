@@ -4,7 +4,8 @@ import Testing
 @testable import Cyclometer
 
 /// `IntentCommand.openRide` / `openRoute` (#529): what Spotlight runs when a result is tapped. S15 or
-/// S20 opened in its tab's detail column (#747), replacing what that column showed. A dashboard that is up is minimized, unless the Finish alert, one of
+/// S20 opened in its tab's detail column (#747), replacing what that column showed, or pushed beneath
+/// S15's Edit holding changes (#691). A dashboard that is up is minimized, unless the Finish alert, one of
 /// its sheets or edit mode holds it (#696); it, S10, the Start Sheet and a tab's own sheets stay, with
 /// the screen waiting beneath them.
 @MainActor
@@ -77,6 +78,7 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRide(Self.ride.id)))
         await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
 
         #expect(store.state.selectedTab == .rides)
         #expect(Self.screens(store.state.rides) == [.ride(Self.ride.id)])
@@ -88,6 +90,7 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, Self.route)
+        await store.receive(\.routes.open)
 
         #expect(store.state.selectedTab == .routes)
         #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
@@ -129,6 +132,7 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRide(Self.ride.id)))
         await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
 
         #expect(store.state.isDashboardPresented == false)
         #expect(store.state.activeRide?.recordingState == .active)
@@ -167,6 +171,7 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRide(Self.ride.id)))
         await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
 
         #expect(store.state.isDashboardPresented)
         #expect(store.state.activeRide?.isMinimizable == false)
@@ -184,6 +189,7 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, Self.route)
+        await store.receive(\.routes.open)
 
         #expect(store.state.rideSummary != nil)
         #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
@@ -199,6 +205,7 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRide(Self.ride.id)))
         await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
 
         #expect(store.state.startSheet?.route == Self.route.reference)
         #expect(Self.screens(store.state.rides) == [.ride(Self.ride.id)])
@@ -215,13 +222,81 @@ struct AppOpenEntityTests {
 
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, Self.route)
+        await store.receive(\.routes.open)
         #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
 
         // S15 from S20's Previous Rides, then Open Route for the same S20 again.
         await store.send(.routes(.path(.push(id: 0, state: .ride(RideDetailFeature.State(summary: Self.ride))))))
         await store.send(.intent(.openRoute(Self.route.id)))
         await store.receive(\.intentOpenRouteResolved, Self.route)
+        await store.receive(\.routes.open)
         #expect(Self.screens(store.state.routes) == [.route(Self.route.id)])
+    }
+
+    /// Open Ride replaces the S15 the tab shows (#747) through the tab's own reducer, so its `.ifLet`
+    /// cancels the old screen's reads there and then: one answering late can't land on the ride opened.
+    @Test("Open Ride takes the replaced S15's reads with it")
+    func replacedScreensReadsAreCancelled() async {
+        let shown = RideListSummary(id: UUID(), title: "Summit Climb", startedAt: Self.ride.startedAt,
+                                    distanceMeters: 21_000, durationSeconds: 3_600)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var client = PersistenceClient.mock(rides: [Self.ride, shown])
+        client.fetchRideStats = { _ in
+            // Held until released, or until the read is cancelled.
+            for await _ in gate { break }
+            return RideStats(averageSpeedMPS: 9, maxSpeedMPS: 14)
+        }
+        let store = makeStore(persistenceClient: client) {
+            var state = AppFeature.State()
+            state.rides.detail = RideDetailFeature.State(summary: shown)
+            return state
+        }
+        store.dependencies.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
+
+        await store.send(.rides(.detail(.presented(.task))))
+        // The shown ride's other reads land while it's still shown.
+        await allowStrayCallsToLand()
+        await store.send(.intent(.openRide(Self.ride.id)))
+        await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
+        release.yield()
+        release.finish()
+        // Real time for a late answer to land, if it wasn't cancelled, and then applied: a TestStore's
+        // state shows a received action only once it's received or skipped.
+        await allowStrayCallsToLand()
+        await store.finish()
+        await store.skipReceivedActions(strict: false)
+
+        #expect(store.state.rides.detail?.summary.id == Self.ride.id)
+        #expect(store.state.rides.detail?.stats == nil, "The replaced ride's stats landed on the one opened")
+    }
+
+    /// Replacing S15 would drop what the rider typed in its Edit sheet unasked (#691).
+    @Test("Over S15's Edit holding changes, the ride is pushed beneath the sheet, which keeps them")
+    func pushesBeneathAnUnfinishedEdit() async {
+        let edited = RideListSummary(id: UUID(), title: "Summit Climb", startedAt: Self.ride.startedAt,
+                                     distanceMeters: 21_000, durationSeconds: 3_600)
+        let store = makeStore {
+            var edit = RideEditFeature.State(title: edited.title, notes: "")
+            edit.notes = "Headwind out"
+            var detail = RideDetailFeature.State(summary: edited)
+            detail.destination = .edit(edit)
+            var state = AppFeature.State()
+            state.rides.detail = detail
+            return state
+        }
+
+        await store.send(.intent(.openRide(Self.ride.id)))
+        await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
+        #expect(Self.screens(store.state.rides) == [.ride(edited.id), .ride(Self.ride.id)])
+        #expect(store.state.rides.hasUnfinishedPresentation)
+
+        // Again for the ride now on top: not a second copy.
+        await store.send(.intent(.openRide(Self.ride.id)))
+        await store.receive(\.intentOpenRideResolved, Self.ride)
+        await store.receive(\.rides.open)
+        #expect(Self.screens(store.state.rides) == [.ride(edited.id), .ride(Self.ride.id)])
     }
 
     @Test("Before onboarding is finished, nothing opens")

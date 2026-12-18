@@ -492,6 +492,8 @@ struct RoutesFeatureTests {
         await store.send(.task)
         await store.receive(\.routesResponse) { $0.routes = [existing] }
         #expect(store.state.surfaceLookupsStarted == [existing.id])
+        // Open beside the list, where Import stays in reach (#747).
+        await store.send(.selectionChanged(existing.id))
 
         await store.send(.fileSelected(url))
         await store.receive(\.duplicateFound)
@@ -502,6 +504,7 @@ struct RoutesFeatureTests {
         await store.receive(\.importResponse) { $0.isImporting = false }
         await store.finish()
 
+        #expect(store.state.detail == nil, "S20 of the old file closes")
         #expect(replaced.value == [existing.id])
         #expect(store.state.routes.map(\.id) == [existing.id])
         #expect(store.state.routes.first?.coordinateCount == 3)

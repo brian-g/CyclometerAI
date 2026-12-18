@@ -454,8 +454,10 @@ struct AppFeature {
                 // Gone since Spotlight indexed it: the app opens where it was.
                 guard let ride else { return .none }
                 Self.revealTab(.rides, &state)
-                state.rides.open(ride)
-                return .none
+                // Sent, not written here: only the tab's `.ifLet` can cancel the reads of the S15
+                // this replaces, and it runs on the tab's actions alone (#747). A `.send` is reduced
+                // before any read can answer.
+                return .send(.rides(.open(ride)))
 
             case .intent(.openRoute(let id)):
                 guard state.preferences.hasCompletedOnboarding else { return .none }
@@ -473,8 +475,8 @@ struct AppFeature {
             case .intentOpenRouteResolved(let route):
                 guard let route else { return .none }
                 Self.revealTab(.routes, &state)
-                state.routes.open(route)
-                return .none
+                // Sent, as Open Ride's is: the S20 it replaces has its reads cancelled (#747).
+                return .send(.routes(.open(route)))
 
             case .intent(let command):
                 // Each command sends what the same tap sends, so an intent can't behave

@@ -92,6 +92,46 @@ struct RidesFeatureTests {
         await store.send(.selectionChanged(UUID()))
     }
 
+    /// Another row replaces S15 in place (#747): the first ride's reads go with it, so one that
+    /// answers late can't land on the ride picked after it.
+    @Test("A ride replaced in the detail column takes its reads with it")
+    func replacedDetailsReadsAreCancelled() async {
+        let first = Self.summary(title: "River Loop")
+        let second = Self.summary(title: "Summit Climb")
+        let firstStats = RideStats(averageSpeedMPS: 9, maxSpeedMPS: 14)
+        let secondStats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var client = PersistenceClient.mock(rides: [first, second])
+        client.fetchRideStats = { id in
+            guard id == first.id else { return secondStats }
+            // Held until released, or until the read is cancelled.
+            for await _ in gate { break }
+            return firstStats
+        }
+        let store = TestStore(initialState: RidesFeature.State(rides: [first, second])) {
+            RidesFeature()
+        } withDependencies: {
+            $0.persistenceClient = client
+            $0.date = .constant(Date(timeIntervalSince1970: 1_750_000_000))
+        }
+        store.exhaustivity = .off
+
+        await store.send(.selectionChanged(first.id))
+        await store.send(.detail(.presented(.task)))
+        await store.send(.selectionChanged(second.id))
+        await store.send(.detail(.presented(.task)))
+        await store.receive(\.detail.presented.statsLoaded)
+        // The first ride's read answers only now, after the second's.
+        release.yield()
+        release.finish()
+        await store.finish()
+        // Not strict: with the first ride's read cancelled, nothing may be left to skip.
+        await store.skipReceivedActions(strict: false)
+
+        #expect(store.state.detail?.summary.id == second.id)
+        #expect(store.state.detail?.stats == secondStats)
+    }
+
     /// With the list beside it, a swipe can delete the ride the detail shows (#747).
     @Test("Deleting the open ride closes it; deleting one pushed over another closes it and what is above")
     func deletingClosesTheRidesScreens() async {
