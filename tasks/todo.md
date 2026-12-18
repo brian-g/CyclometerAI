@@ -4621,6 +4621,52 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
 
 ---
 
+## #747 PR B — Dashboard on iPhone Duo (items 2–4)
+
+- [x] Reproduce item 3 on the Duo sim. On first display, page 1 sat at x = −42 and 42 pt of page 2 showed, half the 84 pt
+      trailing inset (Open and Folded). The pager ignored every safe area, so it was 84 pt wider than the safe area and
+      opened scrolled by half of it. Paging corrected the offset, but the grid still ran under the status column
+      (item 2)
+- [x] Item 2: the pager ignores only the top and bottom safe areas; the radar lane sits beside the pager, fixed, and
+      draws into the trailing safe area
+- [x] Item 4: `DashboardSpreads` (pure, tested): two-up when the pager is wider than tall; spreads 1–2, 3–4, odd
+      last half-width; dots count spreads; a book fold (`ReservedRegion` `.division`, iOS 27.1+) splits the pages
+- [x] An empty cell on a spread's second page makes that page the rider's, so S08 adds there
+- [x] UX.md §S05 (two-up, side safe areas) and §W7 (fixed lane)
+- [x] Deferred (Brian, 2026-12-18): Folded → Open with the dashboard open: the page cell is sized to the safe area (635 of 669 tall), so the map
+      stops 34 pt short of the bottom edge until the dashboard is reopened. Main does the same (checked on its build), so
+      it's not from this change. Neither ignoring every safe area with padded sides nor ignoring them inside the pages
+      fixed it
+- [x] Spreads keyed by their first page, and pages by their own id inside one layout, so a fold doesn't rebuild the
+      first page
+- [x] Brian runs it on the Duo sim (Folded / Partially open / Open): looks good
+- [x] Tests: `DashboardSpreadsTests`, `ActiveRideFeatureTests`, dashboard + Add Widget snapshots unchanged, then the
+      full `CyclometerTests`
+
+### Review (PR B)
+
+- Full `CyclometerTests` passed (3,863), with no snapshot reference changes: on iPhone 17 Pro the pager has no side
+  insets, so the layout is unchanged.
+- Spreads are keyed by their first page and each page by its id inside one layout, so a fold that turns two-up on
+  or off resizes the rider's page instead of rebuilding it.
+- `reservedRegions` is iOS 27.1+; before that a fold is never reported, and two-up splits evenly.
+- Known, not fixed: editing hides the status bar, so on the Duo the dashboard widens into the status column while
+  editing; partly open, the dots and grabber stay centred on the pager, not over the fold. The map close-zoom seen
+  in sim drives could not be pinned to this change (a preview render shared the simulator); Brian saw nothing wrong.
+- Review fixes: the book fold is read once on the pager, not in each spread (an off-screen spread saw none). Unfolding
+  on page 2 or 4 landed a spread too far: two-up spreads are keyed by their first page, so the selected item vanished
+  and the pager paged on. The pager now gets a new identity when two-up turns on or off (Brian chose this over
+  keying the spread by the rider's page), so a fold rebuilds the widgets. Dashboard suites passed (40).
+
+## #747 item 5 — Live Activity island on iPhone Duo: left as is
+
+- Spiked on the Duo and iPhone 17 Pro sims: with the row in `.center`, or with a smaller top content margin, the
+  expanded island still reserves ~36 pt at the top on every device (Duo Folded/Open, iPhone 17 Pro). That is the
+  camera's row: on iPhone the camera sits in it, on the Duo it doesn't (Folded the camera is in a 45 pt column on the
+  right; Open it isn't in the island). Only `.leading`/`.trailing` fill that row, and no API says whether the camera
+  is in the island, so a single Lock-Screen-style row would need a device check (ruled out) or splitting the row
+  around the camera on every phone.
+- Brian (2026-12-18): leave it as is. No PR C.
 ## #747 — iPhone Duo layout enhancements
 
 Three PRs, each `Refs #747`; the last closes it. Decisions (2026-12-17): one fixed radar lane outside the pager on

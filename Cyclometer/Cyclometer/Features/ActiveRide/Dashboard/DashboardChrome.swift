@@ -90,13 +90,14 @@ struct DashboardTurnOverlay: View {
 
 // MARK: - Paging indicator
 
-/// Always visible, one dot per layout page.
+/// Always visible, one dot per screen of the pager: a page, or two-up a spread (#747).
 struct DashboardPageIndicator: View {
     let store: StoreOf<ActiveRideFeature>
+    let spreads: DashboardSpreads
 
     var body: some View {
-        let pageCount = store.dashboardLayout.pages.count
-        let visiblePage = store.visibleDashboardPage
+        let pageCount = spreads.count
+        let visiblePage = spreads.spread(containing: store.visibleDashboardPage)
         HStack(spacing: Spacing.xs) {
             ForEach(0..<pageCount, id: \.self) { page in
                 Circle()
@@ -303,7 +304,8 @@ private func chromePreviewStore(
 }
 
 #Preview("Page Indicator") {
-    DashboardPageIndicator(store: chromePreviewStore())
+    let store = chromePreviewStore()
+    DashboardPageIndicator(store: store, spreads: DashboardSpreads(pageCount: store.dashboardLayout.pages.count, isTwoUp: false))
         .padding()
         .background(Color.cyBgSecondary)
 }
