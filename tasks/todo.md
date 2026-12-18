@@ -4621,6 +4621,17 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
 
 ---
 
+## #753 — Zone colour on the HR Zones and Cadence Zones pages
+
+- [x] Each zone row on both S12 pages starts with its zone colour: `ZoneDot`, the dot the Heart rate and Cadence
+      sheets' Time in Zones rows use, so the editor keys to the same charts (`ZoneEditorRowLabel` in SettingsView)
+- [x] UX.md §S12 pages updated
+- [x] Brian runs it (verified)
+- [x] SettingsSnapshotTests: re-recorded the 8 zone-page references (4 tests × light/dark), each checked; no other
+      reference moved
+- [x] Full CyclometerTests: 3,306 passed. Two wall-clock tests (`LocationOneShotTests.concurrentRequestsAllResolve`,
+      `LocationAuthorizationTests.overlappingRequestsBothResolve`) missed their deadlines with the host at load ~250;
+      both passed alone
 ## #747 PR B — Dashboard on iPhone Duo (items 2–4)
 
 - [x] Reproduce item 3 on the Duo sim. On first display, page 1 sat at x = −42 and 42 pt of page 2 showed, half the 84 pt
