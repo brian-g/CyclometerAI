@@ -9,6 +9,8 @@ struct RideDashboardView: View {
     @Bindable var store: StoreOf<ActiveRideFeature>
     /// The pager's size, which decides two-up (#747) and the grid's size.
     @State private var pagerSize = CGSize.zero
+    /// A book fold across the pager, which two-up splits the spread at (`DashboardSpreadView`).
+    @State private var pagerFold: CGRect?
 
     private var spreads: DashboardSpreads {
         DashboardSpreads(pageCount: store.dashboardLayout.pages.count, pagerSize: pagerSize)
@@ -46,7 +48,7 @@ struct RideDashboardView: View {
                 // page's views also survive a fold between one page a screen and two.
                 let pages = store.dashboardLayout.pages
                 ForEach(Array(spreads.spreads.map { Array(pages[$0]) }.enumerated()), id: \.element[0].id) { index, spread in
-                    DashboardSpreadView(pages: spread, isTwoUp: spreads.isTwoUp, store: store)
+                    DashboardSpreadView(pages: spread, isTwoUp: spreads.isTwoUp, fold: pagerFold, store: store)
                         .tag(index)
                 }
             }
@@ -55,6 +57,7 @@ struct RideDashboardView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(edges: .vertical)
             .onGeometryChange(for: CGSize.self, of: \.size) { pagerSize = $0 }
+            .onGeometryChange(for: CGRect?.self) { DashboardSpreadView.bookFold(in: $0) } action: { pagerFold = $0 }
 
             RadarLane(store: store)
         }

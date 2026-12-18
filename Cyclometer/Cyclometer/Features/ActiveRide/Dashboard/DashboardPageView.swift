@@ -48,6 +48,8 @@ struct DashboardPageView: View {
 struct DashboardSpreadView: View {
     let pages: [DashboardPage]
     let isTwoUp: Bool
+    /// The pager's book fold (`bookFold(in:)`), in the pager's space, which a settled spread shares.
+    let fold: CGRect?
     let store: StoreOf<ActiveRideFeature>
 
     var body: some View {
@@ -72,7 +74,7 @@ struct DashboardSpreadView: View {
     /// The width of each half, left then right; the whole width when not two-up.
     private func pageWidths(in proxy: GeometryProxy) -> [CGFloat] {
         guard isTwoUp else { return [proxy.size.width] }
-        guard let fold = Self.bookFold(in: proxy) else {
+        guard let fold else {
             return [proxy.size.width / 2, proxy.size.width / 2]
         }
         return [max(fold.minX, 0), max(proxy.size.width - fold.maxX, 0)]
@@ -80,7 +82,10 @@ struct DashboardSpreadView: View {
 
     /// An active fold running top to bottom, in `proxy`'s space; `nil` before iOS 27.1, which
     /// first reports one, and on a phone that doesn't fold.
-    private static func bookFold(in proxy: GeometryProxy) -> CGRect? {
+    ///
+    /// Read on the pager, not in a spread: a spread's own space slides under the fold as it swipes,
+    /// and one off screen doesn't overlap the fold at all, so it would lay out unsplit.
+    nonisolated static func bookFold(in proxy: GeometryProxy) -> CGRect? {
         guard #available(iOS 27.1, *) else { return nil }
         return proxy.reservedRegions(kind: .division).first { $0.frame.height > $0.frame.width }?.frame
     }
