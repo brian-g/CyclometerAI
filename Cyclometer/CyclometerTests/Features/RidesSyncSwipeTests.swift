@@ -77,5 +77,11 @@ struct RidesSyncSwipeTests {
         await store.receive(.delegate(.uploadToStrava(rideId: ride.id)))
         await store.send(.path(.element(id: 0, action: .ride(.delegate(.addToAppleHealth(rideId: ride.id))))))
         await store.receive(.delegate(.addToAppleHealth(rideId: ride.id)))
+        // The same from the S15 in the detail column (#747).
+        await store.send(.selectionChanged(ride.id))
+        await store.send(.detail(.presented(.delegate(.uploadToStrava(rideId: ride.id)))))
+        await store.receive(.delegate(.uploadToStrava(rideId: ride.id)))
+        await store.send(.detail(.presented(.delegate(.addToAppleHealth(rideId: ride.id)))))
+        await store.receive(.delegate(.addToAppleHealth(rideId: ride.id)))
     }
 }
