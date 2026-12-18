@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-18 — §S12's HR Zones and Cadence Zones pages (#753): each zone row starts with a dot in its zone colour, the colour its chart band, donut slice and the sheets' time-in-zone rows use.  
 **Updated:** 2026-12-14 — §S20 Directions to Start (#736): an icon in the toolbar, before Use Route, opens the rider's maps app with directions from where they are to the route's first point, in the maps app's own travel mode. Off until the polyline loads; shown while recording and for a Strava route.  
 **Updated:** 2026-12-13 — §S19 and §S20 maps, and §W10's wind map on a route (#715): start and finish flags hide past the direction arrows' cutoff, so a zoomed-out map shows the polylines alone. S19 opens with no flags or route names until the rider zooms in; a route framed whole on S20 that runs past the cutoff shows none.  
 **Updated:** 2026-12-13 — §S22 on Apple Watch (#712): the Smart Stack gets the Lock Screen's content in two rows, the status mark and speed, then elapsed time and distance, instead of the island's compact views. CarPlay draws the same layout.  
@@ -1403,6 +1404,7 @@ a confirmation:
 
 **HR Zones** (page, #714)
 - Resting HR and Max HR fields, then five rows: Recovery/Light, Endurance, Aerobic, Threshold, Anaerobic
+- Each zone row starts with a dot in its zone colour (`brHRZone1`–`brHRZone5`), the dot the Heart rate sheet's Time in Zones rows use (#753)
 - Each shows its bpm range and carries a Stepper for adjustment
 - Footer: "HR Zone data is derived from data collected by Apple Health."
 - **Since #238 the zones are Apple Health's** (iOS 27's preferred zone configuration: set by the rider in Health, or
@@ -1417,6 +1419,7 @@ a confirmation:
 
 **Cadence Zones** (page, #79, #714)
 - Five rows: Recovery, Endurance, Steady State, Race Pace, Sprint. Each shows its rpm range ("60–69 rpm", and "110+ rpm" for Sprint)
+- Each row starts with a dot in its zone colour, as the HR Zones rows do (#753)
 - Rows 1–4 carry a Stepper on that zone's upper boundary, 1 rpm per step, as the HR Zones rows do. Sprint is display-only
 - A step that would empty a zone, take Recovery's upper boundary below 60, or take Sprint's lower boundary up to 150 (the §W5 chart's ceiling) does nothing
 - Reset Cadence Zones to Defaults restores 60–69 / 70–84 / 85–94 / 95–109 / 110+

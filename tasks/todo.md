@@ -4618,3 +4618,17 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
 - Full `CyclometerTests`: the first run failed only `LocationOneShotTests.concurrentRequestsAllResolve` on its
   elapsed-time check (88 s against a 60 s window; the values were right), under heavy contention. The rerun passed
   (3,859). That test's 60 s wall-clock window is load-sensitive whatever this change does.
+
+---
+
+## #753 — Zone colour on the HR Zones and Cadence Zones pages
+
+- [x] Each zone row on both S12 pages starts with its zone colour: `ZoneDot`, the dot the Heart rate and Cadence
+      sheets' Time in Zones rows use, so the editor keys to the same charts (`ZoneEditorRowLabel` in SettingsView)
+- [x] UX.md §S12 pages updated
+- [x] Brian runs it (verified)
+- [x] SettingsSnapshotTests: re-recorded the 8 zone-page references (4 tests × light/dark), each checked; no other
+      reference moved
+- [x] Full CyclometerTests: 3,306 passed. Two wall-clock tests (`LocationOneShotTests.concurrentRequestsAllResolve`,
+      `LocationAuthorizationTests.overlappingRequestsBothResolve`) missed their deadlines with the host at load ~250;
+      both passed alone
