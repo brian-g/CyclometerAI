@@ -40,6 +40,15 @@ jobs:
     # with an iOS 27.0 runtime and iPhone 17 Pro. Move to the GA label once one ships.
     runs-on: xcode-27
 
+    # Xcode 27.3, not the image's default 27.1: the same Xcode the app is developed on.
+    # Image xcode-27-arm64/20261216.0451 added Xcode 27.3 and the iOS 27.3 runtime. Every
+    # run on it then timed out in "Build for testing" (2026-12-17/18, six runs, no log
+    # left), while 27.1 stayed the default. The suspect, unconfirmed: 27.1 meeting a
+    # runtime newer than it knows. The cache key reads the build version, so this is a
+    # fresh key, not a reuse of 27.1's build.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
     # The backstop for a genuinely hung test, and the right altitude for one.
     #
     # Per-test `.timeLimit` traits were tried twice (#97 on the BLE suites, before that
@@ -52,7 +61,11 @@ jobs:
     # runs whose tests had all passed. By 2026-12-02 passing runs took 36–41 minutes (build
     # 23–27, tests 10–11), and #688's green run was cancelled at 45m28s in post-steps
     # (build 29.5, tests 12.7), so 45 left a 4-minute margin.
-    timeout-minutes: 60
+    #
+    # 90, for now: there's no dependency cache (deleted 2026-12-17), and actions/cache
+    # saves only after a green job, so the first run builds every package from source.
+    # Back to 60 once a run has saved the cache.
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
