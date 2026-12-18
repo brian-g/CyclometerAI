@@ -4637,3 +4637,92 @@ share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
 - `StravaSessionTests` + `AppOpenURLTests` on "Cyclometer Tests": 28 passed.
 - Nothing else in the app used the old scheme: the web session's callback, `isRedirect` and the authorize URLs all
   read `redirectScheme`.
+## #753 — Zone colour on the HR Zones and Cadence Zones pages
+
+- [x] Each zone row on both S12 pages starts with its zone colour: `ZoneDot`, the dot the Heart rate and Cadence
+      sheets' Time in Zones rows use, so the editor keys to the same charts (`ZoneEditorRowLabel` in SettingsView)
+- [x] UX.md §S12 pages updated
+- [x] Brian runs it (verified)
+- [x] SettingsSnapshotTests: re-recorded the 8 zone-page references (4 tests × light/dark), each checked; no other
+      reference moved
+- [x] Full CyclometerTests: 3,306 passed. Two wall-clock tests (`LocationOneShotTests.concurrentRequestsAllResolve`,
+      `LocationAuthorizationTests.overlappingRequestsBothResolve`) missed their deadlines with the host at load ~250;
+      both passed alone
+## #747 PR B — Dashboard on iPhone Duo (items 2–4)
+
+- [x] Reproduce item 3 on the Duo sim. On first display, page 1 sat at x = −42 and 42 pt of page 2 showed, half the 84 pt
+      trailing inset (Open and Folded). The pager ignored every safe area, so it was 84 pt wider than the safe area and
+      opened scrolled by half of it. Paging corrected the offset, but the grid still ran under the status column
+      (item 2)
+- [x] Item 2: the pager ignores only the top and bottom safe areas; the radar lane sits beside the pager, fixed, and
+      draws into the trailing safe area
+- [x] Item 4: `DashboardSpreads` (pure, tested): two-up when the pager is wider than tall; spreads 1–2, 3–4, odd
+      last half-width; dots count spreads; a book fold (`ReservedRegion` `.division`, iOS 27.1+) splits the pages
+- [x] An empty cell on a spread's second page makes that page the rider's, so S08 adds there
+- [x] UX.md §S05 (two-up, side safe areas) and §W7 (fixed lane)
+- [x] Deferred (Brian, 2026-12-18): Folded → Open with the dashboard open: the page cell is sized to the safe area (635 of 669 tall), so the map
+      stops 34 pt short of the bottom edge until the dashboard is reopened. Main does the same (checked on its build), so
+      it's not from this change. Neither ignoring every safe area with padded sides nor ignoring them inside the pages
+      fixed it
+- [x] Spreads keyed by their first page, and pages by their own id inside one layout, so a fold doesn't rebuild the
+      first page
+- [x] Brian runs it on the Duo sim (Folded / Partially open / Open): looks good
+- [x] Tests: `DashboardSpreadsTests`, `ActiveRideFeatureTests`, dashboard + Add Widget snapshots unchanged, then the
+      full `CyclometerTests`
+
+### Review (PR B)
+
+- Full `CyclometerTests` passed (3,863), with no snapshot reference changes: on iPhone 17 Pro the pager has no side
+  insets, so the layout is unchanged.
+- Spreads are keyed by their first page and each page by its id inside one layout, so a fold that turns two-up on
+  or off resizes the rider's page instead of rebuilding it.
+- `reservedRegions` is iOS 27.1+; before that a fold is never reported, and two-up splits evenly.
+- Known, not fixed: editing hides the status bar, so on the Duo the dashboard widens into the status column while
+  editing; partly open, the dots and grabber stay centred on the pager, not over the fold. The map close-zoom seen
+  in sim drives could not be pinned to this change (a preview render shared the simulator); Brian saw nothing wrong.
+- Review fixes: the book fold is read once on the pager, not in each spread (an off-screen spread saw none). Unfolding
+  on page 2 or 4 landed a spread too far: two-up spreads are keyed by their first page, so the selected item vanished
+  and the pager paged on. The pager now gets a new identity when two-up turns on or off (Brian chose this over
+  keying the spread by the rider's page), so a fold rebuilds the widgets. Dashboard suites passed (40).
+
+## #747 item 5 — Live Activity island on iPhone Duo: left as is
+
+- Spiked on the Duo and iPhone 17 Pro sims: with the row in `.center`, or with a smaller top content margin, the
+  expanded island still reserves ~36 pt at the top on every device (Duo Folded/Open, iPhone 17 Pro). That is the
+  camera's row: on iPhone the camera sits in it, on the Duo it doesn't (Folded the camera is in a 45 pt column on the
+  right; Open it isn't in the island). Only `.leading`/`.trailing` fill that row, and no API says whether the camera
+  is in the island, so a single Lock-Screen-style row would need a device check (ruled out) or splitting the row
+  around the camera on every phone.
+- Brian (2026-12-18): leave it as is. No PR C.
+## #747 — iPhone Duo layout enhancements
+
+Three PRs, each `Refs #747`; the last closes it. Decisions (2026-12-17): one fixed radar lane outside the pager on
+all phones; two-up spreads (1–2, 3–4, odd last page at half width); a placeholder detail until a row is picked.
+
+### PR A — Rides & Routes split view (item 1)
+- [x] ~~Spike~~ settled from TCA's source: its stack binding drops a same-length write
+      (`NavigationStack+Observation.swift:505`), so a sidebar link can't replace the detail through `path`.
+      `path = [selected]` over a placeholder root would give the detail a Back to the placeholder.
+      Built instead (Brian approved the refactor): `@Presents detail` is the detail column's root, picked by
+      `List(selection:)` / `NavigationLink(value: id)`; `path` holds only the cross-links over it;
+      `preferredCompactColumn` follows `detail`, so Strava rows and Open Ride/Route push when folded
+- [x] "Select a Ride" / "Select a Route" placeholder in the expanded detail column
+- [x] Deleting a row closes its detail, or the pushed screen and what is above it (rides and routes), with tests
+- [x] Rename `RidesNavigationStack`/`RoutesNavigationStack` → `RidesSplitView`/`RoutesSplitView`; UX.md §S14/§S19
+- [x] Tests moved to the detail model (13 files); app + tests build
+- [x] First Duo run (Brian): fixed (a) S15/S20 unloaded after a fold, since the split view runs the detail's `.task` in a copy it discards, so the reads are no longer awaited (`.ifLet`/`.forEach` own their lifetime); (b) the sidebar toggle overflowing the list toolbar, now removed with both columns pinned visible and `.balanced`; (c) Start Ride shows only its glyph on a regular-width scene (`isStartRideIconOnly`)
+- [x] Brian re-ran it on the Duo ("looks good"); full `CyclometerTests` on "Cyclometer Tests": all passed except two new tests with test bugs (a hand-picked stack id, an unstubbed `deleteWorkout`), both fixed and passing on rerun; snapshot references unchanged
+
+**Review (PR A):** Rides and Routes are `NavigationSplitView`s with a `@Presents detail` as the detail column's root and `path` for cross-links over it. TCA's stack binding drops same-length writes, so a path-only design couldn't replace the detail. On the Duo, three fixes followed Brian's run: the detail's reads are not awaited (the fold runs `.task` in a discarded copy), the sidebar toggle is removed with both columns pinned, and Start Ride is icon-only at regular width. Left for later: the 320 pt list column truncates titles when Open.
+- [x] Back on a detail carried over by a fold: present on Brian's run (the simulator drive missed it)
+
+### PR B — Dashboard (items 2, 3, 4)
+- [ ] Reproduce the page-2 peek on a Duo sim; compare it with the trailing safe-area inset
+- [ ] Pager ignores vertical safe areas only; radar lane moves out of the pages into one fixed lane that extends
+      into the trailing safe area
+- [ ] `DashboardSpreads` (pure, tested): two-up when wider than tall; dots count spreads; fold gap on a division
+- [ ] UX.md §S05/§W7
+
+### PR C — Live Activity island (item 5)
+- [ ] Spike `.center` vs leading/trailing `.belowIfTooWide` on Duo and iPhone 17 Pro sims; keep the one that drops
+      the Duo's blank row and leaves iPhone 17 Pro unchanged

@@ -36,10 +36,10 @@ struct RidesFeatureTests {
         }
     }
 
-    /// S15 is reducer state on the tab's stack (#251), not a view-built destination — so the
-    /// ride a row pushed is the one whose data the detail reads.
-    @Test("Tapping a ride pushes its detail onto the stack, which loads that ride's data")
-    func tappingARidePushesItsDetail() async {
+    /// S15 is reducer state in the tab's detail column (#251, #747), not a view-built destination —
+    /// so the ride a row picked is the one whose data the detail reads.
+    @Test("Tapping a ride opens its detail, which loads that ride's data")
+    func tappingARideOpensItsDetail() async {
         let ride = Self.summary()
         let stats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11, averageCadenceRPM: 88, maxCadenceRPM: 104)
         let store = TestStore(initialState: RidesFeature.State(rides: [ride])) {
@@ -49,16 +49,116 @@ struct RidesFeatureTests {
             $0.date = .constant(Date(timeIntervalSince1970: 1_750_000_000))
         }
 
-        await store.send(.path(.push(id: 0, state: .ride(RideDetailFeature.State(summary: ride))))) {
-            $0.path[id: 0] = .ride(RideDetailFeature.State(summary: ride))
+        await store.send(.selectionChanged(ride.id)) {
+            $0.detail = RideDetailFeature.State(summary: ride)
         }
         store.exhaustivity = .off
-        await store.send(.path(.element(id: 0, action: .ride(.task))))
+        await store.send(.detail(.presented(.task)))
         await store.finish()
         await store.skipReceivedActions()
 
-        #expect(store.state.path[id: 0, case: \.ride]?.stats == stats)
-        #expect(store.state.path[id: 0, case: \.ride]?.summary == ride)
+        #expect(store.state.detail?.stats == stats)
+        #expect(store.state.detail?.summary == ride)
+    }
+
+    /// The list beside the detail (#747): another row replaces it, and the screens its links
+    /// pushed go with it. Back on a narrow display clears the selection.
+    @Test("Picking another ride replaces the detail and what was pushed over it; nil goes back to the list")
+    func selectionReplacesTheDetail() async {
+        let ride = Self.summary()
+        let other = Self.summary(title: "Summit Climb")
+        let route = RouteSummary.previewRoutes[1]
+        let store = TestStore(initialState: RidesFeature.State(rides: [ride, other])) {
+            RidesFeature()
+        }
+
+        await store.send(.selectionChanged(ride.id)) {
+            $0.detail = RideDetailFeature.State(summary: ride)
+        }
+        await store.send(.path(.push(id: 0, state: .route(RouteDetailFeature.State(summary: route))))) {
+            $0.path[id: 0] = .route(RouteDetailFeature.State(summary: route))
+        }
+        // The ride already open: back to it, not a second copy.
+        await store.send(.selectionChanged(ride.id)) {
+            $0.path.removeAll()
+        }
+        await store.send(.selectionChanged(other.id)) {
+            $0.detail = RideDetailFeature.State(summary: other)
+        }
+        await store.send(.selectionChanged(nil)) {
+            $0.detail = nil
+        }
+        // A ride the list no longer has opens nothing.
+        await store.send(.selectionChanged(UUID()))
+    }
+
+    /// Another row replaces S15 in place (#747): the first ride's reads go with it, so one that
+    /// answers late can't land on the ride picked after it.
+    @Test("A ride replaced in the detail column takes its reads with it")
+    func replacedDetailsReadsAreCancelled() async {
+        let first = Self.summary(title: "River Loop")
+        let second = Self.summary(title: "Summit Climb")
+        let firstStats = RideStats(averageSpeedMPS: 9, maxSpeedMPS: 14)
+        let secondStats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var client = PersistenceClient.mock(rides: [first, second])
+        client.fetchRideStats = { id in
+            guard id == first.id else { return secondStats }
+            // Held until released, or until the read is cancelled.
+            for await _ in gate { break }
+            return firstStats
+        }
+        let store = TestStore(initialState: RidesFeature.State(rides: [first, second])) {
+            RidesFeature()
+        } withDependencies: {
+            $0.persistenceClient = client
+            $0.date = .constant(Date(timeIntervalSince1970: 1_750_000_000))
+        }
+        store.exhaustivity = .off
+
+        await store.send(.selectionChanged(first.id))
+        await store.send(.detail(.presented(.task)))
+        await store.send(.selectionChanged(second.id))
+        await store.send(.detail(.presented(.task)))
+        await store.receive(\.detail.presented.statsLoaded)
+        // The first ride's read answers only now, after the second's.
+        release.yield()
+        release.finish()
+        await store.finish()
+        // Not strict: with the first ride's read cancelled, nothing may be left to skip.
+        await store.skipReceivedActions(strict: false)
+
+        #expect(store.state.detail?.summary.id == second.id)
+        #expect(store.state.detail?.stats == secondStats)
+    }
+
+    /// With the list beside it, a swipe can delete the ride the detail shows (#747).
+    @Test("Deleting the open ride closes it; deleting one pushed over another closes it and what is above")
+    func deletingClosesTheRidesScreens() async {
+        let ride = Self.summary()
+        let other = Self.summary(title: "Summit Climb")
+        let route = RouteSummary.previewRoutes[1]
+        var state = RidesFeature.State(rides: [ride, other])
+        state.detail = RideDetailFeature.State(summary: ride)
+        state.path.append(.route(RouteDetailFeature.State(summary: route)))
+        state.path.append(.ride(RideDetailFeature.State(summary: other)))
+        state.path.append(.route(RouteDetailFeature.State(summary: route)))
+        let store = TestStore(initialState: state) {
+            RidesFeature()
+        } withDependencies: {
+            $0.persistenceClient = .mock(rides: [ride, other])
+            $0.healthKitClient.deleteWorkout = { _ in }
+        }
+        store.exhaustivity = .off
+
+        await store.send(.deleteRecordedRide(other.id))
+        #expect(store.state.detail?.summary.id == ride.id)
+        #expect(store.state.path.count == 1)
+
+        await store.send(.deleteRecordedRide(ride.id))
+        #expect(store.state.detail == nil)
+        #expect(store.state.path.isEmpty)
+        await store.finish()
     }
 
     /// The swipe action's whole job (#261). Deleting is optimistic: the row leaves
@@ -403,23 +503,25 @@ struct RidesFeatureTests {
             RidesFeature()
         }
 
-        await store.send(.path(.push(id: 0, state: .ride(RideDetailFeature.State(summary: ride))))) {
-            $0.path[id: 0] = .ride(RideDetailFeature.State(summary: ride))
+        await store.send(.selectionChanged(ride.id)) {
+            $0.detail = RideDetailFeature.State(summary: ride)
         }
-        await store.send(.path(.push(id: 1, state: .route(RouteDetailFeature.State(summary: route))))) {
-            $0.path[id: 1] = .route(RouteDetailFeature.State(summary: route))
+        await store.send(.path(.push(id: 0, state: .route(RouteDetailFeature.State(summary: route))))) {
+            $0.path[id: 0] = .route(RouteDetailFeature.State(summary: route))
         }
-        await store.send(.path(.element(id: 1, action: .route(.useRouteButtonTapped))))
-        await store.receive(\.path[id: 1].route.delegate.useRoute, route.reference)
+        await store.send(.path(.element(id: 0, action: .route(.useRouteButtonTapped))))
+        await store.receive(\.path[id: 0].route.delegate.useRoute, route.reference)
         await store.receive(\.delegate.useRoute, route.reference)
     }
 
     // MARK: S15 Edit (#538)
 
-    /// S14 reloads to show the new title. The other copies of the ride on the stack (S15 → S20 →
-    /// Previous Rides → S15) are left as they are: each reads the title back when it reappears.
-    @Test("an edit saved in S15 reloads S14 and leaves the rest of the stack to reload itself")
-    func rideEditedReloadsRides() async {
+    /// S14 reloads to show the new title. The other copies of the ride (S15 → S20 → Previous Rides →
+    /// S15) are left as they are: each reads the title back when it reappears. An edit from the S15
+    /// in the detail column reloads the same way as one from an S15 pushed over it.
+    @Test("an edit saved in S15 reloads S14 and leaves the rest of the stack to reload itself",
+          arguments: [false, true])
+    func rideEditedReloadsRides(fromDetail: Bool) async throws {
         let ride = Self.summary()
         let other = Self.summary(title: "Summit Climb")
         let route = RouteSummary.previewRoutes[1]
@@ -429,7 +531,7 @@ struct RidesFeatureTests {
         var detail = RideDetailFeature.State(summary: ride)
         detail.stats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11)
         var state = RidesFeature.State(rides: [ride, other])
-        state.path.append(.ride(detail))
+        state.detail = detail
         state.path.append(.route(routeState))
         state.path.append(.ride(detail))
         state.path.append(.ride(RideDetailFeature.State(summary: other)))
@@ -441,7 +543,9 @@ struct RidesFeatureTests {
             $0.persistenceClient = .mock(rides: [renamed, other])
         }
 
-        await store.send(.path(.element(id: 2, action: .ride(.delegate(.rideEdited(id: ride.id, title: "Hill Loop", notes: "Windy"))))))
+        let edited = RideDetailFeature.Action.delegate(.rideEdited(id: ride.id, title: "Hill Loop", notes: "Windy"))
+        let stackID = try #require(store.state.path.ids.dropFirst().first)
+        await store.send(fromDetail ? .detail(.presented(edited)) : .path(.element(id: stackID, action: .ride(edited))))
         await store.receive(\.reloadRides)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true

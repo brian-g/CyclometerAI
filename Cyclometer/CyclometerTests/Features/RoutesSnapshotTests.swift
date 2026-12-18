@@ -94,7 +94,7 @@ final class RoutesSnapshotTests: XCTestCase {
         }
         // The app's own stack rather than a bare `NavigationStack`: a `NavigationLink(state:)` row
         // outside a store-powered stack reports an issue, which XCTest records as a failure (#195).
-        return RoutesNavigationStack(store: store)
+        return RoutesSplitView(store: store)
             // Explicit rather than ambient: a reference recorded against whatever the host
             // bundle resolved would silently encode that instead of the token.
             .tint(Color.cyPrimary)

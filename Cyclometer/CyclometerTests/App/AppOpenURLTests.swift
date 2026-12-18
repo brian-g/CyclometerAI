@@ -20,12 +20,13 @@ struct AppOpenURLTests {
     private static let opened = FileManager.default.temporaryDirectory
         .appending(component: "AppOpenURLTests.gpx")
 
-    /// Settings tab, with a route detail pushed on the Routes stack — the two pieces of
-    /// state the rider would have to undo by hand if the open didn't.
+    /// Settings tab, with a route open on the Routes tab and another pushed over it — the state
+    /// the rider would have to undo by hand if the open didn't.
     private func makeStore() -> TestStoreOf<AppFeature> {
         StartSheetPresentationTests.makeStore(into: LockIsolated<[ScanCall]>([])) {
             var state = AppFeature.State()
             state.selectedTab = .settings
+            state.routes.detail = RouteDetailFeature.State(summary: RouteSummary.previewRoutes[1])
             state.routes.path.append(
                 .route(RouteDetailFeature.State(summary: RouteSummary.previewRoutes[0]))
             )
@@ -40,6 +41,7 @@ struct AppOpenURLTests {
 
         await store.send(.urlOpened(Self.opened)) {
             $0.selectedTab = .routes
+            $0.routes.detail = nil
             $0.routes.path.removeAll()
         }
         await store.receive(\.routes.fileSelected, Self.opened)

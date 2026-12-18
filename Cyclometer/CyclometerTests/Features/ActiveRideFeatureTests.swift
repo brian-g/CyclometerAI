@@ -4875,8 +4875,6 @@ struct ActiveRideFeatureDashboardEditTests {
             $0.isEditingDashboard = true
         }
         await store.send(.emptyCellTapped(pageID: page.id, cell: DashboardGrid.Cell(row: 0, column: 0)))
-        // A tap from a page the rider isn't on: the sheet would add to the wrong page.
-        await store.send(.emptyCellTapped(pageID: other.id, cell: DashboardGrid.Cell(row: 3, column: 1)))
         await store.send(.emptyCellTapped(pageID: page.id, cell: DashboardGrid.Cell(row: 3, column: 1))) {
             $0.addWidgetCell = DashboardGrid.Cell(row: 3, column: 1)
             $0.isAddWidgetPresented = true
@@ -4884,6 +4882,34 @@ struct ActiveRideFeatureDashboardEditTests {
         // The cell stays set as the sheet slides away, so it doesn't redraw as Add's sheet.
         await store.send(.addWidgetPresentationChanged(false)) {
             $0.isAddWidgetPresented = false
+        }
+    }
+
+    @Test("Two-up, an empty cell on the spread's second page makes that page the rider's (#747)")
+    func emptyCellOnSecondPageOfSpread() async {
+        let page = DashboardPage(placements: [Self.pace])
+        let other = DashboardPage(placements: [Self.pace])
+        let store = makeStore(layout: DashboardLayout(pages: [page, other]))
+
+        await store.send(.dashboardLongPressed) {
+            $0.isEditingDashboard = true
+        }
+        // The picker adds to the rider's page, so the tapped page has to become it.
+        await store.send(.emptyCellTapped(pageID: other.id, cell: DashboardGrid.Cell(row: 3, column: 1))) {
+            $0.dashboardPage = 1
+            $0.addWidgetCell = DashboardGrid.Cell(row: 3, column: 1)
+            $0.isAddWidgetPresented = true
+        }
+        await store.send(.addWidgetSelected(widgetID: HeartRateDashboardWidget.id, size: .oneByOne)) {
+            $0.isAddWidgetPresented = false
+            $0.$preferences.withLock {
+                $0.dashboardLayout = DashboardLayout(pages: [
+                    page,
+                    DashboardPage(id: other.id, placements: other.placements + [
+                        WidgetPlacement(HeartRateDashboardWidget.self, size: .oneByOne, row: 3, column: 1)
+                    ])
+                ])
+            }
         }
     }
 

@@ -58,6 +58,7 @@ struct CadenceWidget: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetSymbol(size == .oneByOne ? "tire" : nil)
         .background(Color.cyBgSecondary)
+        .zoneBorder(zone?.color)
         .widgetDetail(label: CadenceDashboardWidget.title, value: accessibilityValue) {
             CadenceDetailSheet(
                 averageCadence: averageCadence,
@@ -136,6 +137,11 @@ struct CadenceWidget: View {
     // MARK: - Computed Display Values
 
     private var displayCadence: String { cadence.map(String.init) ?? "—" }
+    /// The rider's zone while pedalling (#745); coasting and no reading have none.
+    private var zone: CadenceZone? {
+        guard let cadence, cadence > 0 else { return nil }
+        return zones.zone(forRPM: Double(cadence))
+    }
     /// Avg/Max read "—" until at least one pedalling reading exists (0 rpm average
     /// is meaningless — it would mean the rider never pedalled).
     private var displayAvg: String { averageCadence > 0 ? "\(averageCadence)" : "—" }
@@ -144,6 +150,7 @@ struct CadenceWidget: View {
     /// What VoiceOver reads after "Cadence" (#361): what this size shows, with no "—" read aloud.
     var accessibilityValue: String {
         var parts = [cadence.map { "\($0) rpm" } ?? "No reading"]
+        if let zone { parts.append("zone \(zone.rawValue)") }
         // The ▲/▼ on the cadence, read as W1's (#401).
         if let trend = Self.trend(cadence: cadence, average: averageCadence).spokenAgainstAverage {
             parts.append(trend)
@@ -483,6 +490,17 @@ private let demoGapHistory = Watermark.points(
         size: .oneByOne
     )
     .frame(width: 196, height: 96)
+}
+
+#Preview("1×1 — Each zone and coasting") {
+    // Default zones: one reading in each of Z1–Z5, then coasting, which has no zone (#745).
+    VStack(spacing: Spacing.xs) {
+        ForEach([65, 78, 90, 100, 115, 0], id: \.self) { rpm in
+            CadenceWidget(cadence: rpm, cadenceHistory: demoHistory, averageCadence: 88, maxCadence: 104,
+                          size: .oneByOne)
+                .frame(width: 196, height: 96)
+        }
+    }
 }
 
 #Preview("2×1 — Sensor gap") {

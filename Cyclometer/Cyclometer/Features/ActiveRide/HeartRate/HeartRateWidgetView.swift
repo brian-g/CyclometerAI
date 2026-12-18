@@ -67,11 +67,8 @@ struct HeartRateWidget: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetSymbol(size == .oneByOne ? "heart.fill" : nil)
         .background(Color.cyBgSecondary)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.hrZone(zone))
-                .frame(width: Spacing.hrBorderWidth)
-        }
+        // Zone 0 is no reading: no bar (#745).
+        .zoneBorder(zone > 0 ? .hrZone(zone) : nil)
         .widgetDetail(label: HeartRateDashboardWidget.title, value: accessibilityValue) {
             HeartRateSheet(metrics: metrics)
         }

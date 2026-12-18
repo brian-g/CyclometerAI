@@ -65,7 +65,7 @@ enum StravaConfig {
     /// A token with less than this left is refreshed before use (PRD §8.12).
     static let refreshMargin: TimeInterval = 5 * 60
 
-    /// The Strava app's authorize URL, opened when `canOpenURL` accepts `strava://`.
+    /// The Strava app's authorize URL, tried first: opening it fails when the Strava app isn't installed.
     static func appAuthorizeURL(state: String) -> URL {
         authorizeURL(base: "strava://oauth/mobile/authorize", state: state)
     }

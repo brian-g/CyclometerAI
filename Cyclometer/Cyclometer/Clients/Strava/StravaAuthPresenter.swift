@@ -8,10 +8,10 @@ private let logger = Logger.cyclometer(.accounts)
 
 /// Shows Strava's consent screen and returns the redirect it comes back with (PRD §8.12).
 ///
-/// When `canOpenURL` accepts `strava://`, the Strava app handles sign-in, already signed in, and
-/// sends the rider back through the `cyclometer` scheme: `AppFeature.urlOpened` hands that URL
-/// to `handleRedirect`. Otherwise the web page opens in an `ASWebAuthenticationSession`, which
-/// catches the redirect itself, so the rider never leaves the app.
+/// When the Strava app opens `strava://`, it handles sign-in, already signed in, and sends the
+/// rider back through the `cyclometer` scheme: `AppFeature.urlOpened` hands that URL to
+/// `handleRedirect`. When it doesn't (not installed), the web page opens in an
+/// `ASWebAuthenticationSession`, which catches the redirect itself, so the rider never leaves the app.
 ///
 /// Live-only glue: `StravaSession` takes it as a closure, and its tests script the redirect.
 @MainActor
@@ -42,7 +42,8 @@ final class StravaAuthPresenter: NSObject {
         }
 
         let appURL = StravaConfig.appAuthorizeURL(state: state)
-        if UIApplication.shared.canOpenURL(appURL), await UIApplication.shared.open(appURL) {
+        // Opening is the test: it fails when no app handles `strava://` (`canOpenURL` is deprecated).
+        if await UIApplication.shared.open(appURL) {
             return try await redirectFromStravaApp()
         }
         return try await redirectFromWeb(StravaConfig.webAuthorizeURL(state: state))
@@ -128,7 +129,10 @@ final class StravaAuthPresenter: NSObject {
 extension StravaAuthPresenter: ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        return scene?.keyWindow ?? scene?.windows.first ?? ASPresentationAnchor()
+        // The session asks while starting, and sign-in starts from a tap in one of these scenes.
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+            preconditionFailure("Strava web sign-in started with no window scene connected")
+        }
+        return scene.keyWindow ?? scene.windows.first ?? ASPresentationAnchor(windowScene: scene)
     }
 }

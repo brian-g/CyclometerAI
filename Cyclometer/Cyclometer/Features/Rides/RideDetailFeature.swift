@@ -23,9 +23,14 @@ struct RideDetailFeature {
     static let chartSampleCount = RouteDetailFeature.elevationProfileSampleCount
 
     @ObservableState
-    struct State: Equatable {
+    struct State: Equatable, Identifiable {
         /// Units follow the S12 picker — the same read-through `RidesFeature` does.
         @Shared(.appPreferences) var preferences
+
+        /// The ride shown (#747). `RidesFeature.detail` is replaced in place when another row is
+        /// picked, and `.ifLet` cancels the old S15's reads only when this changes: without it, a
+        /// slow read of the first ride landed on the second.
+        var id: UUID { summary.id }
 
         /// The HR chart's zone bands follow S12's zones, overrides included.
         @SharedReader(.riderProfile) var riderProfile

@@ -49,6 +49,15 @@ struct AppLaunchIntentTests {
         return store
     }
 
+    /// The ids of the tab's screens past its list: the detail column's, then those pushed over it.
+    private static func screens(_ tab: RidesFeature.State) -> [UUID] {
+        (tab.detail.map { [$0.summary.id] } ?? []) + screens(tab.path)
+    }
+
+    private static func screens(_ tab: RoutesFeature.State) -> [UUID] {
+        (tab.detail.map { [$0.summary.id] } ?? []) + screens(tab.path)
+    }
+
     private static func screens(_ path: StackState<RideRoutePath.State>) -> [UUID] {
         path.map {
             switch $0 {
@@ -78,9 +87,10 @@ struct AppLaunchIntentTests {
 
         await store.receive(\.resumableRideCheckFinished)
         await store.receive(\.intentOpenRideResolved)
+        await store.receive(\.rides.open)
         #expect(!store.state.isDashboardPresented)
         #expect(store.state.selectedTab == .rides)
-        #expect(Self.screens(store.state.rides.path) == [Self.ride.id])
+        #expect(Self.screens(store.state.rides) == [Self.ride.id])
         #expect(store.state.heldLaunchIntent == nil)
         await store.skipInFlightEffects(strict: false)
     }
@@ -95,9 +105,11 @@ struct AppLaunchIntentTests {
         #expect(!store.state.isDashboardPresented)
 
         await store.receive(\.intentOpenRouteResolved)
+
+        await store.receive(\.routes.open)
         #expect(!store.state.isDashboardPresented)
         #expect(store.state.selectedTab == .routes)
-        #expect(Self.screens(store.state.routes.path) == [Self.route.id])
+        #expect(Self.screens(store.state.routes) == [Self.route.id])
         await store.skipInFlightEffects(strict: false)
     }
 
@@ -106,12 +118,13 @@ struct AppLaunchIntentTests {
         let store = makeStore()
 
         await store.send(.intent(.openRide(Self.ride.id)))
-        #expect(store.state.rides.path.isEmpty)
+        #expect(Self.screens(store.state.rides).isEmpty)
 
         await store.send(.task)
         await store.receive(\.resumableRideCheckFinished)
         await store.receive(\.intentOpenRideResolved)
-        #expect(Self.screens(store.state.rides.path) == [Self.ride.id])
+        await store.receive(\.rides.open)
+        #expect(Self.screens(store.state.rides) == [Self.ride.id])
         #expect(store.state.activeRide == nil)
         await store.finish(timeout: effectDrainTimeout)
     }
@@ -176,7 +189,7 @@ struct AppLaunchIntentTests {
         await store.receive(\.resumableRideCheckFinished)
         await store.receive(\.intent)
         #expect(store.state.startSheet != nil)
-        #expect(store.state.rides.path.isEmpty)
+        #expect(Self.screens(store.state.rides).isEmpty)
         await store.finish(timeout: effectDrainTimeout)
     }
 

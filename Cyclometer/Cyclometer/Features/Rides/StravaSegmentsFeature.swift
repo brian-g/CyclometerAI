@@ -159,7 +159,7 @@ struct StravaSegmentsFeature {
     /// Fetches, and fetches again on `StravaSegmentCachePolicy.processingRetryDelays` while the
     /// answer has nothing to list and the upload is inside the processing window. Ends with the
     /// first answer that has efforts, the first fetch past the window, a failure, or S15 going
-    /// away (the effect is cancelled with the view's task).
+    /// away (`.ifLet`/`.forEach` cancel the presented S15's effects).
     private static func fetchWhileProcessing(
         rideId: UUID, source: Source,
         strava: StravaClient, persistenceClient: PersistenceClient,

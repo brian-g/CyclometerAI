@@ -29,18 +29,23 @@ struct RideDetailView: View {
                 toolbarBottom: proxy.safeAreaInsets.top
             )
         }
-        .task { await store.send(.task).finish() }
+        // Not awaited (#747): the reads belong to the presented S15, and `.ifLet`/`.forEach` cancel
+        // them when it closes. Tied to this view's task, they died with it, and after an iPhone Duo
+        // folds the split view starts S15's task in a copy it then discards, while the copy left on
+        // screen never runs one: the ride stayed unloaded.
+        .task { store.send(.task) }
         // Strava's segment efforts (#633), read again whenever the activity changes (an upload
         // that finishes while S15 is open, or a ride reset after a deletion on Strava) and on each
         // return to the app, which shows them again: a day-old cache is refetched then, and one
-        // past seven days isn't shown (PRD §8.12). No fetching while the app isn't active.
+        // past seven days isn't shown (PRD §8.12). No read starts while the app isn't active. Not
+        // awaited, for the reason above: a new read cancels the one in flight.
         .task(id: SegmentsRead(source: store.stravaSegmentsSource, isActive: scenePhase == .active)) {
             guard scenePhase == .active else { return }
             guard let source = store.stravaSegmentsSource else {
                 store.send(.segments(.activityGone))
                 return
             }
-            await store.send(.segments(.task(source))).finish()
+            store.send(.segments(.task(source)))
         }
     }
 }
@@ -427,7 +432,7 @@ struct RideMapView: View {
 
 // MARK: - Previews
 
-/// S15 already pushed on the Rides tab's own stack, as the app hosts it: the Route row is a
+/// S15 already open in the Rides tab's detail column, as the app hosts it: the Route row is a
 /// `NavigationLink(state:)`, which reports "not presentable" in a plain `NavigationStack` (#426).
 @MainActor
 private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.Sensors = .all,
@@ -445,8 +450,8 @@ private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.
             $preferences.withLock { $0.connectedServices = [RideDetailPreview.stravaAccount] }
         }
         var state = RidesFeature.State()
-        state.path.append(.ride(RideDetailFeature.State(summary: summary)))
-        return RidesNavigationStack(store: Store(initialState: state) {
+        state.detail = RideDetailFeature.State(summary: summary)
+        return RidesSplitView(store: Store(initialState: state) {
             RidesFeature()
         } withDependencies: {
             $0.persistenceClient = .mock(
