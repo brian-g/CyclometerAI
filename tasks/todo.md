@@ -4854,3 +4854,22 @@ macro buffers, plus 14 trailing-closure backward matches).
     The four suites passed when rerun alone.
   - Run 2: 3,888 passed. The only failure was `LocationOneShotTests.concurrentRequestsAllResolve`: 80 s against a
     60 s wall-clock bound, the same failure under load recorded on Swift 5 in earlier runs. It passes alone.
+
+---
+
+## #767 — Reset HR Zones to Defaults clears the resting and max overrides
+
+Reset cleared only the four steppers. A resting or max override turns Health's zones off (#238), so after a
+reset the table stayed on Karvonen, out of step with the Apple Watch.
+
+- [x] `RiderProfile.resettingZoneBoundaries()` → `resettingHRZones()`, which also clears resting and max
+- [x] `.hrZoneResetTapped` drops any resting/max draft, so the fields show their Health placeholders
+- [x] Tests: `RiderProfileTests`, `SettingsFeatureTests` (Health zones come back after a reset)
+- [x] UX.md §S12 HR Zones, DataModel.md §3.5
+- [x] Brian's device run: Reset on the HR Zones page shows the Watch's zones
+- [x] `RiderProfileTests` + `SettingsFeatureTests`
+
+### Review
+
+- Device (Brian): Reset on the HR Zones page clears Resting and Max HR and shows the Watch's zones.
+- `RiderProfileTests` + `SettingsFeatureTests` on the Cyclometer Tests simulator: 135 passed, 0 failed.

@@ -1421,6 +1421,9 @@ a confirmation:
 - **Since #238 the zones are Apple Health's** (iOS 27's preferred zone configuration: set by the rider in Health, or
   Apple's own). Each boundary resolves `stepper override ?? Health ?? Karvonen`, and a Resting or Max HR override
   switches the table back to Karvonen from the rider's values. The footer is accurate as written.
+- Reset HR Zones to Defaults clears the Resting HR and Max HR overrides as well as every stepper (#767), so the
+  table goes back to Health's zones, the ones the Apple Watch uses. Keeping either override would have left it on
+  Karvonen
 - MVP derives the zones from `RiderProfile` (DataModel.md §3.5) using Karvonen. **Since #96 that type
   holds only overrides**, resolving `override ?? healthKit ?? default` at read time — so M5 does not
   replace the entry, it supplies the middle term, and manual entry stays as the fallback when Health

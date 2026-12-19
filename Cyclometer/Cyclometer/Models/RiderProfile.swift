@@ -355,11 +355,14 @@ extension RiderProfile {
         return copy
     }
 
-    /// Clears all 4 boundary overrides — the S12 "Reset HR Zones to Defaults" row.
-    /// Leaves `restingOverrideBPM`/`maxOverrideBPM` untouched; S12 edits those in
-    /// their own fields (#162).
-    func resettingZoneBoundaries() -> RiderProfile {
+    /// Clears every HR override — resting, max and all 4 boundaries — for the HR Zones page's
+    /// "Reset HR Zones to Defaults" row (#767). Since #238 the defaults are Health's zones, and a
+    /// resting or max override alone switches them off, so a reset that kept either would leave
+    /// the rider on Karvonen, out of step with the zones their Apple Watch shows.
+    func resettingHRZones() -> RiderProfile {
         var copy = self
+        copy.restingOverrideBPM = nil
+        copy.maxOverrideBPM = nil
         for zone in [HeartRateZone.zone1, .zone2, .zone3, .zone4] {
             copy.setBoundaryOverride(nil, afterZone: zone)
         }
