@@ -3363,6 +3363,31 @@ struct ActiveRideFeatureTrackPointTests {
         #expect(recorded.first?.heartRateSource == .appleWatch)
     }
 
+    /// #752: the converse of the cover test above. A Watch reading on screen and never recorded goes
+    /// stale on this second, so the sweep clears it and the point records nothing; a sweep run after
+    /// the point would have recorded it, a reading older than `healthKitHRStalenessWindow` (#221).
+    @Test("A HealthKit reading the tick expires isn't recorded on that tick's point")
+    func staleHealthKitReadingIsNotRecorded() async {
+        let now = LockIsolated(Self.fixedNow)
+        let store = makeStore(now: now)
+        store.exhaustivity = .off
+
+        await store.send(.trackRecorder(.startRecording))
+        await store.send(.locationUpdated(Self.goodFix))
+        await store.send(.heartRate(.hrPairingChanged(false)))
+        await store.send(.heartRate(.healthKitHeartRateUpdated(72)))
+        #expect(store.state.heartRate.isHeartRateRecordable)
+        now.setValue(Self.fixedNow + HeartRateFeature.healthKitHRStalenessWindow)
+        await store.send(.elapsedTick)
+        await store.skipInFlightEffects(strict: false)
+
+        let recorded = await store.dependencies.rideDataBuffer.drainForFlush()
+        #expect(recorded.count == 1)
+        #expect(recorded.first?.heartRateBPM == nil)
+        #expect(recorded.first?.heartRateSource == SensorSource.none)
+        #expect(store.state.heartRate.displayHeartRateBPM == 0)
+    }
+
     /// #145: the Heart Rate sheet's time in zone counts the seconds S10 will count from the
     /// saved track, by the same rule, so it reads the same at finish.
     @Test("The live HR tally counts the recorded track's seconds, not paused ones")

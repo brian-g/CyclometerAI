@@ -34,10 +34,11 @@ struct HeldHeartRate: Equatable, Sendable {
 /// The ride's heart rate (#726): a BLE strap, with Apple Watch readings from HealthKit behind it,
 /// resolved into the reading, zone, aggregates and history W4, W12 and the Heart Rate sheet show.
 ///
-/// `ActiveRideFeature` drives two actions itself, inline in its 1 Hz `.elapsedTick` rather than
-/// sent: `.tick` before the second's track point is made, and `.trackPointRecorded` after. Sent
-/// actions would land after the track point, and the point would record a reading the tick should
-/// already have cleared (#221).
+/// `ActiveRideFeature`'s 1 Hz `.elapsedTick` runs two steps on this state itself, as plain calls rather
+/// than sent actions: `State.tick(at:)` before the second's track point is made, and
+/// `State.trackPointRecorded(_:)` after (#752). Sent actions would land after the track point, and the
+/// point would record a reading the tick should already have cleared (#221). The `.tick` and
+/// `.trackPointRecorded` actions run the same two steps, for this feature's own tests.
 @Reducer
 struct HeartRateFeature {
     /// How old a HealthKit HR sample can be and still count as "live" (#161).
@@ -212,10 +213,11 @@ struct HeartRateFeature {
         case healthKitHeartRateUpdated(Int)
         /// A resumed ride's seconds at each bpm before the kill, from its saved track (#393).
         case seeded([Int: Int])
-        /// The ride's 1 Hz sweep, while recording. Run inline by `ActiveRideFeature.elapsedTick`
-        /// before the second's track point is made.
+        /// The ride's 1 Hz sweep, while recording: `State.tick(at:)`, which `ActiveRideFeature.elapsedTick`
+        /// calls directly before the second's track point is made.
         case tick
-        /// The second's track point, just recorded. Run inline by `ActiveRideFeature.elapsedTick`.
+        /// The second's track point, just recorded: `State.trackPointRecorded(_:)`, which
+        /// `ActiveRideFeature.elapsedTick` calls directly.
         case trackPointRecorded(TrackPointDTO)
     }
 
@@ -251,9 +253,9 @@ struct HeartRateFeature {
                     state.hrWarmUpEndsAt = nil
                 }
                 if bpm > 0 {
-                    applyHeartRateReading(bpm, from: .bleHR, to: &state)
+                    state.applyHeartRateReading(bpm, from: .bleHR, at: date.now)
                 } else {
-                    markStrapSilent(in: &state)
+                    state.markStrapSilent()
                 }
                 return .none
 
@@ -273,9 +275,10 @@ struct HeartRateFeature {
                 // unlike `BLECSCClient.connectionState()`, `bleHRClient.pairingStatus()`
                 // has no `.reconnecting` substate — `false` is already the fully
                 // committed "strap is gone now" signal.
-                expireStaleHealthKitSample(in: &state)
+                let now = date.now
+                state.expireStaleHealthKitSample(at: now)
                 if let sample = state.healthKitHRSample {
-                    applyHeartRateReading(sample.bpm, from: .appleWatch, to: &state)
+                    state.applyHeartRateReading(sample.bpm, from: .appleWatch, at: now)
                 } else {
                     state.heartRateBPM = 0
                     state.hrZone = 0
@@ -295,12 +298,13 @@ struct HeartRateFeature {
                 // keeps every downstream reader — the disconnect fallback above included
                 // — from having to re-derive "0 isn't a real reading" on its own.
                 guard bpm > 0 else { return .none }
-                state.healthKitHRSample = HealthKitHRSample(bpm: bpm, receivedAt: date.now)
+                let now = date.now
+                state.healthKitHRSample = HealthKitHRSample(bpm: bpm, receivedAt: now)
                 // BLE has priority (PRD §8.4); while paired, this is a silent shadow
                 // update that doesn't touch the displayed reading — mirrors
                 // SpeedFeature.gpsSpeedReceived's identical BLE-vs-GPS guard.
                 guard !state.isHRPaired else { return .none }
-                applyHeartRateReading(bpm, from: .appleWatch, to: &state)
+                state.applyHeartRateReading(bpm, from: .appleWatch, at: now)
                 return .none
 
             case .seeded(let secondsByBPM):
@@ -308,37 +312,58 @@ struct HeartRateFeature {
                 return .none
 
             case .tick:
-                // A HealthKit-derived reading can go stale while it's the one on
-                // screen, with no disconnect event to catch it — piggyback the check
-                // on the ride's once-a-second tick rather than adding a second timer (#161).
-                expireStaleHealthKitSample(in: &state)
-                if state.healthKitHRSample == nil,
-                   !state.isHRPaired || state.heartRateProvenance == .appleWatch {
-                    // Either nothing is paired and the shadow it was living on has aged
-                    // out (#161), or a paired-but-silent strap was being covered by a
-                    // HealthKit sample that has now aged out too (#221). Both leave the
-                    // displayed number with no source behind it.
-                    state.heartRateBPM = 0
-                    state.hrZone = 0
-                    state.heartRateProvenance = .none
-                }
-                // Ordered hold-then-cover: while the hold is alive the strap's own last
-                // reading is the freshest thing available, and only once it expires is a
-                // HealthKit sample the best on offer (#221).
-                expireHeldHR(in: &state)
-                coverSilentStrapWithHealthKit(in: &state)
+                state.tick(at: date.now)
                 return .none
 
             case .trackPointRecorded(let point):
-                // Claim the HealthKit sample this point just carried, so the next
-                // tick records absence rather than the same reading again (#221).
-                if point.heartRateSource == .appleWatch {
-                    state.recordedHealthKitSampleAt = state.healthKitHRSample?.receivedAt
-                }
-                state.hrSecondsTally.add(point)
+                state.trackPointRecorded(point)
                 return .none
             }
         }
+    }
+}
+
+// MARK: - State steps
+
+/// Heart rate's state changes as plain functions of the state and the time (#752), so
+/// `ActiveRideFeature.elapsedTick` can run the 1 Hz sweep and the track-point claim at their exact
+/// places in its tick without invoking this feature's reducer, and the reducer's own actions take
+/// the same paths.
+extension HeartRateFeature.State {
+    /// The ride's 1 Hz sweep, while recording: stale-sample expiry, hold expiry, the HealthKit cover.
+    /// Run before the second's track point is made, so the point never records a reading this
+    /// clears (#221).
+    mutating func tick(at now: Date) {
+        // A HealthKit-derived reading can go stale while it's the one on
+        // screen, with no disconnect event to catch it — piggyback the check
+        // on the ride's once-a-second tick rather than adding a second timer (#161).
+        expireStaleHealthKitSample(at: now)
+        if healthKitHRSample == nil,
+           !isHRPaired || heartRateProvenance == .appleWatch {
+            // Either nothing is paired and the shadow it was living on has aged
+            // out (#161), or a paired-but-silent strap was being covered by a
+            // HealthKit sample that has now aged out too (#221). Both leave the
+            // displayed number with no source behind it.
+            heartRateBPM = 0
+            hrZone = 0
+            heartRateProvenance = .none
+        }
+        // Ordered hold-then-cover: while the hold is alive the strap's own last
+        // reading is the freshest thing available, and only once it expires is a
+        // HealthKit sample the best on offer (#221).
+        expireHeldHR(at: now)
+        coverSilentStrapWithHealthKit(at: now)
+    }
+
+    /// The second's track point, just recorded. Run before the next tick's point is made, so that
+    /// point sees this one's claim.
+    mutating func trackPointRecorded(_ point: TrackPointDTO) {
+        // Claim the HealthKit sample this point just carried, so the next
+        // tick records absence rather than the same reading again (#221).
+        if point.heartRateSource == .appleWatch {
+            recordedHealthKitSampleAt = healthKitHRSample?.receivedAt
+        }
+        hrSecondsTally.add(point)
     }
 
     /// Applies a resolved bpm reading — from either source — to the displayed state.
@@ -346,50 +371,46 @@ struct HeartRateFeature {
     /// here — M5's HealthKit terms then thread through one place instead of every call
     /// site that re-assembles the pair. Factored out (#161) so BLE, HealthKit, and the
     /// disconnect fallback can never derive the zone differently by accident.
-    private func applyHeartRateReading(
-        _ bpm: Int,
-        from provenance: SensorSource,
-        to state: inout State
-    ) {
-        state.heartRateBPM = bpm
-        state.heartRateProvenance = bpm > 0 ? provenance : .none
+    fileprivate mutating func applyHeartRateReading(_ bpm: Int, from provenance: SensorSource, at now: Date) {
+        heartRateBPM = bpm
+        heartRateProvenance = bpm > 0 ? provenance : .none
         // A living rider is never at 0 bpm, so a zero is the sensor saying "no reading",
         // not a measurement — but Karvonen classifies it as zone 1 (< 60% HRR), which
         // left W4 showing "—" while W12 showed "Z1" and both widgets tinted themselves
         // zone-1 green (#221). Zone 0 is the "no zone" sentinel both widgets already
         // render as "—", and is what the unpair path has always set.
-        state.hrZone = bpm > 0
-            ? state.riderProfile.zone(
+        hrZone = bpm > 0
+            ? riderProfile.zone(
                 forBPM: bpm,
-                healthResting: state.healthRestingBPM,
-                healthMax: state.healthMaxBPM,
-                healthZoneCeilings: state.healthZoneCeilingsBPM
+                healthResting: healthRestingBPM,
+                healthMax: healthMaxBPM,
+                healthZoneCeilings: healthZoneCeilingsBPM
               ).rawValue
             : 0
         guard bpm > 0 else { return }
-        state.heldHR = HeldHeartRate(bpm: bpm, zone: state.hrZone, heldSince: date.now)
-        state.hrSamples.append(HeartRateSample(time: date.now, bpm: bpm))
-        let cutoff = date.now.addingTimeInterval(-CadenceFeature.historyWindow)
-        state.hrSamples.removeAll { $0.time < cutoff }
+        heldHR = HeldHeartRate(bpm: bpm, zone: hrZone, heldSince: now)
+        hrSamples.append(HeartRateSample(time: now, bpm: bpm))
+        let cutoff = now.addingTimeInterval(-CadenceFeature.historyWindow)
+        hrSamples.removeAll { $0.time < cutoff }
         // Only recorded time feeds the ride's average and max (#379): a café stop with the
         // strap still on shows the rider's heart rate, but must not pull Avg HR toward resting.
-        guard state.isRecording else { return }
-        state.hrSampleCount += 1
-        state.hrSampleSum += Double(bpm)
-        state.maxHeartRateBPM = max(state.maxHeartRateBPM, bpm)
+        guard isRecording else { return }
+        hrSampleCount += 1
+        hrSampleSum += Double(bpm)
+        maxHeartRateBPM = max(maxHeartRateBPM, bpm)
     }
 
     /// Drops the held reading once it has aged past `hrHoldWindow` (#221), so the
     /// dashboard falls to "—" rather than showing a stale number indefinitely.
     ///
-    /// Swept on `.tick` rather than answered in `displayHeartRateBPM`, for the
-    /// same reason `expireStaleHealthKitSample` is: state can't reach `@Dependency(\.date)`,
+    /// Swept on the tick rather than answered in `displayHeartRateBPM`, for the
+    /// same reason `expireStaleHealthKitSample` is: a computed property has no clock,
     /// and a 1 Hz sweep is exactly the resolution a 5-second window needs.
-    private func expireHeldHR(in state: inout State) {
-        guard let held = state.heldHR,
-              date.now.timeIntervalSince(held.heldSince) >= Self.hrHoldWindow
+    private mutating func expireHeldHR(at now: Date) {
+        guard let held = heldHR,
+              now.timeIntervalSince(held.heldSince) >= HeartRateFeature.hrHoldWindow
         else { return }
-        state.heldHR = nil
+        heldHR = nil
     }
 
     /// Records that the strap sent a contact-loss zero (#221).
@@ -401,11 +422,11 @@ struct HeartRateFeature {
     /// that last guard the strap's 1 Hz zeros would knock the cover down every second and
     /// `coverSilentStrapWithHealthKit` would re-promote — re-counting one sample into
     /// the ride average once per second.
-    private func markStrapSilent(in state: inout State) {
-        guard state.heartRateProvenance != .appleWatch else { return }
-        state.heartRateBPM = 0
-        state.hrZone = 0
-        state.heartRateProvenance = .none
+    fileprivate mutating func markStrapSilent() {
+        guard heartRateProvenance != .appleWatch else { return }
+        heartRateBPM = 0
+        hrZone = 0
+        heartRateProvenance = .none
     }
 
     /// Promotes the HealthKit shadow sample when nothing else has a reading to show
@@ -416,20 +437,20 @@ struct HeartRateFeature {
     /// HealthKit sample that may be minutes old (`healthKitHRStalenessWindow`), so this
     /// only fires once the hold has expired. Idempotent by construction — it promotes
     /// only into an empty display, and its own promotion fills that display.
-    private func coverSilentStrapWithHealthKit(in state: inout State) {
-        guard state.heartRateBPM == 0, state.heldHR == nil else { return }
-        guard let sample = state.healthKitHRSample else { return }
-        applyHeartRateReading(sample.bpm, from: .appleWatch, to: &state)
+    private mutating func coverSilentStrapWithHealthKit(at now: Date) {
+        guard heartRateBPM == 0, heldHR == nil else { return }
+        guard let sample = healthKitHRSample else { return }
+        applyHeartRateReading(sample.bpm, from: .appleWatch, at: now)
     }
 
     /// Drops a HealthKit shadow sample once it's aged past `healthKitHRStalenessWindow`
     /// (#161), so `hrSource` never keeps reporting `.healthKit` for a reading no longer
-    /// safe to call live. Called both continuously (`.tick`) and at the moment
+    /// safe to call live. Called both continuously (the tick) and at the moment
     /// of promotion (`.hrPairingChanged` disconnect) so the two paths can't disagree.
-    private func expireStaleHealthKitSample(in state: inout State) {
-        guard let sample = state.healthKitHRSample,
-              date.now.timeIntervalSince(sample.receivedAt) >= Self.healthKitHRStalenessWindow
+    fileprivate mutating func expireStaleHealthKitSample(at now: Date) {
+        guard let sample = healthKitHRSample,
+              now.timeIntervalSince(sample.receivedAt) >= HeartRateFeature.healthKitHRStalenessWindow
         else { return }
-        state.healthKitHRSample = nil
+        healthKitHRSample = nil
     }
 }
