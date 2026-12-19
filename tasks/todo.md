@@ -4786,7 +4786,9 @@ Live Activity were already on.
       `PermissionsClientTests` already does. Hoisting the await out of `#expect` didn't help: plain `next()` sends the
       `inout` iterator off the caller's isolation wherever it's called
 - [x] Trailing-closure backward matching: label `dependencies:` (RideDetailSyncedTo) and `upload:` (SyncQueueFeature)
-- [x] Redundant `#require` on `NavigationRoute(coordinates:maneuvers:)` (RainAhead, RouteWind); `var` → `let` (Settings)
+- [x] "Redundant" `#require` on `NavigationRoute(coordinates:maneuvers:)` (RainAhead, RouteWind): the init is failable,
+      but assigning straight to the optional `activeRoute` inferred `T` as `NavigationRoute?`. Bound to a `let` first so it
+      unwraps (review finding; I had first deleted it). `var` → `let` (Settings)
 - [x] Clean build for testing: no compiler warnings in `CyclometerTests`
 - [x] Full `CyclometerTests`
 
@@ -4797,3 +4799,5 @@ Live Activity were already on.
 - No `nonisolated(unsafe)` or `@unchecked Sendable`. `SyncRetryTests.rideId` is plain `nonisolated` on a `Sendable` `UUID`.
 - Full `CyclometerTests`: all passed except `RideDashboardSnapshotTests.testRideDashboardRiding`, which passes alone
   (glass first-frame flake on clone 1, #666); nothing in this diff reaches it.
+- Review: restored the two route `#require`s as `let route = try #require(…)`. Clean build still warning-free; RainAhead
+  and RouteWind suites pass (19).
