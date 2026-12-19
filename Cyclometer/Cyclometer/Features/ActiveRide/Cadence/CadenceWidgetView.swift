@@ -170,17 +170,17 @@ private struct CadenceHistoryChart: View {
     let window: ClosedRange<Date>?
     let zones: CadenceZoneBoundaries
 
-    /// Fixed y-domain so the zone bands always map to the same screen positions
-    /// regardless of the ride's actual cadence range. 150 covers sprint cadences, and
-    /// S12 keeps every zone boundary below it so the Z5 band always shows.
-    private static let yMax = Double(CadenceZoneBoundaries.ceilingRPM)
-
     var body: some View {
         let domain = history.plotDomain(window)
+        // Fixed by the rider's zones, not the ride's readings, so the bands always sit in the same
+        // place: from where Z1 is as tall as a middle zone up to 150 rpm, which covers sprints (#766).
+        // A reading off it is drawn at the edge.
+        let y = zones.watermarkDomain
+        let history = history.pinned(to: y)
         Chart {
             // Coloured zone bands behind the cadence line (#38, #79).
             ForEach(CadenceZone.allCases, id: \.self) { zone in
-                let range = zones.bandRange(for: zone, ceiling: Self.yMax)
+                let range = zones.bandRange(for: zone, in: y)
                 RectangleMark(
                     xStart: .value("t0", domain.lowerBound),
                     xEnd: .value("t1", domain.upperBound),
@@ -204,7 +204,7 @@ private struct CadenceHistoryChart: View {
             }
         }
         .chartXScale(domain: domain)
-        .chartYScale(domain: 0...Self.yMax)
+        .chartYScale(domain: y)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
@@ -276,7 +276,7 @@ private struct CadenceDetailChart: View {
         Chart {
             if let range = timeRange {
                 ForEach(CadenceZone.allCases, id: \.self) { zone in
-                    let bounds = zones.bandRange(for: zone, ceiling: Self.yMax)
+                    let bounds = zones.bandRange(for: zone, in: 0...Self.yMax)
                     RectangleMark(
                         xStart: .value("t0", range.lowerBound),
                         xEnd: .value("t1", range.upperBound),

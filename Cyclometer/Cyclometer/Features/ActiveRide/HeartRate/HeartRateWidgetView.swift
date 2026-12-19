@@ -115,7 +115,9 @@ private struct HeartRateHistoryChart: View {
     let zoneBounds: [ClosedRange<Int>]
 
     var body: some View {
-        let domain = zoneBounds.chartDomain(including: history.map(\.value))
+        // From where Z1 is as tall as a middle zone up to max HR; a reading off it is drawn at the edge (#766).
+        let domain = zoneBounds.watermarkDomain
+        let history = history.pinned(to: domain)
         let x = history.plotDomain(window)
         Chart {
             HeartRateZoneBands(zoneBounds: zoneBounds, domain: domain, x: x)
@@ -169,6 +171,13 @@ extension Array where Element == ClosedRange<Int> {
         let low = Swift.min(Double(first?.lowerBound ?? 0), readings.min() ?? .infinity)
         let high = Swift.max(Double(last?.upperBound ?? 0), readings.max() ?? -.infinity)
         return low...Swift.max(high, low + 1)
+    }
+
+    /// W4's watermark scale over these zone bounds (#766): from where Z1 is as tall as an average
+    /// middle zone, up to max HR. Fixed by the zones, so a reading never moves it, as W5's.
+    var watermarkDomain: ClosedRange<Double> {
+        ZoneWatermarkScale.domain(zoneStarts: dropFirst().map { Double($0.lowerBound) },
+                                  top: Double(last?.upperBound ?? 0))
     }
 }
 

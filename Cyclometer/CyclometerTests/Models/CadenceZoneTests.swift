@@ -63,21 +63,34 @@ struct CadenceZoneTests {
         #expect(CadenceZone.allCases.map(zones.rangeText) == ["60–69", "70–84", "85–94", "95–109", "110+"])
     }
 
-    @Test("Bands are contiguous and cover 0...ceiling without gaps")
-    func bandsAreContiguous() {
-        let ceiling = 150.0
-        let ranges = CadenceZone.allCases.map { CadenceZoneBoundaries.default.bandRange(for: $0, ceiling: ceiling) }
-        #expect(ranges.first?.lowerBound == 0)
-        #expect(ranges.last?.upperBound == ceiling)
+    @Test("Bands are contiguous and cover the chart's domain without gaps", arguments: [
+        0.0...150.0,                                    // the detail sheet's axis
+        CadenceZoneBoundaries.default.watermarkDomain,  // W5's raised floor (#766)
+    ])
+    func bandsAreContiguous(domain: ClosedRange<Double>) {
+        let ranges = CadenceZone.allCases.map { CadenceZoneBoundaries.default.bandRange(for: $0, in: domain) }
+        #expect(ranges.first?.lowerBound == domain.lowerBound)
+        #expect(ranges.last?.upperBound == domain.upperBound)
         for (a, b) in zip(ranges, ranges.dropFirst()) {
             #expect(a.upperBound == b.lowerBound)
         }
     }
 
-    @Test("A ceiling below a boundary clamps the bands rather than inverting them")
-    func lowCeilingClamps() {
-        let ranges = CadenceZone.allCases.map { CadenceZoneBoundaries.default.bandRange(for: $0, ceiling: 80) }
-        #expect(ranges.allSatisfy { $0.lowerBound <= $0.upperBound && $0.upperBound <= 80 })
+    @Test("A domain that misses a boundary clamps the bands rather than inverting them", arguments: [
+        0.0...80.0,     // top below Z3–Z5
+        100.0...150.0,  // floor above Z1–Z3
+    ])
+    func narrowDomainClamps(domain: ClosedRange<Double>) {
+        let ranges = CadenceZone.allCases.map { CadenceZoneBoundaries.default.bandRange(for: $0, in: domain) }
+        #expect(ranges.allSatisfy { domain.contains($0.lowerBound) && domain.contains($0.upperBound) })
+    }
+
+    @Test("W5's watermark starts where Z1 is as tall as an average middle zone, and tops out at 150 (#766)")
+    func watermarkDomain() {
+        // Z2–Z4 span 70–110 rpm: 40/3 rpm each, so Z1 runs 56.67–70.
+        let domain = CadenceZoneBoundaries.default.watermarkDomain
+        #expect(abs(domain.lowerBound - (70 - 40.0 / 3)) < 1e-9)
+        #expect(domain.upperBound == Double(CadenceZoneBoundaries.ceilingRPM))
     }
 
     @Test("Stepping moves one boundary, and refuses to cross a neighbour or a limit")
