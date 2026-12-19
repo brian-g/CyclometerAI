@@ -186,9 +186,9 @@ struct HRZonesWidget: View {
     /// See `HeartRateWidget.metrics`.
     var metrics: () -> HeartRateMetrics = { HeartRateMetrics() }
 
-    /// From Design.sketch "W12 - Zones": the 1×1 donut and each row's colour square.
+    /// From Design.sketch "W12 - Zones": the 1×1 donut. Each row's colour is a `ZoneDot`, like every
+    /// other zone key, not the artboard's square (#768).
     private static let donutSize: CGFloat = 54
-    private static let swatchSize: CGFloat = 10
 
     private var hasTime: Bool { zoneSeconds.contains { $0 > 0 } }
 
@@ -235,9 +235,7 @@ struct HRZonesWidget: View {
 
     private func row(_ zone: HeartRateZone) -> some View {
         HStack(spacing: Spacing.xs) {
-            Rectangle()
-                .fill(Color.hrZone(zone.rawValue))
-                .frame(width: Self.swatchSize, height: Self.swatchSize)
+            ZoneDot(color: .hrZone(zone.rawValue))
             if size == .twoByOne {
                 Text("Z\(zone.rawValue) \(zone.s12DisplayName)")
                 Spacer(minLength: Spacing.xs)

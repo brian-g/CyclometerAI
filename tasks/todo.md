@@ -4873,3 +4873,30 @@ reset the table stayed on Karvonen, out of step with the Apple Watch.
 
 - Device (Brian): Reset on the HR Zones page clears Resting and Max HR and shows the Watch's zones.
 - `RiderProfileTests` + `SettingsFeatureTests` on the Cyclometer Tests simulator: 135 passed, 0 failed.
+
+---
+
+## #768 — HR Zones widget keys its zones with squares; everywhere else uses a circle
+
+W12's rows drew a 10 pt `Rectangle` per zone. Every other zone key (sheets, Settings editors, wind split,
+`ReadingColumn`) already used `ZoneDot`, which was tucked inside `ZoneTimeRow.swift`.
+
+- [x] `ZoneDot` moved to its own component, `UI/Components/ZoneDot/`, with previews
+- [x] W12 rows draw `ZoneDot`; the `swatchSize` square is gone. Design.sketch "W12 - Zones" still shows squares;
+  the issue overrides it
+- [x] Brian: 8 pt is too small → `Spacing.zoneDot` = 10, for every zone dot in the app
+- [x] Brian's device run
+- [x] Snapshot references re-recorded; full `CyclometerTests`
+
+### Review
+
+- Device (Brian): verified good at 10 pt.
+- First full run: 26 snapshot failures, 0 others. The new dot moves every reference that draws a zone dot: W12 alone
+  and on the ride dashboard, the Add Widget catalog, the HR and Cadence sheets, the Settings HR/cadence zone editors,
+  the ride detail's zone lists and wind split, and the route detail's wind split.
+- Re-recorded with `TEST_RUNNER_SNAPSHOT_TESTING_RECORD=failed`: 23 tests in one batch, the three glass
+  `RideDashboardSnapshotTests` each alone. 43 PNGs.
+- 16-bit diff against main, zero tolerance: every changed region is a dot, or a row's text and separator moved
+  2 pt right beside one. The dashboard references differ only in W12's dot column; no glass drift.
+- Full `CyclometerTests` on the Cyclometer Tests simulator after re-recording: 3,336 passed, 0 failed (9 skipped,
+  12 expected failures).

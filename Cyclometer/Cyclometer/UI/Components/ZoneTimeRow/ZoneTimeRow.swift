@@ -42,19 +42,6 @@ extension MetricReading {
     }
 }
 
-// MARK: - Zone Dot
-
-/// A zone's colour as a small dot, keying a row or reading to the chart's band and donut's slice.
-struct ZoneDot: View {
-    let color: Color
-
-    var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: Spacing.sm, height: Spacing.sm)
-    }
-}
-
 // MARK: - Previews
 
 private struct ZoneTimeRowPreview: View {
