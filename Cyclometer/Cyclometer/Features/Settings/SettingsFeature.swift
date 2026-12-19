@@ -419,7 +419,11 @@ struct SettingsFeature {
                 state.$riderProfile.withLock { $0 = updated }
                 return .none
             case .hrZoneResetTapped:
-                state.$riderProfile.withLock { $0 = $0.resettingZoneBoundaries() }
+                state.$riderProfile.withLock { $0 = $0.resettingHRZones() }
+                // A half-typed resting or max would otherwise still fill its field over the
+                // Health placeholder the reset is meant to bring back.
+                state.restingOverrideDraft = nil
+                state.maxOverrideDraft = nil
                 return .none
             case .cadenceZoneBoundaryStepped(let zone, let delta):
                 // A refused step is a silent no-op, as `hrZoneBoundaryStepped`'s is.

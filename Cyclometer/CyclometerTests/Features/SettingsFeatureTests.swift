@@ -463,10 +463,42 @@ struct SettingsFeatureTests {
         let store = makeStore(riderProfile: profile)
 
         await store.send(.hrZoneResetTapped) {
-            $0.$riderProfile.withLock { $0 = $0.resettingZoneBoundaries() }
+            $0.$riderProfile.withLock { $0 = RiderProfile() }
         }
 
         #expect(store.state.hrZoneRows.map(\.range) == [60...137, 138...150, 151...163, 164...176, 177...190])
+    }
+
+    @Test(".hrZoneResetTapped clears resting and max too, so the table goes back to Health's zones (#767)")
+    func resetClearsRestingAndMaxBackToHealthZones() async {
+        var profile = RiderProfile(restingOverrideBPM: 50, maxOverrideBPM: 170)
+        profile = try! profile.settingBoundaryOverride(115, afterZone: .zone1)
+        let store = makeStore(
+            riderProfile: profile,
+            healthKitClient: .mock(restingHeartRate: 52, heartRateZoneCeilings: [120, 140, 160, 175])
+        )
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.receive(\.healthProfileFetched)
+        // Any override switches Health's zones off: Karvonen from 50/170, zone 1 pinned at 115.
+        #expect(store.state.hrZoneRows.first?.range == 50...115)
+
+        // A half-typed value in each field, which the reset must not leave behind.
+        await store.send(.restingOverrideChanged("4"))
+        await store.send(.maxOverrideChanged("17"))
+
+        await store.send(.hrZoneResetTapped) {
+            $0.$riderProfile.withLock { $0 = RiderProfile() }
+            $0.restingOverrideDraft = nil
+            $0.maxOverrideDraft = nil
+        }
+
+        #expect(store.state.hrZoneRows.map(\.range) == [52...120, 121...140, 141...160, 161...175, 176...190])
+        #expect(store.state.restingOverrideText == "")
+        #expect(store.state.maxOverrideText == "")
+        #expect(store.state.restingOverridePlaceholder == "52")
+        #expect(!store.state.riderProfile.hasZoneOverride)
     }
 
     // MARK: - Zone summary rows (#714)

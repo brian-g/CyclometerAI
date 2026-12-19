@@ -549,9 +549,10 @@ A boundary override is set through `RiderProfile.settingBoundaryOverride(_:after
 clamps strictly between the boundary's *live* neighbours — the adjacent boundary, or resting/max at
 the table's outer edges — throwing `.boundaryOutOfOrder` otherwise. This is what keeps "no gap or
 overlap representable" true for a table with independently-pinnable boundaries, where §8's "contiguous
-by construction" guarantee no longer applies on its own (see §8). `RiderProfile.resettingZoneBoundaries()`
-clears all four at once — the S12 "Reset HR Zones to Defaults" row — without touching
-`restingOverrideBPM`/`maxOverrideBPM`, which have no S12 entry point.
+by construction" guarantee no longer applies on its own (see §8). `RiderProfile.resettingHRZones()`
+backs the HR Zones page's "Reset HR Zones to Defaults" row. It clears all four, and since #767 also
+`restingOverrideBPM`/`maxOverrideBPM`: either one switches Health's zones off (#238 below), so a reset that kept
+them would not reach the defaults.
 
 **#238 — Health's preferred zones.** iOS 27's `preferredWorkoutZoneConfiguration(for: .heartRate)` gives the
 rider's own zones from Health, read into the resolvers as a `healthZoneCeilings: [Int]?` term (the inclusive top
