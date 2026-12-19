@@ -382,8 +382,8 @@ struct HeartRateFeature {
         case healthKitHeartRateUpdated(Int)
         case healthProfileFetched(restingBPM:maxBPM:zoneCeilingsBPM:)  // read by the parent
         case seeded([Int: Int])                   // a resumed ride's saved seconds (#393)
-        case tick                                 // run inline by the parent's 1 Hz tick
-        case trackPointRecorded(TrackPointDTO)    // run inline, after the second's point
+        case tick                                 // State.tick(at:), which the parent calls inline
+        case trackPointRecorded(TrackPointDTO)    // State.trackPointRecorded(_:), likewise
     }
 
     @Dependency(\.bleHRClient) var bleHRClient
@@ -396,10 +396,12 @@ lands, and `HeldHeartRate` carries it with the held bpm. Resolving it on read wo
 in Settings recolour a reading already on screen, and a held value would change zone without a new
 measurement. Nothing persists it: the saved track keeps bpm, and S10 sorts that into zones afresh.
 
-**The parent drives two actions inline.** `.tick` (stale-sample expiry, hold expiry, HealthKit cover)
-must run before the second's track point is made, and `.trackPointRecorded` right after it, so
-`ActiveRideFeature.elapsedTick` calls `HeartRateFeature().reduce(into:action:)` rather than sending
-them: a sent action would land after the track point. The Health read at ride start stays in the
+**The parent runs two steps inline.** The tick (stale-sample expiry, hold expiry, HealthKit cover)
+must run before the second's track point is made, and the track-point claim right after it. A sent
+action would land after the track point, and calling the child reducer by hand is deprecated, so both
+are plain mutating functions on `HeartRateFeature.State`, `tick(at:)` and `trackPointRecorded(_:)`, that
+`ActiveRideFeature.elapsedTick` calls directly (#752). The child's `.tick` and `.trackPointRecorded`
+actions call the same two. The Health read at ride start stays in the
 parent's effect too, because date of birth also feeds W23's rider; it forwards
 `.healthProfileFetched`.
 
@@ -944,7 +946,7 @@ ContinuousClock (1 Hz timer in ActiveRideFeature)
     ▼
 ActiveRideFeature.reduce(.timerTick)
     │
-    │ Runs HeartRateFeature's .tick inline first (as built: .elapsedTick, #726)
+    │ Runs heartRate.tick(at:) inline first (as built: .elapsedTick, #726, #752)
     │
     │ Reads current state from:
     │   speed.speedMPS
@@ -953,7 +955,7 @@ ActiveRideFeature.reduce(.timerTick)
     │   location.coordinate, altitude
     │
     ▼
-Builds TrackPointDTO, then runs HeartRateFeature's .trackPointRecorded inline
+Builds TrackPointDTO, then runs heartRate.trackPointRecorded(_:) inline
     │
     ▼
 TrackPointRecorderFeature.reduce(.timerTick)

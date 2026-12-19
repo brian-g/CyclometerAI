@@ -4801,3 +4801,27 @@ Live Activity were already on.
   (glass first-frame flake on clone 1, #666); nothing in this diff reaches it.
 - Review: restored the two route `#require`s as `let route = try #require(…)`. Clean build still warning-free; RainAhead
   and RouteWind suites pass (19).
+## #752: Stop calling HeartRateFeature's reducer directly
+
+A `send` effect lands after `.elapsedTick` returns, so after the second's track point: it can't keep #726's order.
+Move the sweep and the claim onto `HeartRateFeature.State` as plain mutating methods instead.
+
+- [x] Move `.tick`'s sweep and `.trackPointRecorded`'s claim (and the helpers they share with the other actions) onto
+      `HeartRateFeature.State`, taking `now` in place of `@Dependency(\.date)`
+- [x] `HeartRateFeature`'s actions call them; `ActiveRideFeature.elapsedTick` calls them; drop `runHeartRate`
+- [x] Test pinning the order: a HealthKit reading the tick's sweep expires isn't recorded on that tick's point
+- [x] TCA.md §4.6 and the data-flow diagram match
+- [x] Build: no `reduce(into:action:)` warning; HeartRate + ActiveRide suites, then full `CyclometerTests`
+
+### Review
+
+- `HeartRateFeature.State.tick(at:)` and `trackPointRecorded(_:)` hold the sweep and the claim; the helpers they share
+  with the strap/HealthKit actions moved onto `State` too, taking `now` in place of `@Dependency(\.date)`. Each step
+  reads the clock once rather than once per helper, microseconds apart before.
+- `ActiveRideFeature.elapsedTick` calls the two in place; `runHeartRate` is gone. The child's `.tick` and
+  `.trackPointRecorded` actions stay and call the same functions, so `HeartRateFeatureTests` run unchanged.
+- New `staleHealthKitReadingIsNotRecorded`: an unrecorded Watch reading that goes stale on a tick records absent HR on
+  that tick's point. It would record 72 if the sweep ran after the point.
+- Build: no `reduce(into:action:)` warning; no diagnostics in either source file.
+- Full `CyclometerTests`: all passed except 3 location-client concurrency cases under load (~90 s each), which pass
+  alone in < 0.2 s (`LocationAuthorizationTests`, `LocationOneShotTests`).
