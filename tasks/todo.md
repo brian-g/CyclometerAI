@@ -4748,3 +4748,28 @@ drawn as wide as Zone 4.
   now within 0.001), and the two S12 full-height snapshot tests, as expected.
 - Re-recorded 4 references (`testSettingsFullHeight`, `testStravaNeedsReconnect`, light and dark). Each one differs from
   main's only inside the two zone bars and their labels (pixel rows 2854–3202); everything else is identical.
+
+---
+
+## #748 — S12 defaults
+
+Auto-pause on, Auto-dim off, Resume When Moving on, Place Names off, Show Live Activity on. Auto-pause and Show
+Live Activity were already on.
+
+- [x] `AppPreferences`: three property defaults and their `decodeIfPresent` fallbacks flipped. A saved document
+      keeps the rider's values, since every save writes all keys
+- [x] Tests: SettingsFeature toggle defaults, AppPreferences round-trip and legacy decode, CadenceZone's
+      survivor field now non-default, RideSummary's place-name tests seed the lookup on
+- [x] UX.md §S12 rows, PRD §12 Privacy and changelog
+- [ ] Brian runs it (skipped: Brian asked for tests straight away)
+- [x] Full `CyclometerTests`; re-record the S12 references the two flipped toggles appear in
+
+### Review
+
+- Full `CyclometerTests` on the "Cyclometer Tests" simulator: 3882 passed, 8 failed. Seven were the S12 snapshots;
+  the eighth, `ActiveRideCaloriesTests/pauseHoldsTheEstimate`, rides on through a manual pause, which Resume When
+  Moving now resumes after the grace. It pins the preference off, as the test is about the pause holding.
+- Re-recorded 14 references (7 tests × light/dark), one test per run. A 16-bit diff against main's shows each
+  differs only in two 84 px bands at x 927–1115: the Resume When Moving and Place Names switches. The harness
+  still pins Auto-dim on, so the slider stays covered.
+- The six touched suites then pass without record mode (171 tests).

@@ -41,6 +41,8 @@ struct RideSummaryFeatureTests {
         clock: any Clock<Duration> = TestClock(),
         load: RideSummaryFeature.State.Load = .waiting,
         finalized: Bool? = true,
+        // On, unlike the S12 default (#748), so the place-name tests reach the geocoder.
+        isPlaceNameLookupEnabled: Bool = true,
         seed: (inout AppPreferences) -> Void = { _ in },
         stravaAuth: StravaAuthClient = .testValue
     ) -> TestStoreOf<RideSummaryFeature> {
@@ -49,7 +51,10 @@ struct RideSummaryFeatureTests {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
-            $preferences.withLock(seed)
+            $preferences.withLock {
+                $0.isPlaceNameLookupEnabled = isPlaceNameLookupEnabled
+                seed(&$0)
+            }
             var state = RideSummaryFeature.State(rideId: Self.summary.id)
             state.load = load
             state.finalized = finalized
@@ -570,8 +575,7 @@ struct RideSummaryFeatureTests {
         ), geocodingClient: GeocodingClient { _ in
             calls.withValue { $0 += 1 }
             return "Fargo"
-        })
-        store.state.$preferences.withLock { $0.isPlaceNameLookupEnabled = false }
+        }, isPlaceNameLookupEnabled: false)
 
         await load(store)
 
