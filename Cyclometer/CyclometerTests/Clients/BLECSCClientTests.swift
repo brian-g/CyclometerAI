@@ -1629,11 +1629,11 @@ struct BLECSCIntegrationTests {
         connects: inout AsyncStream<UUID>.Iterator
     ) async {
         harness.events.yield(.discovered(id: id, name: "Wahoo SPEED", rssi: -55, services: [cscServiceUUID]))
-        #expect(await states.next() == .connecting)
-        #expect(await connects.next() == id)
+        #expect(await states.next(isolation: #isolation) == .connecting)
+        #expect(await connects.next(isolation: #isolation) == id)
         harness.bringToActive(id)
-        #expect(await states.next() == .connected)
-        #expect(await states.next() == .active)
+        #expect(await states.next(isolation: #isolation) == .connected)
+        #expect(await states.next(isolation: #isolation) == .active)
     }
 
     @Test("The last pairing scan to end with no ride drops its connections and keeps the pairing")

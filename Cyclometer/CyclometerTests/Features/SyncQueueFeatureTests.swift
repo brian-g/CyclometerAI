@@ -226,7 +226,7 @@ struct SyncQueueFeatureTests {
     func offlineStaysPending() async {
         let log = Log()
         let store = makeStore(
-            strava: strava(statuses: [], log: log) { throw URLError(.notConnectedToInternet) },
+            strava: strava(statuses: [], log: log, upload: { throw URLError(.notConnectedToInternet) }),
             log: log
         )
 
@@ -275,7 +275,7 @@ struct SyncQueueFeatureTests {
         let log = Log()
         let until = Self.now.addingTimeInterval(900)
         let store = makeStore(
-            strava: strava(statuses: [], log: log) { throw StravaError.rateLimited(until: until) },
+            strava: strava(statuses: [], log: log, upload: { throw StravaError.rateLimited(until: until) }),
             log: log,
             owed: [OwedSync(rideId: Self.otherRideId, record: RideSyncRecord(service: .strava, status: .pending))]
         )
@@ -448,7 +448,7 @@ struct SyncQueueFeatureTests {
         let until = Self.now.addingTimeInterval(900)
         let pending = RideSyncRecord(service: .strava, status: .pending)
         let store = makeStore(
-            strava: strava(statuses: [], log: log) { throw StravaError.rateLimited(until: until) },
+            strava: strava(statuses: [], log: log, upload: { throw StravaError.rateLimited(until: until) }),
             log: log,
             owed: [OwedSync(rideId: Self.rideId, record: pending), OwedSync(rideId: Self.otherRideId, record: pending)]
         )
@@ -534,9 +534,9 @@ struct SyncQueueFeatureTests {
         let isOffline = LockIsolated(true)
         let pending = RideSyncRecord(service: .strava, status: .pending, errorMessage: SyncReason.offline)
         let store = makeStore(
-            strava: strava(statuses: [.ready(activityID: "555")], log: log) {
+            strava: strava(statuses: [.ready(activityID: "555")], log: log, upload: {
                 if isOffline.value { throw URLError(.notConnectedToInternet) }
-            },
+            }),
             log: log,
             owed: [OwedSync(rideId: Self.rideId, record: pending)],
             clock: clock
@@ -576,7 +576,7 @@ struct SyncQueueFeatureTests {
         let log = Log()
         let pending = RideSyncRecord(service: .strava, status: .pending)
         let store = makeStore(
-            strava: strava(statuses: [], log: log) { throw URLError(.notConnectedToInternet) },
+            strava: strava(statuses: [], log: log, upload: { throw URLError(.notConnectedToInternet) }),
             log: log,
             owed: [OwedSync(rideId: Self.rideId, record: pending), OwedSync(rideId: Self.otherRideId, record: pending)]
         )
@@ -595,7 +595,7 @@ struct SyncQueueFeatureTests {
     @Test("Waiting on the rider to reconnect sets no retry: the reconnect resumes the queue")
     func waitingOnRiderDoesNotRetry() async {
         let log = Log()
-        let store = makeStore(strava: strava(statuses: [], log: log) { throw StravaAuthError.disconnected }, log: log)
+        let store = makeStore(strava: strava(statuses: [], log: log, upload: { throw StravaAuthError.disconnected }), log: log)
 
         await store.send(.enqueue(rideId: Self.rideId)) { $0.inFlight = [Self.rideId] }
         await store.receive(.jobFinished(rideId: Self.rideId, outcome: .waitingOnRider)) { $0.inFlight = [] }
@@ -608,7 +608,7 @@ struct SyncQueueFeatureTests {
         let now = LockIsolated(Self.now)
         let until = Self.now.addingTimeInterval(900)
         let store = makeStore(
-            strava: strava(statuses: [], log: log) { throw StravaError.rateLimited(until: until) },
+            strava: strava(statuses: [], log: log, upload: { throw StravaError.rateLimited(until: until) }),
             log: log,
             clock: clock
         )

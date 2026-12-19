@@ -243,6 +243,7 @@ struct RouteFilterTests {
 }
 
 /// #194 review follow-ups — rules that were reachable in production but pinned by nothing.
+@MainActor
 @Suite("RangeSlider — thumb selection")
 struct RangeSliderThumbTests {
 

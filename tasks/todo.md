@@ -4773,3 +4773,27 @@ Live Activity were already on.
   differs only in two 84 px bands at x 927–1115: the Resume When Moving and Place Names switches. The harness
   still pins Auto-dim on, so the slider stays covered.
 - The six touched suites then pass without record mode (171 tests).
+
+---
+
+## #759: Clear the compiler warnings in CyclometerTests
+
+- [x] Main-actor calls inside `#expect`: `@MainActor` on the six nonisolated suites that make them (AddWidgetSheet,
+      Cadence Trend, RangeSlider thumb selection, RouteMapContent, Route progress widgets, Weather display), and on
+      Sunset's one test that reads `accessibilityValue`, which leaves its NOAA `arguments:` statics nonisolated;
+      `SyncRetryTests.rideId` `nonisolated` (a `Sendable` `UUID` read from a `@Sendable` mock closure)
+- [x] `inout` iterator in BLECSC's and VariaRadar's `connectUnderPairingScan`: `next(isolation: #isolation)`, as
+      `PermissionsClientTests` already does. Hoisting the await out of `#expect` didn't help: plain `next()` sends the
+      `inout` iterator off the caller's isolation wherever it's called
+- [x] Trailing-closure backward matching: label `dependencies:` (RideDetailSyncedTo) and `upload:` (SyncQueueFeature)
+- [x] Redundant `#require` on `NavigationRoute(coordinates:maneuvers:)` (RainAhead, RouteWind); `var` → `let` (Settings)
+- [x] Clean build for testing: no compiler warnings in `CyclometerTests`
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Clean build for testing (own derived data): no compiler warnings in `CyclometerTests`. The app's one warning is #752's
+  `reduce(into:)`, fixed in PR #763.
+- No `nonisolated(unsafe)` or `@unchecked Sendable`. `SyncRetryTests.rideId` is plain `nonisolated` on a `Sendable` `UUID`.
+- Full `CyclometerTests`: all passed except `RideDashboardSnapshotTests.testRideDashboardRiding`, which passes alone
+  (glass first-frame flake on clone 1, #666); nothing in this diff reaches it.

@@ -147,6 +147,7 @@ struct SunsetTests {
 
     // MARK: - Widget
 
+    @MainActor
     @Test func voiceOverReadsTheCountdown() {
         #expect(SunsetWidget(countdown: .minutesLeft(72)).accessibilityValue == "in 1 hour, 12 minutes")
         #expect(SunsetWidget(countdown: .minutesLeft(8)).accessibilityValue == "in 8 minutes")

@@ -155,12 +155,12 @@ struct RideDetailSyncedToTests {
     func opensActivity() async {
         for hasApp in [true, false] {
             let opened = LockIsolated<[URL]>([])
-            let store = makeStore(stats: Self.stats(strava: Self.synced)) {
+            let store = makeStore(stats: Self.stats(strava: Self.synced), dependencies: {
                 $0.openURL = OpenURLEffect { url in
                     opened.withValue { $0.append(url) }
                     return hasApp || url.scheme == "https"
                 }
-            }
+            })
             await store.send(.syncedToTapped(.service(.strava)))
             await store.finish()
             let app = URL(string: "strava://activities/987")!, web = URL(string: "https://www.strava.com/activities/987")!
@@ -171,13 +171,13 @@ struct RideDetailSyncedToTests {
     @Test("An activity deleted on Strava resets the record, says so, and opens nothing")
     func deletedOnStrava() async {
         let deleted = LockIsolated<[UUID]>([])
-        let store = makeStore(stats: Self.stats(strava: Self.synced)) {
+        let store = makeStore(stats: Self.stats(strava: Self.synced), dependencies: {
             $0.strava = .mock(deletedActivities: ["987"])
             $0.persistenceClient = .mock(onDeleteSyncRecord: { id, service in
                 #expect(service == .strava)
                 deleted.withValue { $0.append(id) }
             })
-        }
+        })
         await store.send(.syncedToTapped(.service(.strava)))
         await store.receive(.stravaActivityDeleted) {
             $0.stats?.stravaRecord = nil
@@ -192,12 +192,13 @@ struct RideDetailSyncedToTests {
     func noPrivateScopeNoCheck() async {
         let opened = LockIsolated<[URL]>([])
         let store = makeStore(stats: Self.stats(strava: Self.synced),
-                              account: Self.account(scopes: StravaConfig.requestedScopes.filter { $0 != StravaConfig.privateActivitiesScope })) {
+                              account: Self.account(scopes: StravaConfig.requestedScopes.filter { $0 != StravaConfig.privateActivitiesScope }),
+                              dependencies: {
             var strava = StravaClient.mock()
             strava.activityExists = { _ in Issue.record("checked the activity"); return false }
             $0.strava = strava
             $0.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
-        }
+        })
         await store.send(.syncedToTapped(.service(.strava)))
         await store.finish()
         #expect(opened.value == [URL(string: "strava://activities/987")!])
@@ -206,12 +207,12 @@ struct RideDetailSyncedToTests {
     @Test("Offline, the check fails and the activity opens as it stands")
     func offlineOpens() async {
         let opened = LockIsolated<[URL]>([])
-        let store = makeStore(stats: Self.stats(strava: Self.synced)) {
+        let store = makeStore(stats: Self.stats(strava: Self.synced), dependencies: {
             var strava = StravaClient.mock()
             strava.activityExists = { _ in throw URLError(.notConnectedToInternet) }
             $0.strava = strava
             $0.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
-        }
+        })
         await store.send(.syncedToTapped(.service(.strava)))
         await store.finish()
         #expect(opened.value == [URL(string: "strava://activities/987")!])
@@ -221,13 +222,13 @@ struct RideDetailSyncedToTests {
     func slowCheckOpens() async {
         let opened = LockIsolated<[URL]>([])
         let clock = TestClock()
-        let store = makeStore(stats: Self.stats(strava: Self.synced)) {
+        let store = makeStore(stats: Self.stats(strava: Self.synced), dependencies: {
             var strava = StravaClient.mock()
             strava.activityExists = { _ in try await Task.never() }
             $0.strava = strava
             $0.continuousClock = clock
             $0.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
-        }
+        })
         await store.send(.syncedToTapped(.service(.strava)))
         await clock.advance(by: RideDetailFeature.stravaActivityCheckTimeout)
         await store.finish()
@@ -245,9 +246,9 @@ struct RideDetailSyncedToTests {
     @Test("A filled Apple Health capsule opens Health")
     func filledHealthOpens() async {
         let opened = LockIsolated<[URL]>([])
-        let store = makeStore(healthPresence: .ours) {
+        let store = makeStore(healthPresence: .ours, dependencies: {
             $0.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
-        }
+        })
         await store.send(.syncedToTapped(.appleHealth))
         await store.finish()
         #expect(opened.value == [RideDetailFeature.healthAppURL])
@@ -259,7 +260,7 @@ struct RideDetailSyncedToTests {
     func healthPresenceLoads() async {
         let asked = LockIsolated<[(UUID, Date, Date)]>([])
         let stats = Self.stats()
-        let store = makeStore(stats: nil, healthPresence: nil) {
+        let store = makeStore(stats: nil, healthPresence: nil, dependencies: {
             $0.persistenceClient = .mock(rideStats: [Self.summary.id: stats])
             var health = HealthKitClient.testValue
             health.workoutPresence = { id, start, end in
@@ -269,7 +270,7 @@ struct RideDetailSyncedToTests {
             $0.healthKitClient = health
             // `.task`'s heart-rate profile read takes the 220 − age estimate from it.
             $0.date = .constant(Date(timeIntervalSince1970: 1_750_000_000))
-        }
+        })
         store.exhaustivity = .off
         await store.send(.task)
         await store.finish()

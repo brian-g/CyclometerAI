@@ -6,6 +6,7 @@ import Testing
 ///
 /// The scale check is pure arithmetic rather than something read off a rendered map, because a
 /// live `Map` cannot be pixel-snapshotted reliably.
+@MainActor
 @Suite("RouteMapContent")
 struct RouteMapContentTests {
 
