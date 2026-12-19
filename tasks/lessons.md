@@ -1219,3 +1219,16 @@ capture drew differently depending on what had run earlier in the process. Suite
 well as in suite order, on the test simulator, and compare against `main` the same way. After re-recording, check that
 references of identical content agree pixel for pixel; a reference that "didn't need" re-recording may hold the other
 rendering.
+
+---
+
+## A "redundant #require" warning can mean the #require checks nothing (2026-12-18, #759)
+
+**What happened.** The compiler said `#require(NavigationRoute(coordinates:maneuvers:))` was redundant because the value
+"never equals nil", and I deleted the `#require`. The init is failable. The `#require` was assigned straight to the
+optional `activeRoute`, so `T` was inferred as `NavigationRoute?`: it unwrapped nothing, and the warning was right
+about that expression, not about the init. Code review caught it.
+
+**Rule.** Before deleting a `#require` the compiler calls redundant, look at the declaration it wraps. If it's failable,
+the context is widening `T` to an optional: bind it first (`let route = try #require(…)`), then assign. Don't take a
+diagnostic's wording as a fact about the API it names.

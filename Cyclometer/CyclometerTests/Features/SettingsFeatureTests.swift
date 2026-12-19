@@ -749,7 +749,7 @@ struct SettingsFeatureTests {
         withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
-            var state = SettingsFeature.State()
+            let state = SettingsFeature.State()
             #expect(!state.stravaNeedsReconnect)
             state.$preferences.withLock { $0.connectedServices = [Self.stravaRecord(isDisconnected: false)] }
             #expect(!state.stravaNeedsReconnect)

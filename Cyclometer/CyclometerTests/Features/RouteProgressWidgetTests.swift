@@ -4,6 +4,7 @@ import Testing
 
 /// #461 — W20's arrival, and how W19 and W20 read it out. `remainingDistanceMeters` itself is
 /// driven through the route in `NavigationFeatureTests`.
+@MainActor
 @Suite("Route progress widgets")
 struct RouteProgressWidgetTests {
 

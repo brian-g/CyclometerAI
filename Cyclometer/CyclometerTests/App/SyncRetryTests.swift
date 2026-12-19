@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("Sync retry")
 struct SyncRetryTests {
-    static let rideId = UUID(uuidString: "00000000-0000-0000-0000-000000000632")!
+    nonisolated static let rideId = UUID(uuidString: "00000000-0000-0000-0000-000000000632")!
     static let failed = RideSyncRecord(service: .strava, status: .failed, errorMessage: "The file was empty.")
     static let ride = RideListSummary(id: rideId, title: "Gnarly", startedAt: Date(timeIntervalSince1970: 1_000_000),
                                       distanceMeters: 10_000, durationSeconds: 1_800, stravaSyncStatus: .failed)

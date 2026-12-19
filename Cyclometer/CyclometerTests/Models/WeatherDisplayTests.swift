@@ -3,6 +3,7 @@ import Testing
 @testable import Cyclometer
 
 /// #204 — which forecast column reads "Now", and which sky a past ride's row names.
+@MainActor
 @Suite("Weather display")
 struct WeatherDisplayTests {
 

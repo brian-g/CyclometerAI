@@ -4776,6 +4776,31 @@ Live Activity were already on.
 
 ---
 
+## #759: Clear the compiler warnings in CyclometerTests
+
+- [x] Main-actor calls inside `#expect`: `@MainActor` on the six nonisolated suites that make them (AddWidgetSheet,
+      Cadence Trend, RangeSlider thumb selection, RouteMapContent, Route progress widgets, Weather display), and on
+      Sunset's one test that reads `accessibilityValue`, which leaves its NOAA `arguments:` statics nonisolated;
+      `SyncRetryTests.rideId` `nonisolated` (a `Sendable` `UUID` read from a `@Sendable` mock closure)
+- [x] `inout` iterator in BLECSC's and VariaRadar's `connectUnderPairingScan`: `next(isolation: #isolation)`, as
+      `PermissionsClientTests` already does. Hoisting the await out of `#expect` didn't help: plain `next()` sends the
+      `inout` iterator off the caller's isolation wherever it's called
+- [x] Trailing-closure backward matching: label `dependencies:` (RideDetailSyncedTo) and `upload:` (SyncQueueFeature)
+- [x] "Redundant" `#require` on `NavigationRoute(coordinates:maneuvers:)` (RainAhead, RouteWind): the init is failable,
+      but assigning straight to the optional `activeRoute` inferred `T` as `NavigationRoute?`. Bound to a `let` first so it
+      unwraps (review finding; I had first deleted it). `var` → `let` (Settings)
+- [x] Clean build for testing: no compiler warnings in `CyclometerTests`
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Clean build for testing (own derived data): no compiler warnings in `CyclometerTests`. The app's one warning is #752's
+  `reduce(into:)`, fixed in PR #763.
+- No `nonisolated(unsafe)` or `@unchecked Sendable`. `SyncRetryTests.rideId` is plain `nonisolated` on a `Sendable` `UUID`.
+- Full `CyclometerTests`: all passed except `RideDashboardSnapshotTests.testRideDashboardRiding`, which passes alone
+  (glass first-frame flake on clone 1, #666); nothing in this diff reaches it.
+- Review: restored the two route `#require`s as `let route = try #require(…)`. Clean build still warning-free; RainAhead
+  and RouteWind suites pass (19).
 ## #752: Stop calling HeartRateFeature's reducer directly
 
 A `send` effect lands after `.elapsedTick` returns, so after the second's track point: it can't keep #726's order.
