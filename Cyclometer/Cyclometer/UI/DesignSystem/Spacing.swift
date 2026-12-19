@@ -29,6 +29,7 @@ enum Spacing {
     static let weatherMark: CGFloat = unit * 3    // 12 — Apple Weather mark in a list footer, beside caption2 text (UX.md §S05.1, #149, #151)
     static let grabberHeight: CGFloat = unit       //  4 — sheet grabber bar height
     static let pageIndicatorDot: CGFloat = 7       //  7 — dashboard paging indicator dot
+    static let zoneDot: CGFloat = 10               // 10 — ZoneDot: a zone's colour key beside a row or reading (8 was too small to read, #768)
     static let rankBadgeGap: CGFloat = unit / 2    //  2 — S15.1: a rank badge beside its award symbol (#633)
     static let toolbarBadge: CGFloat  = unit * 5  // 20 — ride toolbar count badge (Sketch "sensor button": 22 on a 64 pt button)
     static let zoneBorderWidth: CGFloat = 6        //  6 — W4/W5 current-zone bar down the leading edge (3 was too thin to read, #745)
