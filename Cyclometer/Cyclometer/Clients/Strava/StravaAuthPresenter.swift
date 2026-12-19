@@ -99,10 +99,13 @@ final class StravaAuthPresenter: NSObject {
     private func redirectFromWeb(_ url: URL) async throws -> URL {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                // `@Sendable`, so nonisolated: otherwise Swift 6 isolates it to the main actor
+                // and traps if AuthenticationServices calls it from another queue, which its
+                // documentation leaves open (#741).
                 let session = ASWebAuthenticationSession(
                     url: url,
                     callback: .customScheme(StravaConfig.redirectScheme)
-                ) { callback, error in
+                ) { @Sendable callback, error in
                     if let callback {
                         continuation.resume(returning: callback)
                     } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {

@@ -4825,3 +4825,32 @@ Move the sweep and the claim onto `HeartRateFeature.State` as plain mutating met
 - Build: no `reduce(into:action:)` warning; no diagnostics in either source file.
 - Full `CyclometerTests`: all passed except 3 location-client concurrency cases under load (~90 s each), which pass
   alone in < 0.2 s (`LocationAuthorizationTests`, `LocationOneShotTests`).
+
+---
+
+## #741 — App target to Swift 6 language mode
+
+Started after #764 merged; it cleared the test target's Swift 6 diagnostics (57 concurrency, many inside `#expect`
+macro buffers, plus 14 trailing-closure backward matches).
+
+- [x] `SWIFT_VERSION = 6.0` on Cyclometer, CyclometerTests, CyclometerUITests (all five targets now on 6)
+- [x] Build for testing: 0 errors. One new warning, Swift 6 only: `String(cString: [CChar])` deprecated in
+      `TestSupport.openStoreFiles` → `URL(fileURLWithFileSystemRepresentation:)`
+- [x] No new `nonisolated(unsafe)`, `@unchecked Sendable` or `assumeIsolated`
+- [x] Runtime-isolation audit: `StravaAuthPresenter`'s web-auth completion is `@Sendable` (the docs don't name its
+      queue; as a main-actor closure Swift 6 would trap off main). Clients that take framework callbacks are nonisolated.
+- [x] Brian's device run: a 30-min indoor ride, cold launch + quick action, background/foreground, Airplane mode,
+      Strava web sign-in, share import, an intent, fresh-install prompts. No crash.
+- [x] Full `CyclometerTests`
+
+### Review
+
+- All five targets build in Swift 6 language mode, 0 errors, 0 Swift warnings.
+- Device (Brian): a 30-min indoor ride, cold launch + Start Ride quick action, background/foreground, Airplane mode,
+  Strava web sign-in, share import, an intent, fresh-install prompts. No crash. (Instruments itself crashed on
+  stopping a 30-min recording, in its own analysis code; the app and ride were unaffected.)
+- Full `CyclometerTests`, two runs on the Cyclometer Tests simulator:
+  - Run 1: 3,876 passed, 15 failed. 13 snapshot tests on Clone 1 (#666) and `LocationOneShotTests` under load.
+    The four suites passed when rerun alone.
+  - Run 2: 3,888 passed. The only failure was `LocationOneShotTests.concurrentRequestsAllResolve`: 80 s against a
+    60 s wall-clock bound, the same failure under load recorded on Swift 5 in earlier runs. It passes alone.

@@ -178,7 +178,8 @@ private func openStoreFiles(at url: URL) -> [String] {
     var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
     return (0..<getdtablesize()).compactMap { descriptor in
         guard fcntl(descriptor, F_GETPATH, &path) != -1 else { return nil }
-        let open = URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath().path
+        let open = URL(fileURLWithFileSystemRepresentation: path, isDirectory: false, relativeTo: nil)
+            .resolvingSymlinksInPath().path
         guard prefixes.contains(where: open.hasPrefix) else { return nil }
         return (open as NSString).lastPathComponent
     }
