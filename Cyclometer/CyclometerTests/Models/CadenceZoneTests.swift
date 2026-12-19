@@ -116,13 +116,13 @@ struct CadenceZoneTests {
 
     @Test("Preferences written before #79, or holding invalid zones, decode with the defaults")
     func preferencesFallBack() throws {
-        let missing = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"isAutoDimEnabled":false}"#.utf8))
+        let missing = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"isAutoDimEnabled":true}"#.utf8))
         #expect(missing.cadenceZones == .default)
-        #expect(missing.isAutoDimEnabled == false)
+        #expect(missing.isAutoDimEnabled)
 
-        let invalid = Data(#"{"isAutoDimEnabled":false,"cadenceZones":{"lowerBoundsRPM":[1]}}"#.utf8)
+        let invalid = Data(#"{"isAutoDimEnabled":true,"cadenceZones":{"lowerBoundsRPM":[1]}}"#.utf8)
         let decoded = try JSONDecoder().decode(AppPreferences.self, from: invalid)
         #expect(decoded.cadenceZones == .default)
-        #expect(decoded.isAutoDimEnabled == false)
+        #expect(decoded.isAutoDimEnabled)
     }
 }

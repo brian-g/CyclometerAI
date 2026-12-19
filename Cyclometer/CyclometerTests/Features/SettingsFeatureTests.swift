@@ -159,18 +159,19 @@ struct SettingsFeatureTests {
     @Test("Auto-dim toggles persist rather than living in feature state")
     func autoDimTogglePersists() async {
         let store = makeStore()
-        #expect(store.state.isAutoDimEnabled)
-
-        await store.send(.autoDimChanged(false)) {
-            $0.$preferences.withLock { $0.isAutoDimEnabled = false }
-        }
-        await store.send(.autoDimChanged(false))
+        // Off by default (#748).
         #expect(store.state.isAutoDimEnabled == false)
 
         await store.send(.autoDimChanged(true)) {
             $0.$preferences.withLock { $0.isAutoDimEnabled = true }
         }
+        await store.send(.autoDimChanged(true))
         #expect(store.state.isAutoDimEnabled)
+
+        await store.send(.autoDimChanged(false)) {
+            $0.$preferences.withLock { $0.isAutoDimEnabled = false }
+        }
+        #expect(store.state.isAutoDimEnabled == false)
     }
 
     // MARK: - Auto-dim level (#471)
@@ -254,15 +255,20 @@ struct SettingsFeatureTests {
     }
 
     /// Read by S10 off the same document when it names a ride (#283).
-    @Test("Place names toggle persists, on by default")
+    @Test("Place names toggle persists, off by default (#748)")
     func placeNameLookupTogglePersists() async {
         let store = makeStore()
+        #expect(store.state.isPlaceNameLookupEnabled == false)
+
+        await store.send(.placeNameLookupChanged(true)) {
+            $0.$preferences.withLock { $0.isPlaceNameLookupEnabled = true }
+        }
+        await store.send(.placeNameLookupChanged(true))
         #expect(store.state.isPlaceNameLookupEnabled)
 
         await store.send(.placeNameLookupChanged(false)) {
             $0.$preferences.withLock { $0.isPlaceNameLookupEnabled = false }
         }
-        await store.send(.placeNameLookupChanged(false))
         #expect(store.state.isPlaceNameLookupEnabled == false)
     }
 
@@ -326,20 +332,20 @@ struct SettingsFeatureTests {
         #expect(store.state.isAutoPauseEnabled)
     }
 
-    @Test("Resume When Moving toggles persist (#267)")
+    @Test("Resume When Moving toggles persist (#267), on by default (#748)")
     func resumeWhenMovingTogglePersists() async {
         let store = makeStore()
-        #expect(store.state.isResumeWhenMovingEnabled == false)
-
-        await store.send(.resumeWhenMovingChanged(true)) {
-            $0.$preferences.withLock { $0.isResumeWhenMovingEnabled = true }
-        }
         #expect(store.state.isResumeWhenMovingEnabled)
 
         await store.send(.resumeWhenMovingChanged(false)) {
             $0.$preferences.withLock { $0.isResumeWhenMovingEnabled = false }
         }
         #expect(store.state.isResumeWhenMovingEnabled == false)
+
+        await store.send(.resumeWhenMovingChanged(true)) {
+            $0.$preferences.withLock { $0.isResumeWhenMovingEnabled = true }
+        }
+        #expect(store.state.isResumeWhenMovingEnabled)
     }
 
     @Test("Selecting a unit persists it and asks Spotlight to refresh")

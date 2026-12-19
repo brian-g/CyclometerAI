@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-18 — §S12 defaults (#748): Auto-dim and Place Names start off, Resume When Moving starts on. Auto-pause and Show Live Activity stay on. A rider who has already saved settings keeps their own values.  
 **Updated:** 2026-12-18 — §S12's Zones rows (#746): each zone's segment is as wide as the zone, not a fifth of the bar. A narrow zone is at least 4 pt; Sprint is as wide as Zone 4; crowded labels move apart.  
 **Updated:** 2026-12-17 — §W4 and §W5 (#745): W4's zone-colour border on the left edge is 6 pt wide, doubled from 3 pt so the zone reads at a glance. W5 gains the same border in the current cadence zone's colour. With no reading (or coasting, for W5) neither draws a border.  
 **Updated:** 2026-12-18 — §S12's HR Zones and Cadence Zones pages (#753): each zone row starts with a dot in its zone colour, the colour its chart band, donut slice and the sheets' time-in-zone rows use.  
@@ -1390,16 +1391,16 @@ a confirmation:
   belongs to the speed sensor, and sensors belong to a bike (DataModel.md §3.9), so expect it to become a
   "Bikes" navigation link — or to move into the per-sensor detail under Sensors (S11) — rather than gaining
   more controls in place
-- Auto-pause (toggle)
-- Auto-dim (toggle)
+- Auto-pause (toggle, on)
+- Auto-dim (toggle, off)
 - Dimmed Brightness (slider, only while Auto-dim is on) — the backlight level the dim drops to, 0–50%, default 10%,
   with `sun.min` / `sun.max` at its ends (#471). A rider already darker than it isn't brightened. Dragging previews
   the dim on the real backlight and letting go restores the rider's brightness, as does leaving Settings or the app
-- Resume When Moving (toggle, off) — motion also resumes a ride the rider paused themselves, once the ride has
+- Resume When Moving (toggle, on) — motion also resumes a ride the rider paused themselves, once the ride has
   read as stopped since the pause or 15 s have passed, so a Pause tapped while coasting holds while the bike rolls
   to a stop (#267, #504). Independent of Auto-pause. The
   toggle's label carries, as a subtitle VoiceOver reads with it, "Also resumes a ride you paused yourself. Walking the bike counts as moving."
-- Place Names (toggle, on) — whether S10 reverse-geocodes a free ride's start for its default name (#283, §S10). Off, nothing is sent and the name is the offline one. Subtitle (#714): "Starts a new ride's name with the town it began in, like “Fargo Morning Loop”. Finding the town sends the ride's start location to Apple."
+- Place Names (toggle, off) — whether S10 reverse-geocodes a free ride's start for its default name (#283, §S10). Off, nothing is sent and the name is the offline one. Subtitle (#714): "Starts a new ride's name with the town it began in, like “Fargo Morning Loop”. Finding the town sends the ride's start location to Apple."
 - Show Live Activity (toggle, on) — whether a ride shows its §S22 Live Activity (#313, PRD §8.10). Subtitle (#714): "Shows the ride's time, distance and speed on the Lock Screen and in the Dynamic Island." Takes effect mid-ride: off ends the activity, on starts one. When iOS has Live Activities off for the app, the toggle is disabled, keeping its value, and the subtitle gains a line, "Live Activities are turned off for Acme Ride in iOS Settings.", with an Open Settings link under it (#313 review: in the row, not the section footer; a subtitle since #267, so VoiceOver reads it with the toggle)
 - Sensors — navigates to S11, with the count of paired sensors as the trailing value
 

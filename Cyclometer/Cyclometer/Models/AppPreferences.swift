@@ -34,13 +34,12 @@ struct AppPreferences: Codable, Equatable, Sendable {
     /// so an existing install simply starts unpaired.
     var pairedSensors: [PairedSensor] = []
 
-    /// Whether the dashboard dims itself after an idle period (#110, S12). On by
-    /// default — a multi-hour ride is the case that needs the battery back, and the
-    /// rider can turn it off in Settings.
+    /// Whether the dashboard dims itself after an idle period (#110, S12). Off by
+    /// default (#748); the rider turns it on in Settings.
     ///
     /// Only gates the dim. The wake lock is not a preference: a bicycle computer that
     /// blanks mid-ride is broken, not configurable.
-    var isAutoDimEnabled: Bool = true
+    var isAutoDimEnabled: Bool = false
 
     /// Backlight level the dim drops to, 0…1 (#471, S12's slider). 10% by default, the
     /// fixed level #110 shipped with.
@@ -57,9 +56,9 @@ struct AppPreferences: Codable, Equatable, Sendable {
     }
 
     /// Whether S10 looks up the town a free ride started in for its default name (#283) —
-    /// "Fargo Morning Loop" rather than "Morning Loop". On by default; off, the start
+    /// "Fargo Morning Loop" rather than "Morning Loop". Off by default (#748); off, the start
     /// coordinate is never sent to Apple's geocoder (PRD §12, Privacy).
-    var isPlaceNameLookupEnabled: Bool = true
+    var isPlaceNameLookupEnabled: Bool = false
 
     /// Whether a ride shows its Live Activity on the Lock Screen and in the Dynamic Island (#313,
     /// PRD §8.10). On by default. It sits behind the system's own setting for the app: both have to
@@ -83,10 +82,10 @@ struct AppPreferences: Codable, Equatable, Sendable {
     /// stop detection the ride state machine needs lands with #102.
     var isAutoPauseEnabled: Bool = true
 
-    /// Whether motion also resumes a ride the rider paused themselves (#267, S12). Off by default:
-    /// without it only a pause auto-pause made auto-resumes. Independent of `isAutoPauseEnabled` —
+    /// Whether motion also resumes a ride the rider paused themselves (#267, S12). On by default
+    /// (#748); off, only a pause auto-pause made auto-resumes. Independent of `isAutoPauseEnabled` —
     /// forgetting to tap Resume happens whether or not auto-pause is on.
-    var isResumeWhenMovingEnabled: Bool = false
+    var isResumeWhenMovingEnabled: Bool = true
 
     static let defaultTurnLeadDistanceMeters = 100.0
 
@@ -218,13 +217,13 @@ struct AppPreferences: Codable, Equatable, Sendable {
         ) ?? []
         isAutoDimEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .isAutoDimEnabled
-        ) ?? true
+        ) ?? false
         autoDimBrightness = try container.decodeIfPresent(
             Double.self, forKey: .autoDimBrightness
         ) ?? 0.1
         isPlaceNameLookupEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .isPlaceNameLookupEnabled
-        ) ?? true
+        ) ?? false
         isLiveActivityEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .isLiveActivityEnabled
         ) ?? true
@@ -236,7 +235,7 @@ struct AppPreferences: Codable, Equatable, Sendable {
         ) ?? true
         isResumeWhenMovingEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .isResumeWhenMovingEnabled
-        ) ?? false
+        ) ?? true
         hasCompletedOnboarding = try container.decodeIfPresent(
             Bool.self, forKey: .hasCompletedOnboarding
         ) ?? false
