@@ -812,10 +812,10 @@ struct ActiveRideFeature {
                 // rides get checkpointed. See the comment at the checkpoint site.
                 guard state.recordingState == .active else { return .none }
                 var effects: [Effect<Action>] = []
-                // Heart rate's 1 Hz sweep (stale samples, the hold, the HealthKit cover), run inline
-                // rather than sent: a sent action would land after this second's track point below,
-                // which would then record a reading the sweep should have cleared (#221, #726).
-                effects.append(runHeartRate(.tick, in: &state))
+                // Heart rate's 1 Hz sweep (stale samples, the hold, the HealthKit cover), called on its
+                // state rather than sent: a sent action would land after this second's track point below,
+                // which would then record a reading the sweep should have cleared (#221, #726, #752).
+                state.heartRate.tick(at: date.now)
                 state.elapsedSeconds += 1
                 // One threshold governs all three: a second spent below it adds no distance,
                 // counts toward auto-pause, and stays out of Avg speed. Integrating the noise
@@ -866,7 +866,7 @@ struct ActiveRideFeature {
                         state.lastTrustedCoordinate = Coordinate(latitude: point.latitude, longitude: point.longitude)
                     }
                     // Inline, as the tick above: the next tick's point must see this one's claim.
-                    effects.append(runHeartRate(.trackPointRecorded(point), in: &state))
+                    state.heartRate.trackPointRecorded(point)
                     state.calorieTrack.append(point)
                     effects.append(.send(.trackRecorder(.timerTick(point))))
                 }
@@ -1296,12 +1296,6 @@ struct ActiveRideFeature {
         }
         state.$preferences.withLock { $0.dashboardLayout = layout }
         return true
-    }
-
-    /// Runs one of `HeartRateFeature`'s parent-driven actions (`.tick`, `.trackPointRecorded`) inline,
-    /// so it lands at its exact point in `.elapsedTick` rather than after it, as a sent action would (#726).
-    private func runHeartRate(_ action: HeartRateFeature.Action, in state: inout State) -> Effect<Action> {
-        HeartRateFeature().reduce(into: &state.heartRate, action: action).map(Action.heartRate)
     }
 
     /// Snapshot of the current running aggregates, written to the persisted Ride
