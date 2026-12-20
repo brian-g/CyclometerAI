@@ -4900,3 +4900,30 @@ W12's rows drew a 10 pt `Rectangle` per zone. Every other zone key (sheets, Sett
   2 pt right beside one. The dashboard references differ only in W12's dot column; no glass drift.
 - Full `CyclometerTests` on the Cyclometer Tests simulator after re-recording: 3,336 passed, 0 failed (9 skipped,
   12 expected failures).
+
+---
+
+## #766 — Drop the bottom of the scale on the HR and Cadence widgets
+
+W4 and W5 gave zone 1 most of their watermark: cadence plotted 0–150 rpm (Z1 0–70, ~47%), HR resting–max (Karvonen
+Z1 is 60% of the reserve). Brian: Z1 about as tall as the other zones; top unchanged; off-scale readings pinned to
+the edge; widgets only, the sheets keep their full axes.
+
+- [x] `ZoneWatermarkScale`: floor = Z2's start − the average Z2–Z4 width (`zone1HeightInMidZones` = 1); `pinned(to:)`
+- [x] W5: `CadenceZoneBoundaries.watermarkDomain` (≈56.7–150 at the defaults); `bandRange(for:in:)` takes the domain
+- [x] W4: `[ClosedRange<Int>].watermarkDomain` (125–190 on the default profile, five 13 bpm bands)
+- [x] `ZoneWatermarkScaleTests`; `CadenceZoneTests` band tests take a domain
+- [x] UX.md §W4/§W5
+- [x] Brian's device run
+- [x] Unit suites; full `CyclometerTests`; re-record the W4/W5 references (glass tests alone, 16-bit diff vs main)
+
+### Review
+
+- Device (Brian): looks good.
+- First full run: 22 snapshot failures, every one a screen drawing W4 or W5 (the widget suites, Add Widget catalog,
+  dashboard edit chrome, ride dashboard). One other: `LocationOneShotTests/concurrentRequestsAllResolve` took 77 s
+  against its 60 s timer under load; the location client is untouched, and it passed in the second run.
+- Re-recorded with `TEST_RUNNER_SNAPSHOT_TESTING_RECORD=failed`: 19 tests in one batch, the three glass
+  `RideDashboardSnapshotTests` each alone. 28 PNGs.
+- 16-bit diff against main: the dashboard references differ only in one strip, W5's bands; the glass is identical.
+- Full `CyclometerTests` on the Cyclometer Tests simulator after re-recording: 3,903 passed, 0 failed (9 skipped).
