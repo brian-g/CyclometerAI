@@ -1232,3 +1232,14 @@ about that expression, not about the init. Code review caught it.
 **Rule.** Before deleting a `#require` the compiler calls redundant, look at the declaration it wraps. If it's failable,
 the context is widening `T` to an optional: bind it first (`let route = try #require(…)`), then assign. Don't take a
 diagnostic's wording as a fact about the API it names.
+
+---
+
+## An issue's scope can ask for the impossible (2026-12-20, #347)
+
+**What happened.** In my #347 comment I asked for "a 60+ min ride recorded with the SwiftUI template", because the issue's
+scope says 60+ minutes. Instruments crashed processing a 30-minute ride, so that recording can't be made.
+
+**Rule.** Before repeating an issue's requirement as the next step, check it can actually be done. For Instruments,
+keep captures to 15 minutes or less. Answer "does it grow over a long ride?" with several short captures in the same
+ride, not one long trace.
