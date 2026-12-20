@@ -202,6 +202,15 @@ final class RideDetailSnapshotTests: XCTestCase {
         assertBothSchemes(screen(points, stats: Self.stats(points, weather: Self.weather)), named: "weather")
     }
 
+    /// Where Apple Intelligence wrote it (#651), the paragraph about that weather is the Weather
+    /// section's last row, under the wind shares, in the route paragraph's style.
+    func testRideDetailWeatherNarrative() {
+        let points = Self.points()
+        var stats = Self.stats(points, weather: Self.weather)
+        stats.weatherNarrative = RideWeatherSummary.previewNarrative
+        assertBothSchemes(screen(points, stats: stats), named: "weather-narrative")
+    }
+
     /// A trainer ride, with no drawable track: no map header, and the title block first under
     /// the toolbar (#538).
     func testRideDetailNoTrack() {

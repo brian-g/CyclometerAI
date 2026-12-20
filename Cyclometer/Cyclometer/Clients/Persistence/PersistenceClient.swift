@@ -44,6 +44,8 @@ struct PersistenceClient: Sendable {
     /// `Documents/Rides/` (#546) — a rename's rewrite (#286). A no-op for a ride with no file,
     /// including one the rider deleted from Files.
     var replaceRideGPX: @Sendable (UUID, Data) async throws -> Void
+    /// Stores S15's on-device weather paragraph (#651).
+    var saveRideWeatherNarrative: @Sendable (UUID, String) async throws -> Void
     /// Stores S14's map thumbnail, light then dark, rendered after the ride ended (#177).
     var saveRideMapThumbnail: @Sendable (UUID, Data, Data) async throws -> Void
     /// Finished rides with no map thumbnail yet, newest first — what `RideMapThumbnail.backfill`
@@ -248,6 +250,7 @@ extension PersistenceClient: DependencyKey {
             },
             updateRideNotes: { try await stores.rideActor.updateRideNotes(id: $0, notes: $1) },
             replaceRideGPX: { try await stores.rideActor.replaceGPXFile(id: $0, contents: $1) },
+            saveRideWeatherNarrative: { try await stores.rideActor.saveWeatherNarrative(id: $0, narrative: $1) },
             saveRideMapThumbnail: { try await stores.rideActor.saveMapThumbnail(id: $0, light: $1, dark: $2) },
             fetchRideIdsMissingMapThumbnail: { try await stores.rideActor.rideIdsMissingMapThumbnail() },
             fetchRideMapThumbnail: { try await stores.rideActor.fetchMapThumbnail(id: $0) },
@@ -399,6 +402,7 @@ extension PersistenceClient: DependencyKey {
         renameRide: { _, _ in },
         updateRideNotes: { _, _ in },
         replaceRideGPX: unimplemented("PersistenceClient.replaceRideGPX"),
+        saveRideWeatherNarrative: { _, _ in },
         saveRideMapThumbnail: { _, _, _ in },
         fetchRideIdsMissingMapThumbnail: { [] },
         fetchRideMapThumbnail: { _ in nil },

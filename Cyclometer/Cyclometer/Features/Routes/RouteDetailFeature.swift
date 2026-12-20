@@ -71,6 +71,10 @@ struct RouteDetailFeature {
         /// How that wind would meet a ride on the route (#570), for the Weather section: worked out
         /// once the samples land, not on every draw. Nil until then, and with no forecast.
         var windExposure: RideWindExposure?
+        /// The on-device paragraph about that weather (#651): written live, each time the wind
+        /// lands, since the forecast is fetched each time S20 appears. Nil until then, without
+        /// Apple Intelligence, and with no forecast.
+        var weatherNarrative: String?
 
         /// The full-screen map, opened from the map header (#570).
         @Presents var mapSheet: RouteMapSheetFeature.State?
@@ -111,6 +115,7 @@ struct RouteDetailFeature {
         case weatherLoaded(AttributedForecast)
         case weatherUnavailable(RouteWeather.Unavailable)
         case wind(RouteWindFeature.Action)
+        case weatherNarrativeWritten(String)
         case mapTapped
         case mapSheet(PresentationAction<RouteMapSheetFeature.Action>)
         case useRouteButtonTapped
@@ -143,11 +148,14 @@ struct RouteDetailFeature {
 
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.weatherClient) var weatherClient
+    @Dependency(\.weatherNarrativeClient) var weatherNarrativeClient
     @Dependency(\.networkStatus) var networkStatus
     @Dependency(\.date) var date
     @Dependency(\.strava) var strava
     @Dependency(\.openURL) var openURL
     @Dependency(\.dismiss) var dismiss
+
+    private enum CancelID { case weatherNarrative }
 
     /// The route in the Strava app, which `openURL` reports false for when it isn't installed.
     static func stravaAppURL(routeID: String) -> URL? { URL(string: "strava://routes/\(routeID)") }
@@ -261,7 +269,10 @@ struct RouteDetailFeature {
             case .weatherLoaded(let forecast):
                 state.weather = .loaded(forecast)
                 state.hasFreshForecast = true
-                return loadWind(&state)
+                // The last appearance's paragraph was about the last forecast, so it goes with it
+                // (#651), and a write of it still in flight too; this forecast's waits on its wind.
+                state.weatherNarrative = nil
+                return .merge(.cancel(id: CancelID.weatherNarrative), loadWind(&state))
 
             case .weatherUnavailable(let reason):
                 state.weather = .unavailable(reason)
@@ -269,8 +280,9 @@ struct RouteDetailFeature {
                 // started then: with no forecast at the start, no arrows (UX.md §S20). Nor shares.
                 state.wind.samples = []
                 state.windExposure = nil
+                state.weatherNarrative = nil
                 state.mapSheet?.wind = []
-                return .none
+                return .cancel(id: CancelID.weatherNarrative)
 
             case .wind(let action):
                 // `Scope` has already updated the samples. An open map shows them as they land.
@@ -278,9 +290,12 @@ struct RouteDetailFeature {
                 state.mapSheet?.wind = samples
                 // The shares wait for the answers: the known sample alone would quote the start's
                 // wind over the whole route, then change.
-                if case .loaded = action {
-                    state.windExposure = RideWindExposure.alongRoute(state.coordinates, samples: samples)
-                }
+                guard case .loaded = action else { return .none }
+                state.windExposure = RideWindExposure.alongRoute(state.coordinates, samples: samples)
+                return writeWeatherNarrative(&state)
+
+            case .weatherNarrativeWritten(let narrative):
+                state.weatherNarrative = narrative
                 return .none
 
             case .mapTapped:
@@ -390,6 +405,28 @@ extension RouteDetailFeature {
     /// estimate from its own rides, as the hourly strip assumes (not S05.1's, which falls back to
     /// the rider's recent riding). The forecast at the start is the first sample, so a
     /// route costs one request fewer than it has samples.
+    /// Writes the Weather section's paragraph (#651) for the strip's hours and the wind's shares,
+    /// once they have both landed: the wind waits on the forecast, so its arrival is the moment
+    /// the section is complete. The previous paragraph goes at once, since it was about the
+    /// previous forecast, and a write still in flight is replaced. Not stored: the next
+    /// appearance fetches a new forecast. Nothing on a device that can't run the model.
+    private func writeWeatherNarrative(_ state: inout State) -> Effect<Action> {
+        guard weatherNarrativeClient.isAvailable() else { return .none }
+        state.weatherNarrative = nil
+        let samples = state.forecastHours(at: date.now).compactMap(RideWeatherSample.init)
+        guard let input = WeatherNarrativeInput(
+            summary: RideWeatherSummary(samples: samples, exposure: state.windExposure), tense: .forecast
+        ) else { return .cancel(id: CancelID.weatherNarrative) }
+        return .run { [weatherNarrativeClient] send in
+            do {
+                await send(.weatherNarrativeWritten(try await weatherNarrativeClient.narrate(input)))
+            } catch {
+                logger.error("route weather narrative failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        .cancellable(id: CancelID.weatherNarrative, cancelInFlight: true)
+    }
+
     private func loadWind(_ state: inout State) -> Effect<Action> {
         guard state.hasFreshForecast, state.hasFreshRides,
               case let .loaded(forecast) = state.weather,

@@ -1,6 +1,5 @@
 import ComposableArchitecture
 import Foundation
-import FoundationModels
 import os
 
 // Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
@@ -27,20 +26,15 @@ enum RouteNarrativeError: Error, Equatable {
 
 extension RouteNarrativeClient: DependencyKey {
     static let liveValue = RouteNarrativeClient(
-        isAvailable: {
-            guard case .available = SystemLanguageModel.default.availability else { return false }
-            return true
-        },
+        isAvailable: { OnDeviceNarrativeModel.isAvailable },
         narrate: { input in
-            // A fresh session per route: a transcript carried over would let one route's facts
-            // leak into the next one's paragraph.
-            let session = LanguageModelSession(instructions: RouteNarrative.instructions)
-            // Default sampling, not greedy: a rejected answer is asked for again on the next
-            // launch, and greedy would give the same rejected answer every time.
-            let response = try await session.respond(
-                to: input.prompt, schema: try schema(sentenceCount: input.sections.count)
+            let sentences = try await OnDeviceNarrativeModel.sentences(
+                instructions: RouteNarrative.instructions,
+                prompt: input.prompt,
+                count: input.sections.count,
+                name: "RouteNarrative",
+                sentenceDescription: "One complete sentence per section, in riding order, each starting with a capital letter and ending with a full stop."
             )
-            let sentences = try response.content.value([String].self, forProperty: "sentences")
             guard let text = RouteNarrative.paragraph(sentences) else {
                 logger.error("route narrative rejected: \(sentences.joined(separator: " | "), privacy: .private)")
                 throw RouteNarrativeError.rejected
@@ -49,25 +43,6 @@ extension RouteNarrativeClient: DependencyKey {
             return text
         }
     )
-
-    /// The model's answer: exactly one sentence per section, which `RouteNarrative.paragraph`
-    /// tidies and joins. Built per route rather than declared `@Generable`, whose `.count` is fixed
-    /// at compile time: allowed one to five, the model wrote five sentences about a route with one
-    /// section and padded them with what it does not say. Structure only, never a terrain enum
-    /// to classify into: that would not make the model's arithmetic more reliable, and S20 already
-    /// shows the computed one.
-    private static func schema(sentenceCount: Int) throws -> GenerationSchema {
-        let root = DynamicGenerationSchema(
-            name: "RouteNarrative",
-            properties: [DynamicGenerationSchema.Property(
-                name: "sentences",
-                description: "One complete sentence per section, in riding order, each starting with a capital letter and ending with a full stop.",
-                schema: DynamicGenerationSchema(arrayOf: DynamicGenerationSchema(type: String.self),
-                                                minimumElements: sentenceCount, maximumElements: sentenceCount)
-            )]
-        )
-        return try GenerationSchema(root: root, dependencies: [])
-    }
 
     /// Behaves like a device without Apple Intelligence, so no existing suite sees a new action
     /// and every snapshot stays deterministic.
