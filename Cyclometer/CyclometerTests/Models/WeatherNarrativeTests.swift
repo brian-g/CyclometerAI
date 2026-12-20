@@ -63,13 +63,13 @@ struct WeatherNarrativeTests {
         (WeatherNarrativeInput.Tense.recorded, """
             The weather on a finished ride, in order. Write one sentence per fact, in the past tense.
             - Sky: clear skies, then rain late on.
-            - Air: cool, warming to mild, and humid.
+            - Air: cool, turning mild, and humid.
             - Wind: light, a mix of crosswind and headwind.
             """),
         (.forecast, """
             The weather for a ride starting now on a route, in order. Write one sentence per fact, about what the ride will be like.
             - Sky: clear skies, then rain late on.
-            - Air: cool, warming to mild, and humid.
+            - Air: cool, turning mild, and humid.
             - Wind: light, a mix of crosswind and headwind.
             """),
     ])
@@ -118,10 +118,16 @@ struct WeatherNarrativeTests {
     }
 
     @Test("how it felt: a trend of three degrees or more, else the spread", arguments: [
-        (10.0, 15.0, 10.0, 15.0, "cool, warming to mild"),
+        (10.0, 15.0, 10.0, 15.0, "cool, turning mild"),
+        (15.0, 21.0, 15.0, 21.0, "mild, turning warm"),
+        (10.0, 14.0, 14.0, 10.0, "mild, turning cool"),
         (13.0, 17.0, 13.0, 17.0, "mild, getting warmer"),
         (2.0, 4.0, 4.0, 1.0, "cold, getting cooler"),
-        (14.0, 22.0, 22.0, 14.0, "warm, cooling to mild"),
+        (14.0, 22.0, 22.0, 14.0, "warm, turning mild"),
+        // A warmer or colder middle than either end: the spread, not the trend.
+        (10.0, 22.0, 10.0, 13.0, "between cool and warm"),
+        (3.0, 15.0, 15.0, 11.0, "between cold and mild"),
+        (13.0, 24.0, 13.0, 17.0, "between mild and warm"),
         (14.0, 16.0, 16.0, 14.0, "mild throughout"),
         // Up and back down: no trend first to last, so the spread.
         (10.0, 14.0, 10.0, 11.0, "between cool and mild"),

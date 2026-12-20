@@ -110,24 +110,32 @@ struct WeatherNarrativeInput: Sendable, Equatable {
     /// A change from the first sample to the last at least this big is a trend worth a word.
     static let trendCelsius = 3.0
 
-    /// "mild throughout", "cool, warming to mild, and humid", "between cool and mild".
+    /// "mild throughout", "cool, turning mild, and humid", "cold, getting warmer", "between cool and mild".
+    /// A trend is told only when the ride's low and high sit in its start and end bands; a warmer
+    /// or colder middle reads as the spread, so the words never hide what the rows show (#651).
     static func feel(low: Double, high: Double, first: Double, last: Double, humidity: Double) -> String {
         let firstFeel = TemperatureFeel(celsius: first)
         let lastFeel = TemperatureFeel(celsius: last)
+        let lowFeel = TemperatureFeel(celsius: low)
+        let highFeel = TemperatureFeel(celsius: high)
         var text: String
-        if last - first >= trendCelsius {
-            text = firstFeel == lastFeel ? "\(firstFeel.label), getting warmer" : "\(firstFeel.label), warming to \(lastFeel.label)"
-        } else if first - last >= trendCelsius {
-            text = firstFeel == lastFeel ? "\(firstFeel.label), getting cooler" : "\(firstFeel.label), cooling to \(lastFeel.label)"
+        if last - first >= trendCelsius, lowFeel == firstFeel, highFeel == lastFeel {
+            text = trend(from: firstFeel, to: lastFeel, sameBand: "getting warmer")
+        } else if first - last >= trendCelsius, highFeel == firstFeel, lowFeel == lastFeel {
+            text = trend(from: firstFeel, to: lastFeel, sameBand: "getting cooler")
         } else {
-            let lowFeel = TemperatureFeel(celsius: low)
-            let highFeel = TemperatureFeel(celsius: high)
             text = lowFeel == highFeel ? "\(highFeel.label) throughout" : "between \(lowFeel.label) and \(highFeel.label)"
         }
         if let air = AirFeel(humidity: humidity) {
             text += ", and \(air.label)"
         }
         return text
+    }
+
+    /// "cool, turning mild"; within one band, "cold, getting warmer": "warming to warm" and
+    /// "cold and warming" both read as nonsense.
+    private static func trend(from start: TemperatureFeel, to end: TemperatureFeel, sameBand: String) -> String {
+        start == end ? "\(start.label), \(sameBand)" : "\(start.label), turning \(end.label)"
     }
 
     // MARK: - Wind
