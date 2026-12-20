@@ -10,13 +10,15 @@ enum ZoneWatermarkScale {
     /// Zone 1's height on the scale, in average Z2–Z4 widths.
     static let zone1HeightInMidZones = 1.0
 
-    /// The scale for zones that start at `zoneStarts` (the lower edges of zones 2–5, rising) and run
-    /// up to `top`. Never below 0, and always at least 1 high, so no zones the editors allow can
-    /// invert it.
+    /// The scale for zones that start at `zoneStarts` (the lower edges of zones 2–5) and run up to
+    /// `top`. Never below 0, and always at least 1 high, so no zones the editors allow can invert it.
+    /// Read by the lowest and highest start, not the first and last: an HR boundary pinned before
+    /// max HR was lowered leaves the starts out of order (`RiderProfile.bounds`), and first-to-last
+    /// would then put the floor 1 bpm under the top.
     static func domain(zoneStarts: [Double], top: Double) -> ClosedRange<Double> {
-        guard let first = zoneStarts.first, let last = zoneStarts.last else { return 0...Swift.max(top, 1) }
-        let midWidth = Swift.max((last - first) / Double(Swift.max(zoneStarts.count - 1, 1)), 1)
-        let floor = Swift.max(first - midWidth * zone1HeightInMidZones, 0)
+        guard let lowest = zoneStarts.min(), let highest = zoneStarts.max() else { return 0...Swift.max(top, 1) }
+        let midWidth = Swift.max((highest - lowest) / Double(Swift.max(zoneStarts.count - 1, 1)), 1)
+        let floor = Swift.max(lowest - midWidth * zone1HeightInMidZones, 0)
         return floor...Swift.max(top, floor + 1)
     }
 }

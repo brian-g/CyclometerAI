@@ -27,12 +27,13 @@ struct ZoneWatermarkScaleTests {
         ([5.0, 50, 100, 140], 150.0),   // a floor that would go negative
         ([100.0, 100, 100, 100], 100.0), // no width at all
         ([Double](), 150.0),             // no zones
+        ([150.0, 123, 132, 141], 150.0), // HR Z1 ceiling pinned at 149, then max HR lowered to 150
     ])
     func alwaysRises(zoneStarts: [Double], top: Double) {
         let domain = ZoneWatermarkScale.domain(zoneStarts: zoneStarts, top: top)
         #expect(domain.lowerBound >= 0)
         #expect(domain.upperBound > domain.lowerBound)
-        if let first = zoneStarts.first { #expect(domain.lowerBound < first) }
+        if let lowest = zoneStarts.min() { #expect(domain.lowerBound < lowest) }
     }
 
     @Test("Off-scale readings are drawn at the edge, keeping their time and run (#766)")
