@@ -123,8 +123,10 @@ struct HeartRateMetricsTests {
         var state = ActiveRideFeature.State()
         let start = Date(timeIntervalSince1970: 0)
         state.heartRate.hrSamples = (0..<30).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 100 + $0) }
+        state.refreshWatermarks()
         #expect(state.hrWatermark.map(\.value) == (0..<30).map { Double(100 + $0) })
         state.heartRate.hrSamples = (0..<600).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 120) }
+        state.refreshWatermarks()
         #expect(state.hrWatermark.count == Watermark.bucketCount)
         #expect(state.hrWatermark.allSatisfy { $0.value == 120 })
     }

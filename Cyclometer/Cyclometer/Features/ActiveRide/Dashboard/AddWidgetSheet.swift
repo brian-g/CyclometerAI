@@ -238,6 +238,8 @@ extension ActiveRideFeature.State {
         // forecast's age against the clock.
         state.weather.forecast = .fixture(at: .now)
         state.weather.course = 90
+        // The charts' inputs, as a ride's tick refreshes them (#776).
+        state.refreshWatermarks()
         return state
     }
 }

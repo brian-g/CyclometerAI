@@ -142,6 +142,7 @@ struct WatermarkTests {
             CadenceSample(time: start.addingTimeInterval(Double($0)), rpm: stop.contains($0) ? 0 : 85)
         }
 
+        state.refreshWatermarks()
         let window = try #require(state.watermarkWindow)
         #expect(window == start...start.addingTimeInterval(3_600))
 
