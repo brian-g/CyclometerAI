@@ -393,6 +393,31 @@ struct RouteDetailFeatureTests {
         #expect(store.state.weatherNarrative == nil)
     }
 
+    @Test("A return's forecast takes the last appearance's paragraph with it, even when no new one is written")
+    func refetchClearsLastWeatherNarrative() async {
+        let route = Self.withElevation
+        let isAvailable = LockIsolated(true)
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: Self.detail(route)]))
+        store.dependencies.weatherNarrativeClient = WeatherNarrativeClient(
+            isAvailable: { isAvailable.value }, narrate: { _ in "Paragraph." }
+        )
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+        #expect(store.state.weatherNarrative == "Paragraph.")
+
+        // The model can stop being ready between appearances (Apple Intelligence off, or updating).
+        isAvailable.setValue(false)
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(store.state.windExposure != nil)
+        #expect(store.state.weatherNarrative == nil)
+    }
+
     @Test("Without Apple Intelligence S20 has no paragraph")
     func weatherNarrativeUnavailable() async {
         let route = Self.withElevation

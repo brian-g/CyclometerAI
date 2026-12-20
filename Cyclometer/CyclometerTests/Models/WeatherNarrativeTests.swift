@@ -154,6 +154,8 @@ struct WeatherNarrativeTests {
         // A share under 15 % isn't worth naming in a mix; a tie keeps into, across, with.
         (2.0, .some(.shares(headwind: 45, crosswind: 45, tailwind: 10)), "light, a mix of headwind and crosswind"),
         (2.0, .some(.shares(headwind: 10, crosswind: 45, tailwind: 45)), "light, a mix of crosswind and tailwind"),
+        // Two halves, as an out-and-back along the wind gives: a mix, not "mostly" the first.
+        (5.0, .some(.shares(headwind: 50, crosswind: 0, tailwind: 50)), "moderate, a mix of headwind and tailwind"),
         (0.2, .some(.calm), "calm"),
         // Calm on average, but some samples had a direction: light, not calm.
         (0.3, .some(.shares(headwind: 100, crosswind: 0, tailwind: 0)), "light, mostly a headwind"),

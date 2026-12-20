@@ -444,7 +444,11 @@ struct RideDetailFeature {
                 return .none
 
             case let .statsLoaded(stats, route):
+                // A return's read can start before this visit's paragraph is stored (#651): the
+                // paragraph is never removed from the store, so one already written stays.
+                let writtenNarrative = state.stats?.weatherNarrative
                 state.stats = stats
+                if stats.weatherNarrative == nil { state.stats?.weatherNarrative = writtenNarrative }
                 state.route = route
                 state.updateWindExposure()
                 if let title = stats.title { state.summary.title = title }

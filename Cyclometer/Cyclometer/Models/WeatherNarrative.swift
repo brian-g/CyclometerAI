@@ -144,7 +144,10 @@ struct WeatherNarrativeInput: Sendable, Equatable {
             if strength == .calm { strength = .light }
             let shares = [("headwind", headwind), ("crosswind", crosswind), ("tailwind", tailwind)]
             let direction: String
-            if let main = shares.first(where: { $0.1 * 2 >= 100 }) {
+            // Half or more, and the only such share: an out-and-back's 50/50 is a mix, not
+            // mostly whichever comes first.
+            let halves = shares.filter { $0.1 * 2 >= 100 }
+            if halves.count == 1, let main = halves.first {
                 direction = "mostly a \(main.0)"
             } else {
                 // Largest first; a tie keeps into, across, with.

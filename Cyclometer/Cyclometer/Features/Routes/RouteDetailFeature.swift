@@ -269,7 +269,10 @@ struct RouteDetailFeature {
             case .weatherLoaded(let forecast):
                 state.weather = .loaded(forecast)
                 state.hasFreshForecast = true
-                return loadWind(&state)
+                // The last appearance's paragraph was about the last forecast, so it goes with it
+                // (#651), and a write of it still in flight too; this forecast's waits on its wind.
+                state.weatherNarrative = nil
+                return .merge(.cancel(id: CancelID.weatherNarrative), loadWind(&state))
 
             case .weatherUnavailable(let reason):
                 state.weather = .unavailable(reason)

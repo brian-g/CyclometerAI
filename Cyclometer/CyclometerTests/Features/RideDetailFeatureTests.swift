@@ -284,6 +284,25 @@ struct RideDetailFeatureTests {
         #expect(store.state.stats?.weatherNarrative == nil)
     }
 
+    @Test("A stats read from before the paragraph was stored doesn't take it off screen")
+    func staleStatsReadKeepsWeatherNarrative() async {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats]
+        ))
+        store.dependencies.weatherNarrativeClient = Self.narrator()
+
+        await load(store)
+        #expect(store.state.stats?.weatherNarrative == "A grey, mild ride into the wind.")
+
+        // A return's read that ran before the save landed: no paragraph in it.
+        await store.send(.statsLoaded(stats, route: nil))
+
+        #expect(store.state.stats?.weatherNarrative == "A grey, mild ride into the wind.")
+    }
+
     @Test("A ride with no weather is never described")
     func noWeatherNoNarrative() async {
         let asked = LockIsolated<[WeatherNarrativeInput]>([])
