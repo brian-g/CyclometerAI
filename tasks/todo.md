@@ -5034,3 +5034,18 @@ demand), `Watermark.points` / `.window`, and the one shared window (#350).
     pins the new behaviour at widget level.
 - Rerun of those suites plus `ChartRefreshTests`: 65 passed. The `AddWidgetSheet` catalog snapshots passed unchanged.
 - Still to do: Brian's device check, and a SwiftUI-template trace to confirm the charts redraw about once a second.
+
+### Follow-up: W1's chart moved in two steps (Quick Ride trace, 2026-12-20)
+
+Brian saw the speed chart slide left, then fill in the next second. The trace has `SpeedHistoryChart` redrawing once a
+second (89 bodies in ~90 s), so it was the data, not two redraws. The window ends at the tick (altitude is sampled
+on it), but speed readings land anywhere in the second and some seconds bring none. In such a second the line
+stopped a second short of the edge, and the next tick closed the gap. Before #776 the fill came mid-second with the
+reading, so it blended in.
+
+- [x] `Watermark.points(…, holding:)`: while the newest reading is still on screen, the line runs flat to the window's
+      end. Speed and cadence hold `staleDataWindow` (5 s), heart rate `hrHoldWindow` (5 s); altitude needs none.
+- [x] W2's speed line held the same way, so it reaches the tick's average.
+- [x] Tests: `WatermarkTests.holdReachesTheEnd`, `ChartRefreshTests.heldReadingReachesTheEdge` and
+      `staleReadingIsNotHeld`; the `ChartRefreshTests` helper's expected values hold too.
+- [x] Brian checked it on device; full `CyclometerTests`: 3,377 passed, 0 failed.

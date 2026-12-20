@@ -40,15 +40,29 @@ enum Watermark {
         return min(max(start, end.addingTimeInterval(-span)), end)...end
     }
 
+    /// Whether a reading taken at `latest` is still the one the dashboard shows at `end`: each sensor
+    /// holds its newest reading on screen for `hold` after it lands.
+    static func isHeld(_ latest: Date?, at end: Date, for hold: TimeInterval) -> Bool {
+        guard let latest else { return false }
+        return latest < end && end.timeIntervalSince(latest) <= hold
+    }
+
     /// `samples`, oldest first, as the means of `bucketCount` equal slices of `window` — keyed by run
     /// as well as by bucket, so no point averages across a gap. Each point keeps its bucket's mean
     /// time rather than the bucket's middle, so it sits where its readings were. Samples outside
     /// `window` are left out.
+    ///
+    /// With `hold`, the line runs on flat to the window's end while the newest reading is still on
+    /// screen (#776). The charts refresh on the tick, which ends the window, but a reading lands
+    /// anywhere in the second and some seconds bring none: without the hold the line stopped short of
+    /// the edge, and further short after a second without a reading, then caught up on the next tick,
+    /// so the chart moved in two steps.
     static func points<Sample>(
         _ samples: [Sample],
         over window: ClosedRange<Date>,
         time: (Sample) -> Date,
-        value: (Sample) -> Double
+        value: (Sample) -> Double,
+        holding hold: TimeInterval? = nil
     ) -> [WatermarkPoint] {
         let width = window.upperBound.timeIntervalSince(window.lowerBound) / Double(bucketCount)
         var points: [WatermarkPoint] = []
@@ -89,6 +103,9 @@ enum Watermark {
             count += 1
         }
         closeBucket()
+        if let hold, let tip = points.last, isHeld(samples.last.map(time), at: window.upperBound, for: hold) {
+            points.append(WatermarkPoint(time: window.upperBound, value: tip.value, run: tip.run))
+        }
         return points
     }
 }

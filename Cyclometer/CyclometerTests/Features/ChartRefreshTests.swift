@@ -11,6 +11,7 @@ import ComposableArchitecture
 @Suite("ActiveRideFeature — charts refresh once a second (#776)")
 struct ChartRefreshTests {
     private nonisolated static let start = Date(timeIntervalSince1970: 1_000_000)
+    private nonisolated static let speedHold = TimeInterval(SpeedFeature.staleDataWindow.components.seconds)
 
     private func makeStore(
         _ state: ActiveRideFeature.State, now: LockIsolated<Date>
@@ -51,14 +52,19 @@ struct ChartRefreshTests {
             span: SpeedFeature.historyWindow
         ))
         #expect(state.watermarkWindow == window)
-        #expect(state.speedWatermark == Watermark.points(state.speed.speedSamples, over: window, time: \.time, value: \.mps))
-        #expect(state.hrWatermark == Watermark.points(state.heartRate.hrSamples, over: window, time: \.time) { Double($0.bpm) })
+        #expect(state.speedWatermark == Watermark.points(
+            state.speed.speedSamples, over: window, time: \.time, value: \.mps, holding: Self.speedHold
+        ))
+        #expect(state.hrWatermark == Watermark.points(
+            state.heartRate.hrSamples, over: window, time: \.time, value: { Double($0.bpm) },
+            holding: HeartRateFeature.hrHoldWindow
+        ))
         #expect(state.cadenceWatermark.isEmpty)
         #expect(state.altitudeWatermark.isEmpty)
         let series = AverageSpeedDashboardWidget.plottedSeries(
             speed: state.speed.speedSamples, average: state.averageSpeedSamples
         )
-        #expect(state.averageSpeedChartSpeed == series.speed)
+        #expect(state.averageSpeedChartSpeed.prefix(series.speed.count) == series.speed[...])
         #expect(state.averageSpeedChartAverage == series.average)
     }
 
@@ -93,6 +99,46 @@ struct ChartRefreshTests {
         await store.send(.elapsedTick)
         #expect(!store.state.speedWatermark.isEmpty)
         try expectMatchesSamples(store.state)
+    }
+
+    @Test("A reading still on screen reaches the window's end, so each tick moves the chart once")
+    func heldReadingReachesTheEdge() async throws {
+        let now = LockIsolated(Self.start)
+        var state = ridingState(.active)
+        // This second's speed reading came 0.6 s before the tick; heart rate's came on it.
+        state.speed.speedSamples = state.speed.speedSamples.map {
+            SpeedSample(time: $0.time.addingTimeInterval(-0.6), mps: $0.mps)
+        }
+        let store = makeStore(state, now: now)
+
+        await store.send(.elapsedTick)
+        let end = try #require(store.state.watermarkWindow?.upperBound)
+        #expect(end == Self.start)
+        let tip = try #require(store.state.speedWatermark.last)
+        let beforeTip = try #require(store.state.speedWatermark.dropLast().last)
+        #expect(tip.time == end)
+        #expect(tip.value == beforeTip.value)
+        #expect(tip.run == beforeTip.run)
+        // W2's speed line too, so it doesn't trail its average.
+        #expect(store.state.averageSpeedChartSpeed.last?.time == end)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("A reading off the screen isn't held: the line stops where the readings did")
+    func staleReadingIsNotHeld() async throws {
+        let now = LockIsolated(Self.start)
+        var state = ridingState(.active)
+        // Speed went quiet past its hold; heart rate carried the window on.
+        state.speed.speedSamples = state.speed.speedSamples.map {
+            SpeedSample(time: $0.time.addingTimeInterval(-Self.speedHold - 1), mps: $0.mps)
+        }
+        let store = makeStore(state, now: now)
+
+        await store.send(.elapsedTick)
+        let end = try #require(store.state.watermarkWindow?.upperBound)
+        #expect(try #require(store.state.speedWatermark.last).time < end)
+        #expect(try #require(store.state.averageSpeedChartSpeed.last).time < end)
+        await store.skipInFlightEffects(strict: false)
     }
 
     @Test("A refresh that changes nothing doesn't notify the charts; one that does, does")

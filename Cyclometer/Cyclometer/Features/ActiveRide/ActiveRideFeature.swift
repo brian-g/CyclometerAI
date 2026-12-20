@@ -158,17 +158,24 @@ struct ActiveRideFeature {
             )
             if watermarkWindow != window { watermarkWindow = window }
 
+            // Each line held to the window's end for as long as its number stays on screen. Altitude
+            // needs none: it is sampled on the tick, which is where the window ends.
+            let speedHold = TimeInterval(SpeedFeature.staleDataWindow.components.seconds)
+            let cadenceHold = TimeInterval(CadenceFeature.staleDataWindow.components.seconds)
             func points<Sample>(
-                _ samples: [Sample], time: (Sample) -> Date, value: (Sample) -> Double
+                _ samples: [Sample], time: (Sample) -> Date, holding hold: TimeInterval? = nil,
+                value: (Sample) -> Double
             ) -> [WatermarkPoint] {
                 guard let window else { return [] }
-                return Watermark.points(samples, over: window, time: time, value: value)
+                return Watermark.points(samples, over: window, time: time, value: value, holding: hold)
             }
-            let speedPoints = points(speed.speedSamples, time: \.time, value: \.mps)
+            let speedPoints = points(speed.speedSamples, time: \.time, holding: speedHold, value: \.mps)
             if speedWatermark != speedPoints { speedWatermark = speedPoints }
-            let cadencePoints = points(cadence.cadenceSamples, time: \.time, value: \.rpm)
+            let cadencePoints = points(cadence.cadenceSamples, time: \.time, holding: cadenceHold, value: \.rpm)
             if cadenceWatermark != cadencePoints { cadenceWatermark = cadencePoints }
-            let hrPoints = points(heartRate.hrSamples, time: \.time) { Double($0.bpm) }
+            let hrPoints = points(heartRate.hrSamples, time: \.time, holding: HeartRateFeature.hrHoldWindow) {
+                Double($0.bpm)
+            }
             if hrWatermark != hrPoints { hrWatermark = hrPoints }
             let altitudePoints = points(altitudeSamples, time: \.time, value: \.meters)
             if altitudeWatermark != altitudePoints { altitudeWatermark = altitudePoints }
@@ -176,7 +183,13 @@ struct ActiveRideFeature {
             let series = AverageSpeedDashboardWidget.plottedSeries(
                 speed: speed.speedSamples, average: averageSpeedSamples
             )
-            if averageSpeedChartSpeed != series.speed { averageSpeedChartSpeed = series.speed }
+            // W2's speed held the same way, so it reaches the tick's average rather than trailing it.
+            var chartSpeed = series.speed
+            if let window, let tip = chartSpeed.last,
+               Watermark.isHeld(speed.speedSamples.last?.time, at: window.upperBound, for: speedHold) {
+                chartSpeed.append(SpeedSample(time: window.upperBound, mps: tip.mps))
+            }
+            if averageSpeedChartSpeed != chartSpeed { averageSpeedChartSpeed = chartSpeed }
             if averageSpeedChartAverage != series.average { averageSpeedChartAverage = series.average }
         }
         var cadence = CadenceFeature.State()

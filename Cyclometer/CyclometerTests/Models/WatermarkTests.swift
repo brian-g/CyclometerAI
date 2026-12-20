@@ -68,6 +68,21 @@ struct WatermarkTests {
         }
     }
 
+    @Test("A held reading runs flat to the window's end; past its hold, or with none, the line stops at it (#776)")
+    func holdReachesTheEnd() {
+        let quiet = readings(0...10) { Double($0) }
+        let held = Watermark.points(quiet, over: at(0)...at(12), time: \.time, value: \.value, holding: 5)
+        let unheld = points(quiet, over: at(0)...at(12))
+        #expect(held.dropLast() == unheld[...])
+        #expect(held.last == WatermarkPoint(time: at(12), value: unheld.last!.value, run: unheld.last!.run))
+
+        let stale = Watermark.points(quiet, over: at(0)...at(16), time: \.time, value: \.value, holding: 5)
+        #expect(stale == points(quiet, over: at(0)...at(16)))
+        // A reading on the window's end is already there: nothing to hold.
+        let onTheEnd = Watermark.points(quiet, over: at(0)...at(10), time: \.time, value: \.value, holding: 5)
+        #expect(onTheEnd == points(quiet, over: at(0)...at(10)))
+    }
+
     @Test("Readings outside the window are left out")
     func dropsReadingsOutsideWindow() {
         let points = points(readings([0, 50, 100]) { Double($0) }, over: at(10)...at(90))
