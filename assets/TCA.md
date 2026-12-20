@@ -75,6 +75,7 @@ ride-end markers), so a test that never stubs a client still runs.
 | `\.networkStatus` | `NetworkStatusClient` | Whether a failure was offline; asked after a failure, never polled |
 | `\.overpassClient` | `OverpassClient` | A planned route's surface from OpenStreetMap Overpass (#252) |
 | `\.routeNarrativeClient` | `RouteNarrativeClient` | S20's route paragraph from the on-device language model (#203) |
+| `\.weatherNarrativeClient` | `WeatherNarrativeClient` | S15's and S20's weather paragraph from the on-device language model (#651) |
 | `\.sharedRouteInbox` | `SharedRouteInboxClient` | The route the share extension left (#678) |
 | `\.keychain` | `KeychainClient` | Keychain items, `AfterFirstUnlockThisDeviceOnly` (§4.15) |
 | `\.stravaAuth` | `StravaAuthClient` | Strava sign-in, tokens, refresh, disconnect (§4.15) |

@@ -54,6 +54,10 @@ struct RideWeatherSummary: Equatable {
     }
 
     private static let percentPerUnit = 100.0
+
+    /// The on-device model's answer for S15's snapshot weather, partly cloudy, mild and getting warmer,
+    /// with a moderate wind from every side (#651): also true to `RideWeatherSample.fixtureRide`.
+    static let previewNarrative = "The sky was partly cloudy throughout. The air was mild, getting warmer. The wind was moderate, a mix of tailwind, headwind and crosswind."
 }
 
 /// A share of the ride's moving time as a reading: "40 %".
@@ -64,15 +68,18 @@ private func shareReading(_ percent: Int, name: String) -> MetricReading {
 // MARK: - Ride Weather Section
 
 /// S15's Weather section (#151), after Time: the temperature and humidity ranges, then a bar of the
-/// ride's moving time into, across and with the wind, keyed by its shares. WeatherKit's mark and
-/// legal link in the footer once the attribution loads.
+/// ride's moving time into, across and with the wind, keyed by its shares, and the on-device
+/// paragraph about them where there is one (#651). WeatherKit's mark and legal link in the footer
+/// once the attribution loads.
 struct RideWeatherSection: View {
     let summary: RideWeatherSummary
+    /// `RideStats.weatherNarrative`.
+    var narrative: String? = nil
     let attribution: WeatherSourceAttribution?
 
     var body: some View {
         Section {
-            WeatherSummaryRows(summary: summary)
+            WeatherSummaryRows(summary: summary, narrative: narrative)
         } header: {
             Text("Weather")
         } footer: {
@@ -87,8 +94,13 @@ struct RideWeatherSection: View {
 /// (#151), and S20's over a ride starting now on the route (#570). The temperature and humidity in
 /// one row, then, with a wind worth naming, a bar of the shares into, across and with it, keyed by
 /// whole percents. "Calm" joins the first row when every wind was too light to have a direction.
+///
+/// Last, the on-device paragraph about the same weather (#651), where Apple Intelligence wrote
+/// one: in words only, so it can't contradict the rows above it. Under them, so they don't move
+/// when it lands. Absent without it, and the rows read exactly as they did before.
 struct WeatherSummaryRows: View {
     let summary: RideWeatherSummary
+    var narrative: String? = nil
 
     @Environment(\.locale) private var locale
 
@@ -130,6 +142,12 @@ struct WeatherSummaryRows: View {
                 }
             }
         }
+        // S20's route paragraph's style (#203).
+        if let narrative {
+            Text(narrative)
+                .font(.subheadline)
+                .foregroundStyle(Color.cyTextSecondary)
+        }
     }
 }
 
@@ -164,12 +182,14 @@ private struct WindShareBar: View {
 private struct RideWeatherSectionPreview: View {
     var samples: [RideWeatherSample] = RideWeatherSample.fixtureRide
     var exposure: RideWindExposure? = .shares(headwind: 40, crosswind: 25, tailwind: 35)
+    var narrative: String? = nil
     var attribution: WeatherSourceAttribution = .fixture
 
     var body: some View {
         List {
             RideWeatherSection(
                 summary: RideWeatherSummary(samples: samples, exposure: exposure),
+                narrative: narrative,
                 attribution: attribution
             )
         }
@@ -182,6 +202,16 @@ private struct RideWeatherSectionPreview: View {
 
 #Preview("Dark") {
     RideWeatherSectionPreview()
+        .preferredColorScheme(.dark)
+}
+
+/// Where Apple Intelligence wrote the paragraph (#651).
+#Preview("Narrative") {
+    RideWeatherSectionPreview(narrative: RideWeatherSummary.previewNarrative)
+}
+
+#Preview("Narrative, dark") {
+    RideWeatherSectionPreview(narrative: RideWeatherSummary.previewNarrative)
         .preferredColorScheme(.dark)
 }
 

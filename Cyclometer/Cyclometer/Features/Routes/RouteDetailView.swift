@@ -104,7 +104,8 @@ struct RouteDetailList<MapHeader: View>: View {
             // Not for a Strava route: none of its points go to WeatherKit (PRD §8.12, OQ-S4).
             if !store.summary.isStravaRoute {
                 RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
-                                    now: now, unit: unit, windExposure: store.windExposure)
+                                    now: now, unit: unit, windExposure: store.windExposure,
+                                    narrative: store.weatherNarrative)
             }
             // Hidden rather than empty for a route never ridden — UX.md §S20.
             if !store.previousRides.isEmpty {

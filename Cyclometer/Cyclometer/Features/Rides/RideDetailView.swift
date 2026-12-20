@@ -273,6 +273,7 @@ private struct RideDetailMetricSections: View {
         if let samples = store.stats?.weather, !samples.isEmpty {
             RideWeatherSection(
                 summary: RideWeatherSummary(samples: samples, exposure: store.windExposure),
+                narrative: store.stats?.weatherNarrative,
                 attribution: store.weatherAttribution
             )
         }

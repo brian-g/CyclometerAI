@@ -91,6 +91,13 @@ actor RidePersistenceActor {
         }
     }
 
+    /// S15's on-device weather paragraph (#651), written once, the first time S15 shows the ride.
+    func saveWeatherNarrative(id: UUID, narrative: String) throws {
+        try savingChanges("saveWeatherNarrative", id: id, context: modelContext) {
+            try fetchRide(id: id).weatherNarrative = narrative
+        }
+    }
+
     /// S14's map thumbnail, both appearances in one save (#177). A write of its own rather
     /// than part of `finalizeRide`: rendering needs map tiles from the network, and the ride
     /// must not wait on them to be durably over.
@@ -470,6 +477,7 @@ actor RidePersistenceActor {
             gpxFileURL: exportURL(for: ride).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil },
             pauses: ride.pauses,
             weather: ride.weather,
+            weatherNarrative: ride.weatherNarrative,
             stravaRecord: ride.syncRecord(for: .strava),
             isHealthWorkoutOwed: ride.isHealthWorkoutOwed
         )

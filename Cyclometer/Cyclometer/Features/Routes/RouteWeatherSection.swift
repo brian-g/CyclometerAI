@@ -17,6 +17,9 @@ struct RouteWeatherSection: View {
     let unit: UnitSystem
     /// `RouteDetailFeature.State.windExposure`: nil until the wind along the route lands.
     var windExposure: RideWindExposure? = nil
+    /// `RouteDetailFeature.State.weatherNarrative` (#651): nil until written, and without Apple
+    /// Intelligence.
+    var narrative: String? = nil
 
     var body: some View {
         Section {
@@ -34,7 +37,8 @@ struct RouteWeatherSection: View {
                     HourlyForecastStrip(hours: hours, now: now)
                 }
                 WeatherSummaryRows(summary: RideWeatherSummary(samples: hours.compactMap(RideWeatherSample.init),
-                                                               exposure: windExposure))
+                                                               exposure: windExposure),
+                                   narrative: narrative)
             }
         } header: {
             Text("Weather")
@@ -51,6 +55,9 @@ struct RouteWeatherSection: View {
             .foregroundStyle(Color.cyTextSecondary)
             .multilineTextAlignment(.center)
     }
+
+    /// A paragraph as the model writes one (#651), for previews and snapshots.
+    static let previewNarrative = "The sky will be partly cloudy throughout. The air will be mild, getting warmer. The wind will be moderate, a mix of headwind, crosswind and tailwind."
 
     /// Centred, as S05.1's messages are.
     private func centered(@ViewBuilder _ content: () -> some View) -> some View {
@@ -72,6 +79,20 @@ struct RouteWeatherSection: View {
             now: WeatherReading.fixtureNow,
             unit: .metric,
             windExposure: .shares(headwind: 45, crosswind: 30, tailwind: 25)
+        )
+    }
+}
+
+/// Where Apple Intelligence wrote the paragraph (#651).
+#Preview("Loaded, narrative") {
+    List {
+        RouteWeatherSection(
+            weather: .loaded(.fixture),
+            hours: AttributedForecast.fixture.rideHours(estimate: nil, from: WeatherReading.fixtureNow),
+            now: WeatherReading.fixtureNow,
+            unit: .metric,
+            windExposure: .shares(headwind: 45, crosswind: 30, tailwind: 25),
+            narrative: RouteWeatherSection.previewNarrative
         )
     }
 }

@@ -4927,3 +4927,55 @@ the edge; widgets only, the sheets keep their full axes.
   `RideDashboardSnapshotTests` each alone. 28 PNGs.
 - 16-bit diff against main: the dashboard references differ only in one strip, W5's bands; the glass is identical.
 - Full `CyclometerTests` on the Cyclometer Tests simulator after re-recording: 3,903 passed, 0 failed (9 skipped).
+
+---
+
+## #651 — Weather summary in words on S15 and S20 (Foundation Models)
+
+### Plan
+
+One input type, one client, one validator, used by both screens. Modelled on the route narrative (#203): the app
+classifies, the model only narrates, and the text is checked for figures and units before it is shown or stored.
+
+- [x] **`WeatherNarrativeInput`** (`Models/WeatherNarrative.swift`): built from `RideWeatherSummary` (samples +
+      exposure) and a tense (`.recorded` S15 / `.forecast` S20). Facts in words only, one sentence each:
+  1. Sky: the conditions in time order, runs merged, placed early / midway / late ("clear, then rain late on").
+  2. Feel: temperature band at the low and high (cold <5 °C, cool <12, mild <20, warm <27, hot), a trend when first→last
+     moves ≥3 °C (warming / cooling); humidity only when mean <35 % (dry) or ≥70 % (humid).
+  3. Wind: strength from the mean sample speed (calm <0.5 m/s = `RideWindExposure.calmMPS`, light <3.4, moderate <8,
+     strong); direction from the exposure (mostly into / across / with it when one share ≥50 %, else mixed). No
+     exposure (no track) → strength only.
+- [x] **Shared narrative plumbing**: lift `RouteNarrative.paragraph`/`validated` and the client's dynamic schema into a
+      shared helper both narratives call. The unit check gains weather units (°, degrees, Celsius, Fahrenheit, mph,
+      km/h, kph, knots, m/s, percent). Route behaviour otherwise unchanged; `RouteNarrativeTests` stays green.
+- [x] **`WeatherNarrativeClient`** (`Clients/WeatherNarrative/`): `isAvailable` + `narrate(input)`, live = fresh
+      `LanguageModelSession` per call; test/preview value = unavailable, so no existing test or snapshot moves.
+- [x] **S15 (stored)**: `Ride.weatherNarrative: String?` (optional column, lightweight migration),
+      `RideStats.weatherNarrative`, `persistenceClient.saveRideWeatherNarrative`. `RideDetailFeature` writes it the
+      first time S15 opens a ride with weather and none stored, once stats and track are in (the exposure needs the
+      track; a failed track read skips, so an incomplete paragraph is never stored). Covers rides from before #651.
+- [x] **S20 (live)**: `RouteDetailFeature.weatherNarrative: String?`, written on `.wind(.loaded)` from the strip's hours
+      and the shares, cancel-in-flight per appearance; cleared on `.weatherUnavailable`.
+- [x] **View**: `WeatherSummaryRows` takes an optional paragraph and shows it as the section's last row, `.subheadline`
+      in `cyTextSecondary` (the #203 style). Last, so the rows above don't move when it lands. Previews for both.
+- [x] **Tests**: input facts (bands, trend, runs, exposure words, tense), prompt text, the no-figures/units check incl.
+      weather units, `RideDetailFeature` (writes+stores once; stored one not rewritten; unavailable → nothing),
+      `RouteDetailFeature` (written on wind loaded; cleared on unavailable).
+- [x] **Docs**: UX.md §S15 / §S20 "Not built" lines, PRD §8.6/§12 privacy line.
+
+### Review
+
+- Built on `651-weather-narrative`. Shared plumbing: `OnDeviceNarrative` (tidy + figures/units check, now also weather
+  units) and `OnDeviceNarrativeModel` (session + per-call schema); the route narrative calls both, its schema wording
+  unchanged. One side effect for routes: a route paragraph using "degree(s)" or "percent" in words is now rejected too.
+- Wording tuned against the real on-device model (macOS harness, 5 fact sets × 3 runs per iteration). First draft,
+  #203's "don't repeat the facts word for word": the model swapped facts for vaguer words that changed them (rain late
+  on → "clouds arrived late", drizzle → mist, invented trees, "we/us"). Examples in the instructions were echoed
+  ("rain stays rain"). Final: keep each fact's own weather words, no added effects; labels Sky / Air / Wind, because the
+  model echoes the label ("The warmth was mild"). Result: every run faithful, plain in style; one run in 15 still
+  added an effect ("keeping things dry"). A run that repeated itself three times was rejected on length, as designed.
+- Tests: `WeatherNarrativeTests` (new), `RouteNarrativeTests`, `RideDetailFeatureTests` (+6), `RouteDetailFeatureTests`
+  (+4), new snapshot `testRideDetailWeatherNarrative` (light/dark, recorded on the test sim, passes on rerun). Full
+  `CyclometerTests`: 3368 passed, 0 failed, 9 skipped.
+- Not yet: Brian's device check (needs an Apple Intelligence iPhone).
+- Device check: "cold and warming" read as a contradiction (the trend stayed inside one band). Same-band trends now read "cold, getting warmer" / "hot, getting cooler"; "slightly" was rejected because a same-band change can be 7 °C or more. The on-device model kept the comparative in 15 of 15 runs. Snapshot re-recorded.

@@ -310,33 +310,15 @@ enum RouteNarrative {
         categories. Call it the route or the road. Write in English.
         """
 
-    /// The model's sentences as S20 shows them, or nil when they break the rules above. Each is
-    /// tidied — the model leaves a space before its full stops, and sometimes no full stop — and
-    /// the whole is then held to `validated`.
+    /// The model's sentences as S20 shows them, or nil when they break the rules above
+    /// (`OnDeviceNarrative.paragraph`).
     static func paragraph(_ sentences: [String]) -> String? {
-        guard sentenceCount.contains(sentences.count) else { return nil }
-        let tidied = sentences.map { sentence -> String in
-            var text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-            while let last = text.last, last == " " || last == "." { text.removeLast() }
-            guard let first = text.first else { return "" }
-            let ending = text.last == "!" || text.last == "?" ? "" : "."
-            return first.uppercased() + text.dropFirst() + ending
-        }
-        guard !tidied.contains("") else { return nil }
-        return validated(tidied.joined(separator: " "))
+        OnDeviceNarrative.paragraph(sentences, sentenceCount: sentenceCount, maximumLength: maximumLength)
     }
 
-    /// What makes "never contradicts the figures shown beside it" hold: text with no figures in it
-    /// cannot quote a wrong one, and stored text with no units cannot go stale when the rider
-    /// changes the S12 unit picker. Nil for anything else.
+    /// What makes "never contradicts the figures shown beside it" hold
+    /// (`OnDeviceNarrative.validated`).
     static func validated(_ text: String) -> String? {
-        guard !text.isEmpty,
-              text.count <= maximumLength,
-              text.rangeOfCharacter(from: .decimalDigits) == nil,
-              !text.contains("%"),
-              // A unit as a whole word. Not after an apostrophe, so "I'm" is not read as metres.
-              text.firstMatch(of: #/(?i)(?:^|[^'’\w])(km|kms|kilomet(er|re)s?|mi|miles?|m|met(er|re)s?|ft|foot|feet)\b/#) == nil
-        else { return nil }
-        return text
+        OnDeviceNarrative.validated(text, maximumLength: maximumLength)
     }
 }
