@@ -634,9 +634,13 @@ struct ActiveRideFeature {
                             kilograms: kilograms, dateOfBirth: await dob, sex: await sex, on: startedAt
                         )))
                     },
-                    .run { [variaRadarClient] send in
+                    .run { [variaRadarClient, date] send in
                         await variaRadarClient.startScanning()
+                        // An empty road still sends ~8 frames a second; most needn't reach
+                        // the store (#775). Timed by `date`, the clock `processTick` uses.
+                        var throttle = RadarFrameThrottle()
                         for await targets in variaRadarClient.radarTargets() {
+                            guard throttle.shouldSend(targets, at: date.now) else { continue }
                             await send(.radarTargetsUpdated(targets))
                         }
                     },

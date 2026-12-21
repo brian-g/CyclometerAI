@@ -5088,3 +5088,28 @@ reading, so it blended in.
 - [x] Tests: `WatermarkTests.holdReachesTheEnd`, `ChartRefreshTests.heldReadingReachesTheEdge` and
       `staleReadingIsNotHeld`; the `ChartRefreshTests` helper's expected values hold too.
 - [x] Brian checked it on device; full `CyclometerTests`: 3,377 passed, 0 failed.
+
+---
+
+## #775: Stop sending every radar frame through the store
+
+The Varia sends ~8 frames a second even with an empty road, and each one ran `.radarTargetsUpdated` through the whole
+`AppFeature` chain (4.9 s main-thread per ~12 min in the #347 trace). Each write of `radarTargets` also redrew
+`RadarLane`, `[]` → `[]` included (the issue's guess; it turned out not to be so, see below).
+
+- [x] ~~`.radarTargetsUpdated` writes `radarTargets` only when it changed.~~ Dropped: `@ObservableState` already skips
+      an equal write to an `Equatable` member (`shouldNotifyObservers` is `lhs != rhs`). A revert check showed the
+      "doesn't notify" test passing without the guard. `RadarTargetsObservationTests` now pins the macro behaviour.
+- [x] `RadarFrameThrottle` in the radar effect: every frame with a vehicle, and the first empty one after it, goes
+      through at once; later empty frames at 1 Hz, enough to advance the 2 s pass grace period.
+- [x] Tests: `RadarFrameThrottleTests`, `RadarTargetsObservationTests`,
+      `VehiclePassDetectorReplayTests.throttledEmptyFramesStillFinalizePasses`.
+- [x] Brian's device check (dots and alert on approach, lane clears, pass count), then full `CyclometerTests`.
+- [ ] Brian: Time Profiler capture (≤15 min) against the 4.9 s / 12 min baseline.
+
+### Review
+
+- Targeted radar suites: 50 passed. Full `CyclometerTests`: 3,388 passed, 0 failed, 9 skipped.
+- Not tested at the effect level: the two-line `guard` wiring the throttle into the `.task` radar loop. The throttle
+  and the detector are each tested, and the replay test runs them together.
+- Still to do: Brian's Time Profiler capture against the 4.9 s / 12 min baseline.
