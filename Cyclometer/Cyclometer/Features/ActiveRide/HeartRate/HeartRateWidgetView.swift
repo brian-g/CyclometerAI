@@ -233,13 +233,23 @@ struct HRZonesWidget: View {
         }
     }
 
-    // Before any time, a neutral ring holds the donut's place.
+    // Before any time, a neutral ring holds the donut's place. The current zone sits in its hole
+    // (#772), as the route ring's percent does; empty with no reading.
     private var donut: some View {
         DonutChart(slices: hasTime
             ? HeartRateZone.allCases.map {
                 DonutSlice(id: "\($0.rawValue)", value: TimeInterval(seconds($0)), color: .hrZone($0.rawValue))
             }
             : [DonutSlice(id: "none", value: 1, color: .cyBgTertiary)])
+        .overlay {
+            if let current = HeartRateZone(rawValue: zone) {
+                Text("Z\(current.rawValue)")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
     }
 
     private func row(_ zone: HeartRateZone) -> some View {
@@ -346,6 +356,12 @@ private let previewZoneSeconds = [312, 846, 702, 318, 42]
 
 #Preview("W12 — No time yet") {
     HRZonesWidget(zone: 2, source: .healthKit)
+        .frame(width: 196, height: 96)
+}
+
+#Preview("W12 — Source dropped") {
+    // Time recorded before the dropout stays; the donut's hole is empty with no reading.
+    HRZonesWidget(zone: 0, source: .none, zoneSeconds: previewZoneSeconds)
         .frame(width: 196, height: 96)
 }
 

@@ -871,7 +871,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 - Time in zone accumulates locally from the HR readings the dashboard already classifies, not from HealthKit's `HKLiveWorkoutZoneUpdate`, since the app runs no iPhone workout session (PRD §9.4, #318)
 - Zone colors: `brHRZone1`–`brHRZone5`
 - Empty state when no HR source active: "--"
-- As built (#145), 1×1 follows Design.sketch "W12 - Zones". Under a "Heart Rate Zones" label, a donut in the zone colours sits beside one row per zone: a colour square and "Z1: 05:12" (MM:SS, then H:MM:SS, as W3). The current zone's row is bold. The 2×1, which has no Sketch frame, adds each zone's §S12 name and right-aligns the times. Before any time, the donut is a neutral ring. "No HR Source" shows only with no source and no time, since time recorded before a dropout stays true. 2×2 is not built
+- As built (#145), 1×1 follows Design.sketch "W12 - Zones". Under a "Heart Rate Zones" label, a donut in the zone colours sits beside one row per zone: a colour square and "Z1: 05:12" (MM:SS, then H:MM:SS, as W3). The current zone's row is bold, and its name ("Z3") sits in the donut's hole, empty with no reading (#772). The 2×1, which has no Sketch frame, adds each zone's §S12 name and right-aligns the times. Before any time, the donut is a neutral ring. "No HR Source" shows only with no source and no time, since time recorded before a dropout stays true. 2×2 is not built
 - Sheet: Heart rate — see §W4
 
 ---
