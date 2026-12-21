@@ -891,12 +891,14 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.send(.elapsedTick) {
             $0.elapsedSeconds = 2
             $0.distanceMeters = 20.0
             $0.speedSampleCount = 2
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
     }
 
@@ -908,6 +910,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples = [SpeedSample(time: testDate, mps: 10.0)]
+            $0.refreshWatermarks()
         }
     }
 
@@ -955,6 +958,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples = [edge, SpeedSample(time: testDate, mps: 10.0)]
+            $0.refreshWatermarks()
         }
     }
 
@@ -991,6 +995,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.send(.pauseTapped) {
             $0.recordingState = .paused
@@ -1027,6 +1032,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 20.0
             $0.speedSampleCount = 2
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
     }
 
@@ -1045,6 +1051,7 @@ struct ActiveRideFeatureTimerTests {
                 $0.distanceMeters = Double(tick) * 10.0
                 $0.speedSampleCount = tick
                 $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+                $0.refreshWatermarks()
             }
         }
         #expect(checkpointCount.value == 0)
@@ -1054,6 +1061,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 300.0
             $0.speedSampleCount = 30
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.receive(\.trackRecorder.checkpointFired)
         #expect(checkpointCount.value == 1)
@@ -1064,6 +1072,7 @@ struct ActiveRideFeatureTimerTests {
                 $0.distanceMeters = Double(tick) * 10.0
                 $0.speedSampleCount = tick
                 $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+                $0.refreshWatermarks()
             }
         }
         #expect(checkpointCount.value == 1)
@@ -1073,6 +1082,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 600.0
             $0.speedSampleCount = 60
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.receive(\.trackRecorder.checkpointFired)
         #expect(checkpointCount.value == 2)
