@@ -78,9 +78,30 @@ struct WatermarkTests {
 
         let stale = Watermark.points(quiet, over: at(0)...at(16), time: \.time, value: \.value, holding: 5)
         #expect(stale == points(quiet, over: at(0)...at(16)))
-        // A reading on the window's end is already there: nothing to hold.
+        // A reading alone in its bucket on the window's end is already there: nothing to hold.
         let onTheEnd = Watermark.points(quiet, over: at(0)...at(10), time: \.time, value: \.value, holding: 5)
         #expect(onTheEnd == points(quiet, over: at(0)...at(10)))
+    }
+
+    @Test("A reading on the window's end is held when its bucket's mean falls short of it (#776)")
+    func holdReachesTheEndFromTheNewestSeries() {
+        // 2 s buckets: the last one holds 118, 119 and 120, so its point sits at 119.
+        let steady = readings(0...120) { Double($0) }
+        let unheld = points(steady, over: at(0)...at(120))
+        #expect(unheld.last!.time < at(120))
+        let held = Watermark.points(steady, over: at(0)...at(120), time: \.time, value: \.value, holding: 5)
+        #expect(held.dropLast() == unheld[...])
+        #expect(held.last == WatermarkPoint(time: at(120), value: unheld.last!.value, run: unheld.last!.run))
+    }
+
+    @Test("A point alone in its run isn't held, so it keeps its dot (#776)")
+    func lonePointIsNotHeld() {
+        // A sensor waking after a silence longer than `gapSeconds`: its first reading is a run of its own.
+        let woken = readings([0, 1, 2, 200]) { Double($0) }
+        let unheld = points(woken, over: at(0)...at(202))
+        let held = Watermark.points(woken, over: at(0)...at(202), time: \.time, value: \.value, holding: 5)
+        #expect(held == unheld)
+        #expect(held.lonePoints.last == unheld.last)
     }
 
     @Test("Readings outside the window are left out")

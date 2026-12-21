@@ -11,7 +11,6 @@ import ComposableArchitecture
 @Suite("ActiveRideFeature — charts refresh once a second (#776)")
 struct ChartRefreshTests {
     private nonisolated static let start = Date(timeIntervalSince1970: 1_000_000)
-    private nonisolated static let speedHold = TimeInterval(SpeedFeature.staleDataWindow.components.seconds)
 
     private func makeStore(
         _ state: ActiveRideFeature.State, now: LockIsolated<Date>
@@ -41,6 +40,7 @@ struct ChartRefreshTests {
             SpeedSample(time: Self.start.addingTimeInterval(Double($0 - 59)), mps: 7)
         }
         state.heartRate.hrSamples = [HeartRateSample(time: Self.start, bpm: 140)]
+        state.speed.speedMPS = state.speed.speedSamples.last?.mps
         return state
     }
 
@@ -53,7 +53,8 @@ struct ChartRefreshTests {
         ))
         #expect(state.watermarkWindow == window)
         #expect(state.speedWatermark == Watermark.points(
-            state.speed.speedSamples, over: window, time: \.time, value: \.mps, holding: Self.speedHold
+            state.speed.speedSamples, over: window, time: \.time, value: \.mps,
+            holding: state.speed.speedMPS == nil ? nil : .infinity
         ))
         #expect(state.hrWatermark == Watermark.points(
             state.heartRate.hrSamples, over: window, time: \.time, value: { Double($0.bpm) },
@@ -124,14 +125,33 @@ struct ChartRefreshTests {
         await store.skipInFlightEffects(strict: false)
     }
 
-    @Test("A reading off the screen isn't held: the line stops where the readings did")
-    func staleReadingIsNotHeld() async throws {
+    @Test("A GPS speed still on screen is held however old its fix, as its number is (#383)")
+    func oldGPSSpeedOnScreenIsHeld() async throws {
         let now = LockIsolated(Self.start)
         var state = ridingState(.active)
-        // Speed went quiet past its hold; heart rate carried the window on.
+        // Fixes paused 19 s under tree cover; heart rate carried the window on, and the number still reads.
         state.speed.speedSamples = state.speed.speedSamples.map {
-            SpeedSample(time: $0.time.addingTimeInterval(-Self.speedHold - 1), mps: $0.mps)
+            SpeedSample(time: $0.time.addingTimeInterval(-19), mps: $0.mps)
         }
+        state.speed.activeSpeedSource = .gps
+        let store = makeStore(state, now: now)
+
+        await store.send(.elapsedTick)
+        let end = try #require(store.state.watermarkWindow?.upperBound)
+        #expect(try #require(store.state.speedWatermark.last).time == end)
+        #expect(try #require(store.state.averageSpeedChartSpeed.last).time == end)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("A speed off the screen isn't held: the line stops where the readings did")
+    func speedOffScreenIsNotHeld() async throws {
+        let now = LockIsolated(Self.start)
+        var state = ridingState(.active)
+        // The sensor went quiet with no GPS to fall back on, so the number cleared.
+        state.speed.speedSamples = state.speed.speedSamples.map {
+            SpeedSample(time: $0.time.addingTimeInterval(-6), mps: $0.mps)
+        }
+        state.speed.speedMPS = nil
         let store = makeStore(state, now: now)
 
         await store.send(.elapsedTick)

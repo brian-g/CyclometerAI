@@ -159,8 +159,10 @@ struct ActiveRideFeature {
             if watermarkWindow != window { watermarkWindow = window }
 
             // Each line held to the window's end for as long as its number stays on screen. Altitude
-            // needs none: it is sampled on the tick, which is where the window ends.
-            let speedHold = TimeInterval(SpeedFeature.staleDataWindow.components.seconds)
+            // needs none: it is sampled on the tick, which is where the window ends. Speed's number
+            // says itself whether it is on screen: BLE's watchdog swaps it for GPS or clears it, and a
+            // GPS speed stays until the next fix however long that takes (#383), so no timer can match it.
+            let speedHold: TimeInterval? = speed.speedMPS == nil ? nil : .infinity
             let cadenceHold = TimeInterval(CadenceFeature.staleDataWindow.components.seconds)
             func points<Sample>(
                 _ samples: [Sample], time: (Sample) -> Date, holding hold: TimeInterval? = nil,
@@ -185,7 +187,7 @@ struct ActiveRideFeature {
             )
             // W2's speed held the same way, so it reaches the tick's average rather than trailing it.
             var chartSpeed = series.speed
-            if let window, let tip = chartSpeed.last,
+            if let window, let speedHold, let tip = chartSpeed.last, tip.time < window.upperBound,
                Watermark.isHeld(speed.speedSamples.last?.time, at: window.upperBound, for: speedHold) {
                 chartSpeed.append(SpeedSample(time: window.upperBound, mps: tip.mps))
             }

@@ -41,10 +41,11 @@ enum Watermark {
     }
 
     /// Whether a reading taken at `latest` is still the one the dashboard shows at `end`: each sensor
-    /// holds its newest reading on screen for `hold` after it lands.
+    /// holds its newest reading on screen for `hold` after it lands. A reading on `end` itself counts:
+    /// the line's tip is its bucket's mean time, which can still fall short of `end`.
     static func isHeld(_ latest: Date?, at end: Date, for hold: TimeInterval) -> Bool {
         guard let latest else { return false }
-        return latest < end && end.timeIntervalSince(latest) <= hold
+        return latest <= end && end.timeIntervalSince(latest) <= hold
     }
 
     /// `samples`, oldest first, as the means of `bucketCount` equal slices of `window` — keyed by run
@@ -56,7 +57,8 @@ enum Watermark {
     /// screen (#776). The charts refresh on the tick, which ends the window, but a reading lands
     /// anywhere in the second and some seconds bring none: without the hold the line stopped short of
     /// the edge, and further short after a second without a reading, then caught up on the next tick,
-    /// so the chart moved in two steps.
+    /// so the chart moved in two steps. Only a line is held: a tip already on the window's end has
+    /// nowhere to run, and a point alone in its run keeps its dot (`lonePoints`).
     static func points<Sample>(
         _ samples: [Sample],
         over window: ClosedRange<Date>,
@@ -103,7 +105,9 @@ enum Watermark {
             count += 1
         }
         closeBucket()
-        if let hold, let tip = points.last, isHeld(samples.last.map(time), at: window.upperBound, for: hold) {
+        if let hold, let tip = points.last, tip.time < window.upperBound,
+           points.dropLast().last?.run == tip.run,
+           isHeld(samples.last.map(time), at: window.upperBound, for: hold) {
             points.append(WatermarkPoint(time: window.upperBound, value: tip.value, run: tip.run))
         }
         return points

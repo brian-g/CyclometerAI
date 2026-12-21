@@ -118,7 +118,8 @@ struct HeartRateMetricsTests {
         #expect(metrics.maximum == MetricReading(value: "151", unit: "bpm", spoken: "151 beats per minute"))
     }
 
-    /// W4's watermark keeps at most `Watermark.bucketCount` points, as every watermark does.
+    /// W4's watermark is bucketed to `Watermark.bucketCount` points, as every watermark is, plus the
+    /// newest reading held to the window's end (#776).
     @Test func watermarkIsBucketed() {
         var state = ActiveRideFeature.State()
         let start = Date(timeIntervalSince1970: 0)
@@ -127,7 +128,8 @@ struct HeartRateMetricsTests {
         #expect(state.hrWatermark.map(\.value) == (0..<30).map { Double(100 + $0) })
         state.heartRate.hrSamples = (0..<600).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 120) }
         state.refreshWatermarks()
-        #expect(state.hrWatermark.count == Watermark.bucketCount)
+        #expect(state.hrWatermark.count == Watermark.bucketCount + 1)
+        #expect(state.hrWatermark.last?.time == state.watermarkWindow?.upperBound)
         #expect(state.hrWatermark.allSatisfy { $0.value == 120 })
     }
 
