@@ -248,6 +248,10 @@ struct HRZonesWidget: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    // The hole doesn't grow with Dynamic Type: capped as the card's captions are (#499),
+                    // and narrower than the hole, so the label shrinks inside it rather than over the ring (#404).
+                    .dynamicTypeSize(...DynamicTypeSize.cyCaptionMax)
+                    .padding(.horizontal, Spacing.md)
             }
         }
     }
