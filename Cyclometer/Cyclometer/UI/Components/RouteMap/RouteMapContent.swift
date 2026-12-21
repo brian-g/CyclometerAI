@@ -2,7 +2,8 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// One route drawn on a map: its polyline, direction-of-travel arrows, and flags at the ends.
+/// One route drawn on a map: its polyline (`RoutePolyline`), direction-of-travel arrows, and flags at
+/// the ends.
 ///
 /// A `MapContent` rather than a `View`, so both screens drop it straight into their own
 /// `Map { }` — S19 inside a `ForEach` over every saved route, S20 (#195) once for the route
@@ -52,19 +53,15 @@ struct RouteMapContent: MapContent {
         metersPerPoint.map(RouteDirectionMarkers.drawsArrows(atMetersPerPoint:)) ?? false
     }
 
+    /// The line, without the scale: a pinch re-runs this body at every scale step, and the line's own
+    /// body is skipped when these inputs are unchanged (#777).
+    var polyline: RoutePolyline {
+        RoutePolyline(coordinates: coordinates, strokeWidth: strokeWidth, coloring: coloring, coloredRuns: coloredRuns)
+    }
+
     @MapContentBuilder
     var body: some MapContent {
-        if coloredRuns.isEmpty {
-            if coordinates.count > 1 {
-                MapPolyline(coordinates: coordinates.map(\.coordinate2D))
-                    .stroke(Color.cyPrimary, lineWidth: strokeWidth)
-            }
-        } else {
-            ForEach(Array(coloredRuns.enumerated()), id: \.offset) { _, run in
-                MapPolyline(coordinates: run.coordinates.map(\.coordinate2D))
-                    .stroke(coloring.color(band: run.band), lineWidth: strokeWidth)
-            }
-        }
+        polyline
 
         RouteDirectionArrows(
             placements: arrows.placements,

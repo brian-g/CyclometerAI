@@ -41,4 +41,30 @@ struct RouteMapContentTests {
                     == RouteDirectionMarkers.drawsArrows(atMetersPerPoint: scale), "at \(scale) m/pt")
         }
     }
+
+    /// #777 — a pinch moves the scale by a step every few frames, and the map re-runs its content at
+    /// each one. The line is content of its own with none of the scale in its inputs, so its body is
+    /// skipped and the polylines aren't rebuilt.
+    @Test("a scale step leaves the line's inputs as they were")
+    func scaleStepLeavesThePolyline() {
+        let coordinates = (0..<50).map {
+            RouteCoordinate(latitude: 36 + Double($0) / 1_000, longitude: -79.5, elevationMeters: nil)
+        }
+        let runs = [ColoredRun(coordinates: Array(coordinates.prefix(20)), band: 2)]
+        let cases: [(RouteColoring, [ColoredRun])] = [(.plain, []), (.heartRate, runs)]
+        for (coloring, coloredRuns) in cases {
+            let line = { (metersPerPoint: Double?) in
+                RouteMapContent(
+                    coordinates: coordinates, startTitle: "Start", finishTitle: "Finish",
+                    metersPerPoint: metersPerPoint, coloring: coloring, coloredRuns: coloredRuns
+                ).polyline
+            }
+            let scales: [Double?] = [nil, 4, RouteDirectionMarkers.quantizedScale(4 * 1.02), 49, 51, 400]
+            for scale in scales {
+                #expect(line(scale) == line(nil), "\(coloring) at \(String(describing: scale)) m/pt")
+            }
+            #expect(line(4).coordinates == coordinates)
+            #expect(line(4).coloredRuns == coloredRuns)
+        }
+    }
 }

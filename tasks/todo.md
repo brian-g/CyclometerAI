@@ -4985,6 +4985,45 @@ classifies, the model only narrates, and the text is checked for figures and uni
 
 ---
 
+## #777 — A Routes map pinch rebuilds every polyline at each 2% scale step
+
+### Plan
+
+`metersPerPoint` changes by a 2% step through a pinch, and every map that draws a route re-runs its `Map` content.
+`RouteMapContent` takes `metersPerPoint`, so each route's polyline is rebuilt on every step, coordinates converted
+again. `MapContent` is graph-based like `View` (`_makeMapContent(content: _GraphValue<Self>, …)`), so a sub-content
+whose inputs are unchanged should be skipped [Likely; the trace confirms it].
+
+- [x] `RoutePolyline: MapContent` (`UI/Components/RouteMap/`): the plain line or the colored runs. Coordinates,
+      stroke and coloring; no `metersPerPoint`.
+- [x] `RouteMapContent.body` draws `RoutePolyline`, then the arrows and flags (which still read the scale). S19, S20
+      and the weather map get it with no call-site change.
+- [x] Live map (`ActiveRideMapView`): the route line (`RoutePolyline`) and the ridden track (`RideTrackPolylines`) move into sub-content without the scale,
+      so a pinch on the live map sheet stops re-converting the whole track.
+- [x] Test: two `RouteMapContent`s differing only in `metersPerPoint` give an equal `RoutePolyline` (`RouteMapContentTests.scaleStepLeavesThePolyline`).
+- [x] Verify: Brian's device check (arrows hold their size through a pinch, hide past 50 m/pt; S19, S20 and the
+      weather map draw); a SwiftUI-template trace of the S19 pinch-and-pan against the #347 baseline. Live map sheet
+      not checked on a ride (weather).
+
+Not changing: the 50 m/pt cutoff, the 2% step, arrow geometry, the scale measurement. If the trace shows little gain,
+next is keeping `metersPerPoint` out of `RoutesMapView`'s body (an `@Observable` box read only by the arrows).
+
+### Review
+
+Trace "Route Map" (S19 pinch, about 20–38 s) against the #347 baseline:
+
+| | Baseline | Arrows hidden (22–26 s) | Arrows showing (26–38 s) |
+|---|---|---|---|
+| `RoutesMapView` updates | 552 in 32 s | 50 | 253 |
+| Map content work per update | 2.0 ms | 1.2 ms | 8.2 ms |
+| Polyline renderer per update | 1.27 ms | 0.6 ms | 0.6 ms |
+| Hitches per second | 2.2 | 2.0 | 2.3–6.8 |
+
+- The split roughly halves the polyline work per scale step [Likely; different gesture and routes on screen].
+  Hitches while arrows are hidden barely moved.
+- The baseline never showed arrows. With them showing, each step removes and re-adds every arrow overlay, and
+  MapKit re-checks terrain and the Apple logo per overlay: 1.6 s of 2.1 s of map-content work. Filed as #780.
+- The `@Observable` box fallback wouldn't help: the cost is MapKit's overlay churn, not SwiftUI body updates.
 ## #776 — Chart widgets redraw on every sample from any sensor
 
 ### Plan
