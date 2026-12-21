@@ -262,4 +262,63 @@ struct VehiclePassDetectorReplayTests {
                     "\(track.name): peak \(peak) held for only \(longestRunAtPeak) frames")
         }
     }
+
+    /// Replays a track as the ride's radar effect delivers it since #775: every frame
+    /// through `RadarFrameThrottle`, followed by the empty road a Varia reports at 8 Hz,
+    /// and only the frames the throttle lets through reach the detector. Returns the
+    /// events and how long after the last sighting the first one was confirmed.
+    private static func replayThrottled(
+        _ track: RadarPassFixtures.Track
+    ) -> (events: [VehiclePassEventDTO], confirmedAfter: TimeInterval?) {
+        let id = UUID()
+        var tracking: [UUID: VehicleTrackingRecord] = [:]
+        var throttle = RadarFrameThrottle()
+        var events: [VehiclePassEventDTO] = []
+        var confirmedAfter: TimeInterval?
+
+        let lastSighting = Double(track.frames.last?.ms ?? 0) / 1000
+        let sightings: [(TimeInterval, [RadarTarget])] = track.frames.map { frame in
+            (Double(frame.ms) / 1000, [RadarTarget(
+                id: id,
+                relativeVelocityMPS: Double(frame.kph) / AlertLevel.kphPerMPS,
+                rangeMetres: Double(frame.range),
+                threatLevel: .warning
+            )])
+        }
+        let emptyRoad: [(TimeInterval, [RadarTarget])] = (1...40).map { (lastSighting + Double($0) * 0.125, []) }
+
+        for (offset, targets) in sightings + emptyRoad {
+            let now = start.addingTimeInterval(offset)
+            guard throttle.shouldSend(targets, at: now) else { continue }
+            let confirmed = VehiclePassDetector.processTick(
+                targets: targets,
+                trackedVehicles: &tracking,
+                now: now,
+                rideId: rideId,
+                alertLevel: AlertLevel.level(for: targets),
+                riderCoordinate: coordinate,
+                riderSpeedMPS: 6
+            )
+            if !confirmed.isEmpty, confirmedAfter == nil { confirmedAfter = offset - lastSighting }
+            events += confirmed
+        }
+        #expect(tracking.isEmpty, "\(track.name): still tracked after 5 s of empty road")
+        return (events, confirmedAfter)
+    }
+
+    @Test("With empty frames throttled to 1 Hz (#775), every track is classified as before, a second late at most")
+    func throttledEmptyFramesStillFinalizePasses() throws {
+        for track in RadarPassFixtures.all {
+            let (events, confirmedAfter) = Self.replayThrottled(track)
+            #expect(events.count == Self.replay(track).count, "\(track.name)")
+            #expect(events.count == (track.isGenuinePass ? 1 : 0), "\(track.name)")
+            guard track.isGenuinePass else { continue }
+            let delay = try #require(confirmedAfter, "\(track.name)")
+            #expect(delay >= VehiclePassDetector.disappearanceGracePeriod, "\(track.name)")
+            #expect(
+                delay <= VehiclePassDetector.disappearanceGracePeriod + RadarFrameThrottle.emptyFrameInterval,
+                "\(track.name): confirmed \(delay) s after the last sighting"
+            )
+        }
+    }
 }
