@@ -68,6 +68,42 @@ struct WatermarkTests {
         }
     }
 
+    @Test("A held reading runs flat to the window's end; past its hold, or with none, the line stops at it (#776)")
+    func holdReachesTheEnd() {
+        let quiet = readings(0...10) { Double($0) }
+        let held = Watermark.points(quiet, over: at(0)...at(12), time: \.time, value: \.value, holding: 5)
+        let unheld = points(quiet, over: at(0)...at(12))
+        #expect(held.dropLast() == unheld[...])
+        #expect(held.last == WatermarkPoint(time: at(12), value: unheld.last!.value, run: unheld.last!.run))
+
+        let stale = Watermark.points(quiet, over: at(0)...at(16), time: \.time, value: \.value, holding: 5)
+        #expect(stale == points(quiet, over: at(0)...at(16)))
+        // A reading alone in its bucket on the window's end is already there: nothing to hold.
+        let onTheEnd = Watermark.points(quiet, over: at(0)...at(10), time: \.time, value: \.value, holding: 5)
+        #expect(onTheEnd == points(quiet, over: at(0)...at(10)))
+    }
+
+    @Test("A reading on the window's end is held when its bucket's mean falls short of it (#776)")
+    func holdReachesTheEndFromTheNewestSeries() {
+        // 2 s buckets: the last one holds 118, 119 and 120, so its point sits at 119.
+        let steady = readings(0...120) { Double($0) }
+        let unheld = points(steady, over: at(0)...at(120))
+        #expect(unheld.last!.time < at(120))
+        let held = Watermark.points(steady, over: at(0)...at(120), time: \.time, value: \.value, holding: 5)
+        #expect(held.dropLast() == unheld[...])
+        #expect(held.last == WatermarkPoint(time: at(120), value: unheld.last!.value, run: unheld.last!.run))
+    }
+
+    @Test("A point alone in its run isn't held, so it keeps its dot (#776)")
+    func lonePointIsNotHeld() {
+        // A sensor waking after a silence longer than `gapSeconds`: its first reading is a run of its own.
+        let woken = readings([0, 1, 2, 200]) { Double($0) }
+        let unheld = points(woken, over: at(0)...at(202))
+        let held = Watermark.points(woken, over: at(0)...at(202), time: \.time, value: \.value, holding: 5)
+        #expect(held == unheld)
+        #expect(held.lonePoints.last == unheld.last)
+    }
+
     @Test("Readings outside the window are left out")
     func dropsReadingsOutsideWindow() {
         let points = points(readings([0, 50, 100]) { Double($0) }, over: at(10)...at(90))
@@ -142,6 +178,7 @@ struct WatermarkTests {
             CadenceSample(time: start.addingTimeInterval(Double($0)), rpm: stop.contains($0) ? 0 : 85)
         }
 
+        state.refreshWatermarks()
         let window = try #require(state.watermarkWindow)
         #expect(window == start...start.addingTimeInterval(3_600))
 

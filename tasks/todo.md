@@ -5024,3 +5024,67 @@ Trace "Route Map" (S19 pinch, about 20–38 s) against the #347 baseline:
 - The baseline never showed arrows. With them showing, each step removes and re-adds every arrow overlay, and
   MapKit re-checks terrain and the Apple logo per overlay: 1.6 s of 2.1 s of map-content work. Filed as #780.
 - The `@Observable` box fallback wouldn't help: the cost is MapKit's overlay churn, not SwiftUI body updates.
+## #776 — Chart widgets redraw on every sample from any sensor
+
+### Plan
+
+The watermark inputs become stored state, written once a second instead of being worked out on every read. A chart
+widget then observes only those stored values, not the raw sample arrays, so its chart redraws once a second. The big
+numbers still update at the sensor's rate.
+
+- [x] **State** (`ActiveRideFeature.State`): `watermarkWindow`, `speedWatermark`, `cadenceWatermark`, `hrWatermark`
+      and `altitudeWatermark` change from computed to stored (`private(set)`). Same names, so the widget call sites
+      don't change. A `mutating func refreshWatermarks()` recomputes all five from the samples, as the computed
+      properties do today, and writes only what changed, so an unchanged value doesn't notify observers.
+- [x] **W2 and the speed gauge** (`AverageSpeedDashboardWidget`, `SpeedGaugeDashboardWidget`): their bodies run
+      `plottedSeries(speed:average:)` on the raw `speedSamples`, so they redraw at the sensor's rate too. They get stored
+      `averageSpeedChartSpeed` / `averageSpeedChartAverage`, refreshed by the same call. *(Included: Brian,
+      2026-12-20.)*
+- [x] **When it refreshes**: in a last `Reduce` after the existing `.onChange`s, on `.elapsedTick` and
+      `.watermarksSeeded`. It goes last so that second's altitude sample is in, and it runs *before* the
+      `recordingState == .active` guard takes effect. While paused, the timer keeps running and sensors keep reading,
+      so the charts keep moving as they do today.
+- [x] **Previews and catalog**: `AddWidgetSheet`'s sample state (line ~210) sets the samples directly. It calls
+      `refreshWatermarks()`, or the catalog previews and the AddWidgetSheet snapshot would draw empty charts.
+- [ ] **Tests**:
+  - [x] New reducer tests (`ChartRefreshTests`): speed, cadence, HR or altitude samples arriving between ticks leave the stored watermarks
+    unchanged; the next `.elapsedTick` advances them; the result equals today's `Watermark.points` over the shared
+    window; and they keep moving while paused.
+  - `WatermarkSeedTests` (reads `watermarkWindow` after seeding) should pass as it is.
+  - [x] Exhaustive `TestStore` tests that tick with samples present add `$0.refreshWatermarks()` to that tick's
+    assertion. About 100 `.elapsedTick` sends across 8 suites; most have no samples, so nothing changes for them.
+- [ ] **Verify** (tests done; device check and trace still to do):
+  - Widget snapshot tests (the views take the arrays directly, so they shouldn't change), the `AddWidgetSheet`
+    catalog snapshot, and then the full `CyclometerTests` (shared path).
+  - A SwiftUI-template trace: history charts at about once a second; `HeroNumber` still at the sensor's rate.
+
+Not changing: full-resolution samples, metrics, the sheets' charts (they read the samples and are open only on
+demand), `Watermark.points` / `.window`, and the one shared window (#350).
+
+### Review
+
+- Full `CyclometerTests`: 3,365 passed, 8 failed, all from the change, none a regression:
+  - 5 exhaustive `ActiveRideFeatureTimerTests` (their ticks change `averageSpeedSamples`, so W2's stored series
+    moves): `$0.refreshWatermarks()` added.
+  - `WatermarkTests.sleepingSensorLinesUpWithSpeed` and `HeartRateMetricsTests.watermarkIsBucketed` set samples and
+    read a watermark directly: they now refresh first.
+  - `aNewSampleDoesNotRerenderRouteElevationOnARoute` expected a bare altitude sample to redraw W17, which is what
+    #776 removes. It now uses a sample plus the tick's refresh, and a new `aSampleBetweenTicksDoesNotRerenderElevation`
+    pins the new behaviour at widget level.
+- Rerun of those suites plus `ChartRefreshTests`: 65 passed. The `AddWidgetSheet` catalog snapshots passed unchanged.
+- Still to do: Brian's device check, and a SwiftUI-template trace to confirm the charts redraw about once a second.
+
+### Follow-up: W1's chart moved in two steps (Quick Ride trace, 2026-12-20)
+
+Brian saw the speed chart slide left, then fill in the next second. The trace has `SpeedHistoryChart` redrawing once a
+second (89 bodies in ~90 s), so it was the data, not two redraws. The window ends at the tick (altitude is sampled
+on it), but speed readings land anywhere in the second and some seconds bring none. In such a second the line
+stopped a second short of the edge, and the next tick closed the gap. Before #776 the fill came mid-second with the
+reading, so it blended in.
+
+- [x] `Watermark.points(…, holding:)`: while the newest reading is still on screen, the line runs flat to the window's
+      end. Speed and cadence hold `staleDataWindow` (5 s), heart rate `hrHoldWindow` (5 s); altitude needs none.
+- [x] W2's speed line held the same way, so it reaches the tick's average.
+- [x] Tests: `WatermarkTests.holdReachesTheEnd`, `ChartRefreshTests.heldReadingReachesTheEdge` and
+      `staleReadingIsNotHeld`; the `ChartRefreshTests` helper's expected values hold too.
+- [x] Brian checked it on device; full `CyclometerTests`: 3,377 passed, 0 failed.

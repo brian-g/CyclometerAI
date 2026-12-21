@@ -128,34 +128,71 @@ struct ActiveRideFeature {
         var heartRate = HeartRateFeature.State()
         /// The one time window W1, W4, W5 and W17/W18 plot their watermarks over, so their traces line
         /// up: a stop sits at the same x in each, whichever sensors kept reading through it.
-        var watermarkWindow: ClosedRange<Date>? {
-            Watermark.window(
+        ///
+        /// It and the chart series below are stored, refreshed once a second by `refreshWatermarks()`
+        /// (#776). Worked out on each read, they made every chart widget observe all four sensors'
+        /// samples, so each chart redrew on every reading from any sensor.
+        private(set) var watermarkWindow: ClosedRange<Date>?
+        /// W1's watermark (m/s).
+        private(set) var speedWatermark: [WatermarkPoint] = []
+        /// W5's watermark (rpm).
+        private(set) var cadenceWatermark: [WatermarkPoint] = []
+        /// W4's watermark (bpm).
+        private(set) var hrWatermark: [WatermarkPoint] = []
+        /// W17's and W18's watermark (metres).
+        private(set) var altitudeWatermark: [WatermarkPoint] = []
+        /// W2's chart, which the speed gauge draws too: speed and the average trend
+        /// (`AverageSpeedDashboardWidget.plottedSeries`).
+        private(set) var averageSpeedChartSpeed: [SpeedSample] = []
+        private(set) var averageSpeedChartAverage: [SpeedSample] = []
+
+        /// Recomputes the charts' inputs from the samples. Writes only what changed: an equal array
+        /// written back still notifies its observers, which would redraw the chart anyway.
+        mutating func refreshWatermarks() {
+            let window = Watermark.window(
                 oldest: [speed.speedSamples.first?.time, cadence.cadenceSamples.first?.time,
                          heartRate.hrSamples.first?.time, altitudeSamples.first?.time],
                 newest: [speed.speedSamples.last?.time, cadence.cadenceSamples.last?.time,
                          heartRate.hrSamples.last?.time, altitudeSamples.last?.time],
                 span: SpeedFeature.historyWindow
             )
-        }
-        /// W1's watermark (m/s).
-        var speedWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(speed.speedSamples, over: window, time: \.time, value: \.mps)
-        }
-        /// W5's watermark (rpm).
-        var cadenceWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(cadence.cadenceSamples, over: window, time: \.time, value: \.rpm)
-        }
-        /// W4's watermark (bpm).
-        var hrWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(heartRate.hrSamples, over: window, time: \.time) { Double($0.bpm) }
-        }
-        /// W17's and W18's watermark (metres).
-        var altitudeWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(altitudeSamples, over: window, time: \.time, value: \.meters)
+            if watermarkWindow != window { watermarkWindow = window }
+
+            // Each line held to the window's end for as long as its number stays on screen. Altitude
+            // needs none: it is sampled on the tick, which is where the window ends. Speed's number
+            // says itself whether it is on screen: BLE's watchdog swaps it for GPS or clears it, and a
+            // GPS speed stays until the next fix however long that takes (#383), so no timer can match it.
+            let speedHold: TimeInterval? = speed.speedMPS == nil ? nil : .infinity
+            let cadenceHold = TimeInterval(CadenceFeature.staleDataWindow.components.seconds)
+            func points<Sample>(
+                _ samples: [Sample], time: (Sample) -> Date, holding hold: TimeInterval? = nil,
+                value: (Sample) -> Double
+            ) -> [WatermarkPoint] {
+                guard let window else { return [] }
+                return Watermark.points(samples, over: window, time: time, value: value, holding: hold)
+            }
+            let speedPoints = points(speed.speedSamples, time: \.time, holding: speedHold, value: \.mps)
+            if speedWatermark != speedPoints { speedWatermark = speedPoints }
+            let cadencePoints = points(cadence.cadenceSamples, time: \.time, holding: cadenceHold, value: \.rpm)
+            if cadenceWatermark != cadencePoints { cadenceWatermark = cadencePoints }
+            let hrPoints = points(heartRate.hrSamples, time: \.time, holding: HeartRateFeature.hrHoldWindow) {
+                Double($0.bpm)
+            }
+            if hrWatermark != hrPoints { hrWatermark = hrPoints }
+            let altitudePoints = points(altitudeSamples, time: \.time, value: \.meters)
+            if altitudeWatermark != altitudePoints { altitudeWatermark = altitudePoints }
+
+            let series = AverageSpeedDashboardWidget.plottedSeries(
+                speed: speed.speedSamples, average: averageSpeedSamples
+            )
+            // W2's speed held the same way, so it reaches the tick's average rather than trailing it.
+            var chartSpeed = series.speed
+            if let window, let speedHold, let tip = chartSpeed.last, tip.time < window.upperBound,
+               Watermark.isHeld(speed.speedSamples.last?.time, at: window.upperBound, for: speedHold) {
+                chartSpeed.append(SpeedSample(time: window.upperBound, mps: tip.mps))
+            }
+            if averageSpeedChartSpeed != chartSpeed { averageSpeedChartSpeed = chartSpeed }
+            if averageSpeedChartAverage != series.average { averageSpeedChartAverage = series.average }
         }
         var cadence = CadenceFeature.State()
         var distanceMeters: Double = 0
@@ -1237,6 +1274,18 @@ struct ActiveRideFeature {
             }
         }
         .ifLet(\.$finishAlert, action: \.finishAlert)
+        // The charts' inputs, once a second rather than on every reading (#776). After the ride's own
+        // `Reduce`, so this second's altitude sample is in; and on every tick, paused or not, since the
+        // sensors keep reading through a pause and the charts keep moving with them.
+        Reduce { state, action in
+            switch action {
+            case .elapsedTick, .watermarksSeeded:
+                state.refreshWatermarks()
+            default:
+                break
+            }
+            return .none
+        }
         // Last, so it reads each tick's values once the ride has applied them (#308).
         LiveActivityFeature()
     }

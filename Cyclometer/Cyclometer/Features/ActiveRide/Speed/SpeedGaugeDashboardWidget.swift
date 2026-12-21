@@ -12,14 +12,11 @@ struct SpeedGaugeDashboardWidget: DashboardWidget {
     let store: StoreOf<ActiveRideFeature>
 
     var body: some View {
-        // W2's series, since the gauge draws W2's chart behind it.
-        let series = AverageSpeedDashboardWidget.plottedSeries(
-            speed: store.speed.speedSamples, average: store.averageSpeedSamples
-        )
         SpeedGaugeWidget(
             speed: store.speed.speedMPS,
-            speedHistory: series.speed,
-            averageHistory: series.average,
+            // W2's series, since the gauge draws W2's chart behind it.
+            speedHistory: store.averageSpeedChartSpeed,
+            averageHistory: store.averageSpeedChartAverage,
             distance: store.distanceMeters,
             elapsed: store.elapsedSeconds,
             averageSpeed: store.averageSpeedMPS,

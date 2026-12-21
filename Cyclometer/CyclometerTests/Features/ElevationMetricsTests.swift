@@ -132,9 +132,20 @@ struct ElevationDashboardWidgetTests {
         #expect(try !invalidates({ DescentDashboardWidget(size: .oneByOne, store: $0) }, climb))
     }
 
+    /// A second's sample and the tick's chart refresh after it (#776).
+    private let newSecond: (inout ActiveRideFeature.State) -> Void = {
+        $0.altitudeSamples.append(AltitudeSample(time: .now, meters: 280))
+        $0.refreshWatermarks()
+    }
+
     /// With a route profile in hand, the ride's own history is W17's, not W18's.
     @Test func aNewSampleDoesNotRerenderRouteElevationOnARoute() throws {
-        #expect(try !invalidates({ RouteElevationDashboardWidget(size: .twoByOne, store: $0) }, newSample))
-        #expect(try invalidates({ ElevationDashboardWidget(size: .twoByOne, store: $0) }, newSample))
+        #expect(try !invalidates({ RouteElevationDashboardWidget(size: .twoByOne, store: $0) }, newSecond))
+        #expect(try invalidates({ ElevationDashboardWidget(size: .twoByOne, store: $0) }, newSecond))
+    }
+
+    /// W17's chart waits for the tick: a sample alone leaves it as it was (#776).
+    @Test func aSampleBetweenTicksDoesNotRerenderElevation() throws {
+        #expect(try !invalidates({ ElevationDashboardWidget(size: .twoByOne, store: $0) }, newSample))
     }
 }
