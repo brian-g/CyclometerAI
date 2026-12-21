@@ -5113,3 +5113,6 @@ The Varia sends ~8 frames a second even with an empty road, and each one ran `.r
 - Not tested at the effect level: the two-line `guard` wiring the throttle into the `.task` radar loop. The throttle
   and the detector are each tested, and the replay test runs them together.
 - Still to do: Brian's Time Profiler capture against the 4.9 s / 12 min baseline.
+- `/code-review`: fixed a clock set back holding empty frames (negative gap now counts as time passed). Declined: the
+  throttle confirms a pass ~0.1–0.4 s later, which slightly widens the existing window in which a newly picked-up car
+  reuses a departed car's slot and the two merge into one pass. The cause is slot reuse in `VariaRadarClient`.
