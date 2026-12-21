@@ -50,6 +50,19 @@ struct RadarFrameThrottleTests {
         let results = Self.sent([[], [], [], [Self.vehicle]], through: &throttle)
         #expect(results == [true, false, false, true])
     }
+
+    @Test("An empty frame after the wall clock is set back goes through, rather than waiting for the clock to catch up")
+    func emptyFrameAfterClockSetBackIsSent() {
+        var throttle = RadarFrameThrottle()
+        let setBack = Self.start.addingTimeInterval(-3600)
+        let results = [
+            throttle.shouldSend([], at: Self.start),
+            throttle.shouldSend([], at: setBack),
+            // Throttled again from the new clock.
+            throttle.shouldSend([], at: setBack.addingTimeInterval(Self.frameSpacing)),
+        ]
+        #expect(results == [true, true, false])
+    }
 }
 
 /// A radar frame equal to the last doesn't redraw `RadarLane` (#775). The reducer writes

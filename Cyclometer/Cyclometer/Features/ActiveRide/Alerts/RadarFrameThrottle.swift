@@ -24,12 +24,16 @@ struct RadarFrameThrottle {
     private var lastEmptySentAt: Date?
 
     /// Whether to send `targets`, which arrived at `now`, to the store.
+    ///
+    /// A wall clock set back gives a negative gap, and that frame still goes through: waiting for
+    /// the clock to catch up would hold every empty frame back for as long as it was set back.
     mutating func shouldSend(_ targets: [RadarTarget], at now: Date) -> Bool {
         guard targets.isEmpty else {
             lastEmptySentAt = nil
             return true
         }
-        if let lastEmptySentAt, now.timeIntervalSince(lastEmptySentAt) < Self.emptyFrameInterval {
+        if let lastEmptySentAt,
+           (0..<Self.emptyFrameInterval).contains(now.timeIntervalSince(lastEmptySentAt)) {
             return false
         }
         lastEmptySentAt = now
