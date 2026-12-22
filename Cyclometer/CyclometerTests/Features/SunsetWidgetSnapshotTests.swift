@@ -4,6 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// #462 — W21 Sunset.
+@MainActor
 final class SunsetWidgetSnapshotTests: XCTestCase {
 
     // Grid slot a 1×1 receives: half-width single row, 196×96.

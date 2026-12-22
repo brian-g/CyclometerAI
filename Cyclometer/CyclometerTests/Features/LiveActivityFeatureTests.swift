@@ -454,12 +454,14 @@ struct LiveActivityFeatureTests {
         let calls = LockIsolated<[Call]>([])
         let clock = TestClock()
         let store = Self.makeAppStore(clock: clock, calls: calls)
+        store.dependencies.persistenceClient.finalizeRide = { _, _, _, _, _ in }
 
         await store.send(.activeRide(.task))
         await store.receive(\.activeRide.liveActivity.started)
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         #expect(store.state.activeRide == nil)
         await expectEventually("the activity ended") { calls.value.last == .end }
 
@@ -473,6 +475,7 @@ struct LiveActivityFeatureTests {
     func finishCancelsTheWait() async {
         let calls = LockIsolated<[Call]>([])
         let store = Self.makeAppStore(clock: TestClock(), calls: calls)
+        store.dependencies.persistenceClient.finalizeRide = { _, _, _, _, _ in }
         let cancelled = LockIsolated<Bool?>(nil)
         store.dependencies.liveActivityClient.ended = {
             cancelled.setValue(false)
@@ -490,6 +493,7 @@ struct LiveActivityFeatureTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         await expectEventually("the wait cancelled") { cancelled.value == true }
     }
 

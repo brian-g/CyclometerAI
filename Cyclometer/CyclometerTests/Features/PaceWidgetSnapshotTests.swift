@@ -3,6 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import Cyclometer
 
+@MainActor
 final class PaceWidgetSnapshotTests: XCTestCase {
 
     // Grid slot W11 receives in the factory default: half-width single row, 196×96.

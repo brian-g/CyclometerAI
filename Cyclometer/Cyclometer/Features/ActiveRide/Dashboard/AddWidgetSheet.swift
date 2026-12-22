@@ -204,9 +204,7 @@ extension ActiveRideFeature.State {
         var state = Self(
             recordingState: .active,
             elapsedSeconds: 2340,
-            heartRateBPM: 155,
-            hrZone: 4,
-            isHRPaired: true,
+            heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
             cadence: CadenceFeature.State(cadenceRPM: 87, pedalingSampleCount: 120, cadenceSum: 10_200, maxCadenceRPM: 102),
             distanceMeters: 12300,
             speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps, speedSamples: SpeedSample.sampleHour),
@@ -215,11 +213,11 @@ extension ActiveRideFeature.State {
             averageSpeedSamples: SpeedSample.sampleHourAverage
         )
         // W4's watermark and Avg/Max, and W12's time in zone (#145).
-        state.hrSamples = HeartRateSample.sampleHour
-        state.hrSampleCount = HeartRateSample.sampleHour.count
-        state.hrSampleSum = HeartRateSample.sampleHour.reduce(0) { $0 + Double($1.bpm) }
-        state.maxHeartRateBPM = HeartRateSample.sampleHour.map(\.bpm).max() ?? 0
-        state.hrSecondsTally = HeartRateSecondsTally(secondsByBPM: [125: 300, 145: 840, 157: 720, 168: 420, 180: 60])
+        state.heartRate.hrSamples = HeartRateSample.sampleHour
+        state.heartRate.hrSampleCount = HeartRateSample.sampleHour.count
+        state.heartRate.hrSampleSum = HeartRateSample.sampleHour.reduce(0) { $0 + Double($1.bpm) }
+        state.heartRate.maxHeartRateBPM = HeartRateSample.sampleHour.map(\.bpm).max() ?? 0
+        state.heartRate.hrSecondsTally = HeartRateSecondsTally(secondsByBPM: [125: 300, 145: 840, 157: 720, 168: 420, 180: 60])
         // W14–W17's readings and watermark (#387): the sample hour at 200 m a minute.
         state.altitudeSamples = AltitudeSample.sampleHour
         for (minute, sample) in AltitudeSample.sampleHour.enumerated() {
@@ -240,6 +238,8 @@ extension ActiveRideFeature.State {
         // forecast's age against the clock.
         state.weather.forecast = .fixture(at: .now)
         state.weather.course = 90
+        // The charts' inputs, as a ride's tick refreshes them (#776).
+        state.refreshWatermarks()
         return state
     }
 }
@@ -270,6 +270,7 @@ extension SpeedSample {
 
 // MARK: - Previews
 
+@MainActor
 private func addWidgetPreviewStore(
     collapsed: Set<WidgetCategory> = [],
     pairedRoles: [SensorRole] = SensorRole.allCases

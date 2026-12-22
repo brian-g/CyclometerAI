@@ -220,6 +220,7 @@ private struct ConnectWithStravaButton: View {
 
 // MARK: - Previews
 
+@MainActor
 private func previewStore(
     account: ConnectedService?,
     athlete: StravaAthlete? = nil,

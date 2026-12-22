@@ -113,7 +113,7 @@ struct WatermarkSeedTests {
         state.speed.speedSamples = [SpeedSample(time: liveTime, mps: 7)]
         state.averageSpeedSamples = [SpeedSample(time: liveTime, mps: 6.5)]
         state.cadence.cadenceSamples = [CadenceSample(time: liveTime, rpm: 88)]
-        state.hrSamples = [HeartRateSample(time: liveTime, bpm: 145)]
+        state.heartRate.hrSamples = [HeartRateSample(time: liveTime, bpm: 145)]
         state.altitudeSamples = [AltitudeSample(time: liveTime, meters: 193)]
         let store = TestStore(initialState: state) {
             ActiveRideFeature()
@@ -134,7 +134,7 @@ struct WatermarkSeedTests {
         #expect(store.state.speed.speedSamples == [Self.sample(20, 4), Self.sample(10, 8), SpeedSample(time: liveTime, mps: 7)])
         #expect(store.state.averageSpeedSamples == [Self.sample(20, 4), Self.sample(10, 6), SpeedSample(time: liveTime, mps: 6.5)])
         #expect(store.state.cadence.cadenceSamples.map(\.rpm) == [80, 90, 88])
-        #expect(store.state.hrSamples.map(\.bpm) == [130, 140, 145])
+        #expect(store.state.heartRate.hrSamples.map(\.bpm) == [130, 140, 145])
         #expect(store.state.altitudeSamples.map(\.meters) == [190, 192, 193])
         // The point of seeding them together: one window, starting at the saved track's first point.
         #expect(store.state.watermarkWindow?.lowerBound == Self.time(20))

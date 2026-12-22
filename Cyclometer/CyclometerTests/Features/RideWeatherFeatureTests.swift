@@ -10,7 +10,7 @@ import Testing
 @Suite("RideWeatherFeature")
 struct RideWeatherFeatureTests {
 
-    private static let start = Date(timeIntervalSince1970: 1_000_000)
+    private nonisolated static let start = Date(timeIntervalSince1970: 1_000_000)
 
     private static func fix(heading: Double = 192, speed: Double = 8.5) -> LocationUpdate {
         LocationUpdate(

@@ -97,6 +97,10 @@ final class Ride {
         set { column("weatherData").write(newValue.isEmpty ? nil : newValue, over: weatherData) { weatherData = $0 } }
     }
 
+    /// S15's paragraph about that weather from the on-device model (#651), number-free
+    /// (`OnDeviceNarrative.validated`). Written the first time S15 shows a ride with weather.
+    var weatherNarrative: String?
+
     // MARK: - Map Thumbnail (#177)
     // S14's row image, rendered once after the ride ends (`RideMapThumbnail.backfill`, which
     // also retries at launch) so the list never stands up a live Map per row. PNG, one per

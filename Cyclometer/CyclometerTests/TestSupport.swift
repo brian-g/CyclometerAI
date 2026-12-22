@@ -178,7 +178,8 @@ private func openStoreFiles(at url: URL) -> [String] {
     var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
     return (0..<getdtablesize()).compactMap { descriptor in
         guard fcntl(descriptor, F_GETPATH, &path) != -1 else { return nil }
-        let open = URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath().path
+        let open = URL(fileURLWithFileSystemRepresentation: path, isDirectory: false, relativeTo: nil)
+            .resolvingSymlinksInPath().path
         guard prefixes.contains(where: open.hasPrefix) else { return nil }
         return (open as NSString).lastPathComponent
     }
@@ -259,6 +260,8 @@ func allowStrayCallsToLand() async {
 /// window a BLE client has after deciding under its lock and before the call lands. The CSC
 /// suite holds a `connect` there (a ladder rung or `setRoles` racing a slot change); the scan
 /// ordering tests hold a `stopScanning` (#586). Unarmed it passes every call straight through.
+///
+/// `@unchecked Sendable`: `lock` guards `armed`, `opened` and `held`; the rest are Sendable `let`s.
 final class CallGate: @unchecked Sendable {
     private let lock = NSLock()
     private var armed = false

@@ -21,7 +21,7 @@ struct SettingsView: View {
 }
 
 /// The Settings tab's stack, driven by `SettingsFeature.path` so S12.1's Disconnect can pop it
-/// (#629). Shaped like `RidesNavigationStack`.
+/// (#629). Shaped like the detail-column stacks of `RidesSplitView` and `RoutesSplitView`.
 struct SettingsNavigationStack: View {
     @Bindable var store: StoreOf<SettingsFeature>
     /// Hides Start Ride while a ride records, as every tab does.
@@ -145,6 +145,7 @@ private struct ZonesSection: View {
                     title: "HR Zones",
                     unit: "bpm",
                     colors: HeartRateZone.allCases.map { .hrZone($0.rawValue) },
+                    widths: store.hrZoneScaleWidths,
                     boundaries: store.hrZoneScaleBoundaries,
                     spokenZones: store.hrZoneRows.map { "\($0.displayName), \($0.rangeText)" }
                 )
@@ -156,6 +157,7 @@ private struct ZonesSection: View {
                     title: "Cadence Zones",
                     unit: "rpm",
                     colors: CadenceZone.allCases.map(\.color),
+                    widths: store.cadenceZoneScaleWidths,
                     boundaries: store.cadenceZoneScaleBoundaries,
                     spokenZones: store.cadenceZoneRows.map { "\($0.displayName), \($0.rangeText)" }
                 )
@@ -170,13 +172,14 @@ private struct ZoneSummaryRow: View {
     let title: LocalizedStringKey
     let unit: LocalizedStringKey
     let colors: [Color]
+    let widths: [Double]
     let boundaries: [String]
     let spokenZones: [String]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             LabeledContent(title) { Text(unit) }
-            ZoneScale(colors: colors, boundaries: boundaries)
+            ZoneScale(colors: colors, widths: widths, boundaries: boundaries)
         }
         .padding(.vertical, Spacing.xs)
         .accessibilityElement(children: .ignore)
@@ -214,14 +217,14 @@ struct HRZonesView: View {
                 ForEach(store.hrZoneRows) { row in
                     if row.isSteppable {
                         Stepper {
-                            LabeledContent(row.displayName, value: row.rangeText)
+                            ZoneEditorRowLabel(color: .hrZone(row.zone.rawValue), name: row.displayName, range: row.rangeText)
                         } onIncrement: {
                             store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: 1))
                         } onDecrement: {
                             store.send(.hrZoneBoundaryStepped(zone: row.zone, delta: -1))
                         }
                     } else {
-                        LabeledContent(row.displayName, value: row.rangeText)
+                        ZoneEditorRowLabel(color: .hrZone(row.zone.rawValue), name: row.displayName, range: row.rangeText)
                     }
                 }
                 Button("Reset HR Zones to Defaults") {
@@ -245,6 +248,25 @@ struct HRZonesView: View {
     }
 }
 
+/// A zone page's row (#753): the zone's colour dot, keying it to the charts' bands and the sheets'
+/// rows, then its name, with its range trailing. The dot is decorative: VoiceOver reads the name.
+private struct ZoneEditorRowLabel: View {
+    let color: Color
+    let name: String
+    let range: String
+
+    var body: some View {
+        LabeledContent {
+            Text(range)
+        } label: {
+            HStack(spacing: Spacing.sm) {
+                ZoneDot(color: color)
+                Text(name)
+            }
+        }
+    }
+}
+
 /// The cadence zones editor (#79, #714), pushed from S12: what S12's Cadence Zones section held before.
 struct CadenceZonesView: View {
     let store: StoreOf<SettingsFeature>
@@ -255,14 +277,14 @@ struct CadenceZonesView: View {
                 ForEach(store.cadenceZoneRows) { row in
                     if row.isSteppable {
                         Stepper {
-                            LabeledContent(row.displayName, value: row.rangeText)
+                            ZoneEditorRowLabel(color: row.zone.color, name: row.displayName, range: row.rangeText)
                         } onIncrement: {
                             store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: 1))
                         } onDecrement: {
                             store.send(.cadenceZoneBoundaryStepped(zone: row.zone, delta: -1))
                         }
                     } else {
-                        LabeledContent(row.displayName, value: row.rangeText)
+                        ZoneEditorRowLabel(color: row.zone.color, name: row.displayName, range: row.rangeText)
                     }
                 }
                 Button("Reset Cadence Zones to Defaults") {
@@ -324,6 +346,7 @@ private struct AboutSection: View {
 // HealthKit and ActivityKit are stubbed: neither has a `previewValue`, and `.task` reads both.
 // The CSC client is too: committing a circumference pushes it to the sensor. And the screen
 // client: dragging the Auto-dim slider sets the backlight.
+@MainActor
 private func previewStore(
     isSystemLiveActivityEnabled: Bool = true,
     isAutoDimEnabled: Bool = true,

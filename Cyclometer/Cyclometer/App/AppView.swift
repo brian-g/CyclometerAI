@@ -4,6 +4,8 @@ import ComposableArchitecture
 struct AppView: View {
     @Bindable var store: StoreOf<AppFeature>
     @Environment(\.scenePhase) private var scenePhase
+    /// Regular on a wide display, such as an open iPhone Duo (#747).
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// The dashboard zooms out of the ride accessory and collapses back into it (#333).
     @Namespace private var dashboardZoom
 
@@ -34,9 +36,9 @@ struct AppView: View {
             TabView(selection: $store.selectedTab.sending(\.tabSelected)) {
                 
                 // ── Rides ────────────────────────────────────────────────────────
-                // Brings its own stack, driven by `RidesFeature.path`, so a row pushes S15 as
-                // reducer state (#251) — the Routes tab's arrangement.
-                RidesNavigationStack(
+                // Brings its own split view (#747): S15 opens as reducer state, beside the list on a
+                // wide display and pushed over it on a narrow one (#251) — the Routes tab's arrangement.
+                RidesSplitView(
                     store: store.scope(state: \.rides, action: \.rides),
                     isStartRideHidden: store.activeRide != nil,
                     onStartRide: { store.send(.startRideButtonTapped) }
@@ -45,11 +47,11 @@ struct AppView: View {
                 .tag(AppFeature.Tab.rides)
                 
                 // ── Routes ───────────────────────────────────────────────────────
-                // Brings its own stack, driven by `RoutesFeature.path`, so a row pushes S20 as
-                // reducer state (#195). Start Ride is passed in rather than layered on from
+                // Brings its own split view (#747): S20 opens as reducer state, beside the list on a
+                // wide display and pushed over it on a narrow one (#195). Start Ride is passed in rather than layered on from
                 // here: this screen has toolbar items of its own, and an ancestor's item would
                 // sort ahead of them.
-                RoutesNavigationStack(
+                RoutesSplitView(
                     store: store.scope(state: \.routes, action: \.routes),
                     isStartRideHidden: store.activeRide != nil,
                     onStartRide: { store.send(.startRideButtonTapped) }
@@ -79,6 +81,9 @@ struct AppView: View {
                     .matchedTransitionSource(id: DashboardZoom.sourceID, in: dashboardZoom)
                 }
             }
+            // One Start Ride for every tab: the glyph alone where Rides and Routes sit in a
+            // narrow column beside their detail (#747).
+            .environment(\.isStartRideIconOnly, horizontalSizeClass == .regular)
             .tabBarMinimizeBehavior(.onScrollDown)
             .tint(.cyPrimary)
             .tabViewStyle(.tabBarOnly)
@@ -203,9 +208,7 @@ private struct ActiveRideAccessory: View {
                     activeRide: ActiveRideFeature.State(
                         recordingState: .active,
                         elapsedSeconds: 2340,
-                        heartRateBPM: 155,
-                        hrZone: 4,
-                        isHRPaired: true,
+                        heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
                         cadence: CadenceFeature.State(cadenceRPM: 87),
                         distanceMeters: 12300,
                         speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),

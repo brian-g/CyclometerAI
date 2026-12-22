@@ -162,12 +162,13 @@ struct RoutesView: View {
     /// it takes the list's insets, sticks to the top while the rows scroll under it, and
     /// appearing costs the list nothing.
     private func routeList(_ routes: [RouteSummary]) -> some View {
-        List {
+        // Selection opens the route in the detail column (#747), as `RidesView`'s list does.
+        List(selection: $store.selectedRouteID.sending(\.selectionChanged)) {
             Section {
                 ForEach(routes) { route in
                     // Seeded with the summary the row already holds, so S20 has its name,
                     // distance and climb from its first frame and reads only the geometry.
-                    NavigationLink(state: RideRoutePath.State.route(RouteDetailFeature.State(summary: route))) {
+                    NavigationLink(value: route.id) {
                         RouteRow(route: route, thumbnail: store.thumbnails[route.id],
                                  unitSystem: store.unitSystem, isNew: store.newRouteIDs.contains(route.id))
                     }
@@ -307,13 +308,15 @@ struct RouteFilterButton: View {
     }
 }
 
-// MARK: - Navigation stack
+// MARK: - Split view
 
-/// The Routes tab's navigation stack: S19 at the root, S20 pushed as `RideRoutePath` state
-/// (#195), and S15 from S20's Previous Rides (#426). One definition for the app, the previews and the snapshot tests, because a
-/// `NavigationLink(state:)` row outside a store-powered stack reports an issue — a failure under
+/// The Routes tab (#747): S19 beside S20 on a wide display, such as an open iPhone Duo, and
+/// collapsed to one stack on a narrow one, where a row pushes S20 as it always has (#195). S20 is
+/// the root of the detail column's stack, and its Previous Rides push S15 over it (#426). One
+/// definition for the app, the previews and the snapshot tests, because S20's
+/// `NavigationLink(state:)` rows outside a store-powered stack report an issue — a failure under
 /// XCTest — and cannot push.
-struct RoutesNavigationStack: View {
+struct RoutesSplitView: View {
     @Bindable var store: StoreOf<RoutesFeature>
     /// Hides every way into the Start sheet while a ride records: S19's Start Ride and its row
     /// swipe, and S20's Use Route.
@@ -321,11 +324,37 @@ struct RoutesNavigationStack: View {
     var onStartRide: () -> Void = {}
 
     var body: some View {
-        NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+        // Both columns always (#747): with the sidebar toggle gone, a list the system hid could not
+        // come back, and side by side keeps the detail from sliding over it.
+        NavigationSplitView(columnVisibility: .constant(.all), preferredCompactColumn: compactColumn) {
             RoutesView(store: store, isStartRideHidden: isStartRideHidden, onStartRide: onStartRide)
-        } destination: { pathStore in
-            RideRoutePathView(store: pathStore, isUseRouteHidden: isStartRideHidden)
+                // The list keeps the whole column (#747): the system's sidebar toggle crowded this
+                // toolbar into overflow on an open iPhone Duo, and hiding the list has no use here.
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+                if let detailStore = store.scope(state: \.detail, action: \.detail.presented) {
+                    RouteDetailView(store: detailStore, isUseRouteHidden: isStartRideHidden)
+                        // A fresh S20 for each route picked, not the last one's view state.
+                        .id(detailStore.summary.id)
+                } else {
+                    ContentUnavailableView("Select a Route", systemImage: RouteLibrary.symbolName)
+                }
+            } destination: { pathStore in
+                RideRoutePathView(store: pathStore, isUseRouteHidden: isStartRideHidden)
+            }
         }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// Which column a narrow display shows: the detail while a route is open in it, so a Strava
+    /// row and Open Route push it too. SwiftUI sets it back to the sidebar as the rider leaves S20,
+    /// which closes it. A `Binding(get:set:)` because the setter turns a column into a selection.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { store.detail == nil ? .sidebar : .detail },
+            set: { if $0 == .sidebar { store.send(.selectionChanged(nil)) } }
+        )
     }
 }
 
@@ -646,8 +675,10 @@ private struct RoutesMapView: View {
                                     startTitle: route.name,
                                     arrows: arrowsByRoute[route.id] ?? .none,
                                     metersPerPoint: metersPerPoint)
-                } else {
-                    // Geometry arrives after the routes do, so a pin stands in until it lands.
+                } else if RouteMapContent.drawsFlags(atMetersPerPoint: metersPerPoint) {
+                    // Geometry arrives after the routes do, so a pin stands in until it lands —
+                    // only where the route's own flag would draw (#715), or a zoomed-out map
+                    // flashes pins that vanish as the geometry lands.
                     Marker(route.name, systemImage: "flag.fill",
                            coordinate: markerCoordinate(for: route))
                         .tint(.cyPrimary)
@@ -682,7 +713,8 @@ private struct RoutesMapView: View {
     }
 
     /// The route's first point once its polyline is loaded; until then the centre of the
-    /// bounding box `RouteSummary` already carries, so every route has a pin immediately.
+    /// bounding box `RouteSummary` already carries, so every route has a pin immediately once the
+    /// map is zoomed in far enough for flags.
     private func markerCoordinate(for route: RouteSummary) -> CLLocationCoordinate2D {
         if let first = polylines[route.id]?.first { return first.coordinate2D }
         let center = route.bounds.center
@@ -690,11 +722,11 @@ private struct RoutesMapView: View {
     }
 }
 
-/// Every preview hosts S19 in `RoutesNavigationStack`, as the app does. In this one a tapped row
+/// Every preview hosts S19 in `RoutesSplitView`, as the app does. In this one a tapped row
 /// pushes a fully loaded S20 — geometry for every route, and previous rides for "Summit Climb" —
 /// which is the quickest way to look at the route detail map, since no snapshot can pin it.
 #Preview("Routes — List") {
-    RoutesNavigationStack(store: Store(initialState: RoutesFeature.State()) {
+    RoutesSplitView(store: Store(initialState: RoutesFeature.State()) {
         RoutesFeature()
     } withDependencies: {
         $0.persistenceClient = .mock(
@@ -706,14 +738,14 @@ private struct RoutesMapView: View {
 }
 
 #Preview("Routes — Empty") {
-    RoutesNavigationStack(store: Store(initialState: RoutesFeature.State()) { RoutesFeature() })
+    RoutesSplitView(store: Store(initialState: RoutesFeature.State()) { RoutesFeature() })
 }
 
 /// Geometry included, so the map draws real polylines with their direction arrows and end
 /// flags rather than the bare pins a summary-only mock produces. "River Loop" is closed, which
 /// is the case `RouteMapContent` collapses to a single flag.
 #Preview("Routes — Map") {
-    RoutesNavigationStack(store: Store(initialState: RoutesFeature.State(showsMap: true)) {
+    RoutesSplitView(store: Store(initialState: RoutesFeature.State(showsMap: true)) {
         RoutesFeature()
     } withDependencies: {
         $0.persistenceClient = .mock(routes: RouteSummary.previewRoutes,
@@ -722,7 +754,7 @@ private struct RoutesMapView: View {
 }
 
 #Preview("Routes — Filtered list") {
-    RoutesNavigationStack(store: Store(
+    RoutesSplitView(store: Store(
         initialState: {
             var state = RoutesFeature.State()
             state.routes = RouteSummary.previewRoutes
@@ -752,6 +784,6 @@ private struct RoutesMapView: View {
         $storeStatus.withLock {
             $0 = PersistentStoreStatus(history: StoreFailure(storeURL: URL(filePath: "/dev/null"), reason: "preview"))
         }
-        return RoutesNavigationStack(store: Store(initialState: RoutesFeature.State()) { RoutesFeature() })
+        return RoutesSplitView(store: Store(initialState: RoutesFeature.State()) { RoutesFeature() })
     }
 }

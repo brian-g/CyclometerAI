@@ -93,12 +93,20 @@ struct CadenceZoneBoundaries: Codable, Equatable, Sendable {
         upperBound(of: zone).map { "\(lowerBound(of: zone))–\($0)" } ?? "\(lowerBound(of: zone))+"
     }
 
-    /// Half-open chart band for `zone`: Z1 runs from 0 so the chart has no unshaded strip, and
-    /// Z5 up to `ceiling`. Bounds are clamped to `ceiling`, so a low one can't invert a band.
-    func bandRange(for zone: CadenceZone, ceiling: Double) -> Range<Double> {
-        let lower = zone == .zone1 ? 0 : Double(lowerBound(of: zone))
-        let upper = upperBound(of: zone).map { Double($0 + 1) } ?? ceiling
-        return min(lower, ceiling)..<min(upper, ceiling)
+    /// W5's watermark scale (#766): from where Z1 is as tall as an average middle zone, up to the
+    /// ceiling.
+    var watermarkDomain: ClosedRange<Double> {
+        ZoneWatermarkScale.domain(zoneStarts: lowerBoundsRPM.map(Double.init), top: Double(Self.ceilingRPM))
+    }
+
+    /// Half-open chart band for `zone` on a chart plotting `domain`: Z1 runs from its bottom so the
+    /// chart has no unshaded strip, and Z5 up to its top. Bounds are clamped into `domain`, so a
+    /// boundary outside it can't invert a band.
+    func bandRange(for zone: CadenceZone, in domain: ClosedRange<Double>) -> Range<Double> {
+        let lower = zone == .zone1 ? domain.lowerBound : Double(lowerBound(of: zone))
+        let upper = upperBound(of: zone).map { Double($0 + 1) } ?? domain.upperBound
+        let clamp = { (value: Double) in min(max(value, domain.lowerBound), domain.upperBound) }
+        return clamp(lower)..<clamp(upper)
     }
 
     /// A copy with the boundary after `zone` moved by `delta` rpm, or nil when that would empty a

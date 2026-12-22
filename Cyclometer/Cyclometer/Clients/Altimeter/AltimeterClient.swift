@@ -68,8 +68,9 @@ extension DependencyValues {
 /// One stream's `CMAltimeter`. A manager per stream, not a shared one: unlike CoreLocation,
 /// Core Motion carries no app-wide delegate or authorization state to keep in one place.
 ///
-/// `@unchecked Sendable`: `CMAltimeter` isn't `Sendable`, and its start and stop calls are safe
-/// from any thread — Core Motion delivers on `queue`.
+/// `@unchecked Sendable`, guarded by hand (checked for #728): `barometerMeters` is only touched in
+/// the two handlers, which Core Motion runs on the serial `queue`. `CMAltimeter` isn't `Sendable`;
+/// its start calls run in `start`, and its stop calls wherever the stream is cancelled.
 private final class AltimeterSession: @unchecked Sendable {
     private let altimeter = CMAltimeter()
     /// The barometer's latest relative altitude, attached to each absolute reading. Both handlers

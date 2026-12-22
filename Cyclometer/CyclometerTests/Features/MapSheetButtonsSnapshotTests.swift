@@ -6,6 +6,7 @@ import SwiftUI
 /// #199: the map sheet's own controls, on the dashboard background. The map itself is not snapshotted:
 /// a live `Map` renders its tiles asynchronously, and the first render in a process differs from later
 /// ones (`RoutesMapCamera.swift`).
+@MainActor
 final class MapSheetButtonsSnapshotTests: XCTestCase {
 
     private let canvas: SwiftUISnapshotLayout = .fixed(width: 120, height: 120)

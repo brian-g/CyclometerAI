@@ -162,6 +162,21 @@ struct SettingsFeature {
             return rows.map { String($0.range.lowerBound) } + rows.suffix(1).map { String($0.range.upperBound) }
         }
 
+        /// How wide each zone is drawn on S12's HR Zones bar (#746): its count of whole bpm.
+        var hrZoneScaleWidths: [Double] {
+            hrZoneRows.map { Double($0.range.count) }
+        }
+
+        /// How wide each zone is drawn on S12's Cadence Zones bar (#746): its count of whole rpm.
+        /// Sprint has no top, so it is drawn as wide as Zone 4.
+        var cadenceZoneScaleWidths: [Double] {
+            let zones = preferences.cadenceZones
+            let bounded = CadenceZone.allCases.compactMap { zone in
+                zones.upperBound(of: zone).map { Double(max(0, $0 - zones.lowerBound(of: zone) + 1)) }
+            }
+            return bounded + bounded.suffix(1)
+        }
+
         /// The numbers under S12's Cadence Zones bar (#714): each zone's start. Sprint has no top,
         /// so its start reads "110+", as its row does.
         var cadenceZoneScaleBoundaries: [String] {
@@ -404,7 +419,11 @@ struct SettingsFeature {
                 state.$riderProfile.withLock { $0 = updated }
                 return .none
             case .hrZoneResetTapped:
-                state.$riderProfile.withLock { $0 = $0.resettingZoneBoundaries() }
+                state.$riderProfile.withLock { $0 = $0.resettingHRZones() }
+                // A half-typed resting or max would otherwise still fill its field over the
+                // Health placeholder the reset is meant to bring back.
+                state.restingOverrideDraft = nil
+                state.maxOverrideDraft = nil
                 return .none
             case .cadenceZoneBoundaryStepped(let zone, let delta):
                 // A refused step is a silent no-op, as `hrZoneBoundaryStepped`'s is.

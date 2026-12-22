@@ -5,6 +5,7 @@ import SwiftUI
 
 /// W4 Heart Rate (#145), built as W5 Cadence: the watermark on zone bands, the ▲ trend from
 /// Design.sketch "W4 - Heart Rate", and Avg/Max at 2×1.
+@MainActor
 final class HeartRateWidgetSnapshotTests: XCTestCase {
 
     // W4 grid slots: 2×1 = full row (393×96), 1×1 = half row (196×96).

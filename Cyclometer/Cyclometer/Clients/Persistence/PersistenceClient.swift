@@ -44,6 +44,8 @@ struct PersistenceClient: Sendable {
     /// `Documents/Rides/` (#546) — a rename's rewrite (#286). A no-op for a ride with no file,
     /// including one the rider deleted from Files.
     var replaceRideGPX: @Sendable (UUID, Data) async throws -> Void
+    /// Stores S15's on-device weather paragraph (#651).
+    var saveRideWeatherNarrative: @Sendable (UUID, String) async throws -> Void
     /// Stores S14's map thumbnail, light then dark, rendered after the ride ended (#177).
     var saveRideMapThumbnail: @Sendable (UUID, Data, Data) async throws -> Void
     /// Finished rides with no map thumbnail yet, newest first — what `RideMapThumbnail.backfill`
@@ -248,6 +250,7 @@ extension PersistenceClient: DependencyKey {
             },
             updateRideNotes: { try await stores.rideActor.updateRideNotes(id: $0, notes: $1) },
             replaceRideGPX: { try await stores.rideActor.replaceGPXFile(id: $0, contents: $1) },
+            saveRideWeatherNarrative: { try await stores.rideActor.saveWeatherNarrative(id: $0, narrative: $1) },
             saveRideMapThumbnail: { try await stores.rideActor.saveMapThumbnail(id: $0, light: $1, dark: $2) },
             fetchRideIdsMissingMapThumbnail: { try await stores.rideActor.rideIdsMissingMapThumbnail() },
             fetchRideMapThumbnail: { try await stores.rideActor.fetchMapThumbnail(id: $0) },
@@ -385,6 +388,8 @@ extension PersistenceClient: DependencyKey {
         searchIndexStamps: .userDefaults
     )
 
+    /// Inert, except that the ride-end, ride-delete and route-delete writes fail a test that
+    /// didn't stub them (#727): a silent no-op let a new write path go untested.
     static let testValue = PersistenceClient(
         flushTrackPoints: { _ in },
         fetchTrackPoints: { _ in [] },
@@ -392,11 +397,12 @@ extension PersistenceClient: DependencyKey {
         fetchRideStats: { _ in RideStats(averageSpeedMPS: 0, maxSpeedMPS: 0) },
         createRide: { _, _, _ in },
         updateRideSummary: { _ in },
-        finalizeRide: { _, _, _, _, _ in },
-        finalizeRideWithoutWorkout: { _, _, _ in },
+        finalizeRide: unimplemented("PersistenceClient.finalizeRide"),
+        finalizeRideWithoutWorkout: unimplemented("PersistenceClient.finalizeRideWithoutWorkout"),
         renameRide: { _, _ in },
         updateRideNotes: { _, _ in },
-        replaceRideGPX: { _, _ in },
+        replaceRideGPX: unimplemented("PersistenceClient.replaceRideGPX"),
+        saveRideWeatherNarrative: { _, _ in },
         saveRideMapThumbnail: { _, _, _ in },
         fetchRideIdsMissingMapThumbnail: { [] },
         fetchRideMapThumbnail: { _ in nil },
@@ -412,7 +418,7 @@ extension PersistenceClient: DependencyKey {
         fetchRidesWithStravaWork: { [] },
         appendVehiclePassEvents: { _ in },
         fetchVehiclePassEvents: { _ in [] },
-        deleteRide: { _ in },
+        deleteRide: unimplemented("PersistenceClient.deleteRide"),
         fetchRideGPXFileNames: { [] },
         fetchResumableRide: { nil },
         fetchRides: { [] },
@@ -422,7 +428,7 @@ extension PersistenceClient: DependencyKey {
         fetchRoutes: { [] },
         fetchRoute: { _ in nil },
         fetchRouteSummary: { _ in nil },
-        deleteRoute: { _ in },
+        deleteRoute: unimplemented("PersistenceClient.deleteRoute"),
         fetchRouteRides: { _ in [] },
         saveRouteSurface: { _, _ in },
         saveRouteNarrative: { _, _ in },

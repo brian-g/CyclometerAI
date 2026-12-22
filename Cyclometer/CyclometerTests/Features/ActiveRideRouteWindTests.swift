@@ -18,7 +18,8 @@ struct ActiveRideRouteWindTests {
                        route: Bool = true, forecast: Bool = true) throws -> ActiveRideFeature.State {
         var state = ActiveRideFeature.State(recordingState: .active)
         if route {
-            state.navigation.activeRoute = try #require(NavigationRoute(coordinates: Self.path, maneuvers: []))
+            let route = try #require(NavigationRoute(coordinates: Self.path, maneuvers: []))
+            state.navigation.activeRoute = route
             state.navigation.progressMeters = progress
             state.route = RouteReference(id: UUID(0), name: "Out")
         }

@@ -68,10 +68,10 @@ struct StartSheetPresentationTests {
         }
     }
 
-    private static let begun: [ScanCall] = [.begin(.speedCadence), .begin(.radar), .begin(.heartRate)]
-    private static let ended: [ScanCall] = [.end(.speedCadence), .end(.radar), .end(.heartRate)]
+    private nonisolated static let begun: [ScanCall] = [.begin(.speedCadence), .begin(.radar), .begin(.heartRate)]
+    private nonisolated static let ended: [ScanCall] = [.end(.speedCadence), .end(.radar), .end(.heartRate)]
     /// A ride starting tells CSC and radar before anything is released (#585).
-    private static let rideStarted: [ScanCall] = [.rideActive(.speedCadence, true), .rideActive(.radar, true)]
+    private nonisolated static let rideStarted: [ScanCall] = [.rideActive(.speedCadence, true), .rideActive(.radar, true)]
 
     /// Cancel, and the swipe-to-dismiss gesture, both arrive as `.dismiss`.
     @Test("Dismissing the sheet releases every scan it took")
@@ -246,12 +246,13 @@ struct StartSheetPresentationTests {
         await store.send(.activeRide(.pauseTapped))
         await store.send(.activeRide(.finishTapped))
         await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
         await expectEventually {
             log.value == Self.begun + Self.rideStarted + Self.ended
                 + [.rideActive(.speedCadence, false), .rideActive(.radar, false)]
         }
-        // The Rides tab's post-finish reload waits on a clock this test never advances.
-        await store.skipInFlightEffects()
+        // Nothing polls for the ride-end save any more (#725); whatever the save has left running.
+        await store.skipInFlightEffects(strict: false)
     }
 
     /// A double tap on Start Ride before the sheet covers the button. The second must not take a scan

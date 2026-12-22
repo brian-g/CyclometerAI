@@ -34,7 +34,7 @@ struct WeatherMap: View {
         MapReader { proxy in
             Map(initialPosition: .region(framing), interactionModes: [.pan, .zoom]) {
                 if route.count > 1 {
-                    RouteMapContent(coordinates: route)
+                    RouteMapContent(coordinates: route, metersPerPoint: metersPerPoint)
                     WindLayer(samples: routeWind, metersPerPoint: metersPerPoint)
                 } else if let reading, let visibleBounds {
                     WindLayer(reading: reading, at: WindSampling.field(in: visibleBounds), metersPerPoint: metersPerPoint)

@@ -197,8 +197,11 @@ struct HeroNumber<Label: View>: View {
             case .baseline:
                 accessory.offset(y: -offset)
             case .capCenter:
+                // Read here, not in the guide: the guide's closure is `Sendable`, and `capHeight`
+                // is main-actor (#728).
+                let halfCap = capHeight / 2
                 accessory
-                    .alignmentGuide(.lastTextBaseline) { $0[VerticalAlignment.center] + capHeight / 2 }
+                    .alignmentGuide(.lastTextBaseline) { $0[VerticalAlignment.center] + halfCap }
                     .offset(y: -offset)
             }
         }

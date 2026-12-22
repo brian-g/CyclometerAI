@@ -19,7 +19,7 @@ struct RideEndAudioTests {
             averageCadenceRPM: nil, maxCadenceRPM: nil, vehiclePassCount: 0
         )
         let store = TestStore(initialState: ActiveRideFeature.State(resuming: ride)) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Self.testDate)

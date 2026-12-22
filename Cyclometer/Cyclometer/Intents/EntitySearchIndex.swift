@@ -125,9 +125,9 @@ actor EntitySearchIndex {
                 try await operation(readers, sink)
             } catch {
                 logger.error("search index \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-                await self.operationFailed()
+                self.operationFailed()
             }
-            await self.operationFinished()
+            self.operationFinished()
         }
         tail = task
     }
@@ -216,8 +216,12 @@ protocol SearchIndexSink: Sendable {
 
 /// The app's own named index. Apple keeps the default index for prototyping: a named one takes
 /// the app's data protection and supports batches.
-actor SpotlightSearchIndexSink: SearchIndexSink {
-    private let index = CSSearchableIndex(name: "xyz.acmeapps.ride.entities")
+///
+/// A struct holding only the name, not an actor holding a `CSSearchableIndex`: the handle isn't
+/// `Sendable`, so each call makes its own (#728). Handles are cheap; the index is the name's.
+/// `EntitySearchIndex` already runs the calls one at a time.
+struct SpotlightSearchIndexSink: SearchIndexSink {
+    private var index: CSSearchableIndex { CSSearchableIndex(name: "xyz.acmeapps.ride.entities") }
 
     func index(rides: [RideEntity]) async throws {
         guard !rides.isEmpty else { return }

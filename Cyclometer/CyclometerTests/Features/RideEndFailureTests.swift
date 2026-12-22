@@ -52,7 +52,7 @@ struct RideEndFailureTests {
             return TestStore(
                 initialState: ActiveRideFeature.State(recordingState: .idle)
             ) {
-                ActiveRideFeature()
+                RideEndHost()
             } withDependencies: {
                 $0.defaultFileStorage = storage
                 $0.calendar = Calendar(identifier: .gregorian)
@@ -76,8 +76,8 @@ struct RideEndFailureTests {
         return store
     }
 
-    /// The Rides tab's half of a Finish (#248): `AppFeature` forwards the ride to
-    /// `RidesFeature.rideFinished`, which captures the thumbnail once the ride is finalized.
+    /// The Rides tab's half of a Finish (#248): once the ride is finalized, `AppFeature` sends
+    /// `RidesFeature.rideFinalized`, which captures the thumbnail (#725).
     /// Driven directly here, on the same real persistence stack the ride ended on;
     /// `AppFeatureTests.thumbnailSurvivesRideTeardown` pins the forwarding itself.
     private static func finishOnRidesTab(
@@ -94,7 +94,7 @@ struct RideEndFailureTests {
             $0.mapSnapshotClient = mapSnapshotClient
         }
         store.exhaustivity = .off
-        await store.send(.rideFinished(rideId))
+        await store.send(.rideFinalized(rideId))
         await store.finish(timeout: effectDrainTimeout)
     }
 
@@ -177,9 +177,9 @@ struct RideEndFailureTests {
             // A strap, not a stray reading: unpaired, the tick blanks heart rate with no source
             // behind it (#161). Pairing opens the 10 s warm-up that drops readings (#221), so
             // resend until one lands — a store with a moving clock gets there in a few sends.
-            await store.send(.hrPairingChanged(true))
-            for _ in 1...20 where store.state.heartRateBPM != heartRateBPM {
-                await store.send(.heartRateUpdated(heartRateBPM))
+            await store.send(.heartRate(.hrPairingChanged(true)))
+            for _ in 1...20 where store.state.heartRate.heartRateBPM != heartRateBPM {
+                await store.send(.heartRate(.heartRateUpdated(heartRateBPM)))
             }
         }
         for _ in 1...3 {
@@ -403,6 +403,8 @@ struct RideEndFailureTests {
             $0.persistenceClient = client
             $0.gpxDocumentsDirectory = tempDir
             $0.rideEndIntentClient = rideEndIntent
+            // The launch backfill writes the ride's owed workout (#277).
+            $0.healthKitClient = .mock()
             $0.mapSnapshotClient = Self.countingSnapshots(LockIsolated(0))
         }
         appStore.exhaustivity = .off
@@ -552,7 +554,7 @@ struct RideEndFailureTests {
         await Self.closeRideSummary(rideId, store: store)
 
         // The ride did see Health's zones — otherwise nil here would prove nothing.
-        #expect(store.state.healthZoneCeilingsBPM == [120, 140, 160, 175])
+        #expect(store.state.heartRate.healthZoneCeilingsBPM == [120, 140, 160, 175])
         let workout = try #require(written.value.first)
         #expect(workout.heartRateZoneStartsBPM == nil)
     }
@@ -578,7 +580,7 @@ struct RideEndFailureTests {
         let rideId = await Self.runRideToEnd(store, speedMPS: 5, until: Self.isEnded(swiftDataStack))
         await Self.closeRideSummary(rideId, store: store)
 
-        #expect(store.state.healthZoneCeilingsBPM == [120, 140, 160, 175])
+        #expect(store.state.heartRate.healthZoneCeilingsBPM == [120, 140, 160, 175])
         let workout = try #require(written.value.first)
         // The pinned 130, then Health's 140/160/175 — each zone starting a bpm above the ceiling below it.
         #expect(workout.heartRateZoneStartsBPM == [131, 141, 161, 176])
@@ -939,9 +941,10 @@ struct RideEndFailureTests {
         #expect(rideEndIntent.loadAll() == [marker])
 
         // Relaunch with a working finalize: the leftover is closed with its marker, not resumed.
+        // The launch backfill writes the next ride's owed workout (#277).
         await Self.relaunch(
             persistenceClient: liveClient, documentsDirectory: tempDir,
-            rideEndIntentClient: rideEndIntent, healthKitClient: .testValue
+            rideEndIntentClient: rideEndIntent, healthKitClient: .mock()
         )
         let recovered = try Self.fetchRide(leftover, from: swiftDataStack)
         #expect(recovered.recordingState == .ended)
@@ -954,7 +957,7 @@ struct RideEndFailureTests {
         // by its row, is kept.
         await Self.relaunch(
             persistenceClient: liveClient, documentsDirectory: tempDir,
-            rideEndIntentClient: rideEndIntent, healthKitClient: .testValue
+            rideEndIntentClient: rideEndIntent, healthKitClient: .mock()
         )
         #expect(FileManager.default.fileExists(atPath: export.path(percentEncoded: false)))
     }
@@ -1003,6 +1006,7 @@ struct RideEndFailureTests {
         await appStore.send(.activeRide(.pauseTapped))
         await appStore.send(.activeRide(.finishTapped))
         await appStore.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await appStore.receive(\.activeRide.delegate.finished)
         await appStore.skipInFlightEffects(strict: false)
         await appStore.finish(timeout: effectDrainTimeout)
     }

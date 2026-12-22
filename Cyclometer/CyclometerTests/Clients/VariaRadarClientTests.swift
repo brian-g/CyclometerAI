@@ -1,6 +1,6 @@
 import Testing
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 @testable import Cyclometer
 
 private let radarServiceUUID = CBUUID(string: "6A4E3200-667B-11E3-949A-0800200C9A66")
@@ -127,7 +127,7 @@ struct VariaRadarIntegrationTests {
     /// *between* connect and disconnect is what BLE.md §5.0 is about — a separate
     /// `LockIsolated` per endpoint can only show that each was called, which is what let
     /// two ordering races through review on #67.
-    private enum BLECall: Equatable {
+    private enum BLECall: Equatable, Sendable {
         case startScanning([CBUUID])
         case stopScanning([CBUUID])
         case connect(UUID)
@@ -1225,15 +1225,15 @@ struct VariaRadarIntegrationTests {
         connects: inout AsyncStream<UUID>.Iterator
     ) async {
         harness.events.yield(.discovered(id: id, name: "Varia RTL515", rssi: -60, services: [radarServiceUUID]))
-        #expect(await states.next() == .connecting)
-        #expect(await connects.next() == id)
+        #expect(await states.next(isolation: #isolation) == .connecting)
+        #expect(await connects.next(isolation: #isolation) == id)
         harness.events.yield(.connected(id: id))
-        #expect(await states.next() == .connected)
+        #expect(await states.next(isolation: #isolation) == .connected)
         harness.events.yield(.servicesDiscovered(peripheralID: id, serviceUUIDs: [radarServiceUUID]))
         harness.events.yield(.characteristicsDiscovered(
             peripheralID: id, serviceUUID: radarServiceUUID, characteristicUUIDs: [radarAlertUUID]
         ))
-        #expect(await states.next() == .active)
+        #expect(await states.next(isolation: #isolation) == .active)
     }
 
     /// The connection state right now, from a fresh subscription's replay. Never waits on a

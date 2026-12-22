@@ -1,5 +1,5 @@
 import ComposableArchitecture
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import CoreLocation
 import CoreMotion
 import Foundation
@@ -330,7 +330,7 @@ struct PermissionsClientTests {
         for domain: PermissionDomain,
         from iterator: inout AsyncStream<PermissionChange>.Iterator
     ) async -> PermissionState? {
-        while let change = await iterator.next() {
+        while let change = await iterator.next(isolation: #isolation) {
             if change.domain == domain { return change.state }
         }
         return nil

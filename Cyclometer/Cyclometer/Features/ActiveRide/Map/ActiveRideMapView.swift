@@ -129,18 +129,10 @@ struct ActiveRideMapView: View {
         Map(position: $position, interactionModes: surface.interactionModes, scope: scope) {
             UserAnnotation()
             // Declared before the track so it draws beneath it: the route ahead, and the track over
-            // the part already ridden.
-            if route.count > 1 {
-                MapPolyline(coordinates: route.map(\.coordinate2D))
-                    .stroke(Color.cyMapRoute, lineWidth: Spacing.strokeMapRoute)
-            }
-            // One polyline per segment. A segment of a single point draws nothing anyway,
-            // and `enumerated` rather than the array itself because `[Coordinate]` is not
-            // identifiable.
-            ForEach(Array(trackSegments.enumerated()), id: \.offset) { _, segment in
-                MapPolyline(coordinates: segment.map(\.clLocationCoordinate2D))
-                    .stroke(Color.cyMapTravelPath, lineWidth: Spacing.strokeMapTrack)
-            }
+            // the part already ridden. Both in content of their own, without the scale, so a pinch
+            // re-runs only the arrows below rather than converting the whole ride again (#777).
+            RoutePolyline(coordinates: route, color: .cyMapRoute, strokeWidth: Spacing.strokeMapRoute)
+            RideTrackPolylines(segments: trackSegments)
             // Which way the route goes (#258). A route that doubles back over the same road is
             // one ambiguous line without them. Declared after both polylines so they draw above
             // the track already ridden; as overlays they stay beneath the rider's dot (#341).
@@ -253,6 +245,23 @@ struct ActiveRideMapView: View {
             onOrientationToggle()
         case .reengage:
             engage()
+        }
+    }
+}
+
+/// The track already ridden, one polyline per segment, in content of its own without the map's scale
+/// (#777): a pinch re-runs the map's content at every scale step, and this body is skipped when the
+/// track hasn't changed.
+private struct RideTrackPolylines: MapContent {
+    let segments: [[Coordinate]]
+
+    @MapContentBuilder
+    var body: some MapContent {
+        // A segment of a single point draws nothing anyway, and `enumerated` rather than the array
+        // itself because `[Coordinate]` is not identifiable.
+        ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+            MapPolyline(coordinates: segment.map(\.clLocationCoordinate2D))
+                .stroke(Color.cyMapTravelPath, lineWidth: Spacing.strokeMapTrack)
         }
     }
 }

@@ -13,6 +13,7 @@ import ComposableArchitecture
 ///
 /// Skipped in CI along with the other snapshot suites — the references were recorded
 /// against a local simulator (see `.github/workflows/tests.yml`).
+@MainActor
 final class RoutesSnapshotTests: XCTestCase {
 
     /// The iPhone 17 Pro — 402x874pt, with the Dynamic Island's 62pt top inset and the home
@@ -93,7 +94,7 @@ final class RoutesSnapshotTests: XCTestCase {
         }
         // The app's own stack rather than a bare `NavigationStack`: a `NavigationLink(state:)` row
         // outside a store-powered stack reports an issue, which XCTest records as a failure (#195).
-        return RoutesNavigationStack(store: store)
+        return RoutesSplitView(store: store)
             // Explicit rather than ambient: a reference recorded against whatever the host
             // bundle resolved would silently encode that instead of the token.
             .tint(Color.cyPrimary)

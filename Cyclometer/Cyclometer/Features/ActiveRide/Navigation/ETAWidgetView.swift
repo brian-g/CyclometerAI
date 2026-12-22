@@ -50,7 +50,7 @@ struct ETAWidget: View {
     ///
     /// The digits are the locale's own short time with its day period taken out, so each clock keeps
     /// its own hour digits and separator: "9:05" (US), "09:05" (UK), "9.05" (Finland).
-    static func clockFace(_ date: Date, locale: Locale, timeZone: TimeZone) -> (time: String, dayPeriod: String) {
+    nonisolated static func clockFace(_ date: Date, locale: Locale, timeZone: TimeZone) -> (time: String, dayPeriod: String) {
         let pattern = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: locale) ?? "HH:mm"
         let (digits, isTwelveHour) = withoutDayPeriod(pattern)
         let formatter = DateFormatter()
@@ -69,7 +69,7 @@ struct ETAWidget: View {
     /// A time pattern with its day period ("a", "b", "B") and the space beside it removed, and
     /// whether its hour is a 12-hour one ("h", "K"). Quoted literals are text, not fields, and are
     /// left alone.
-    private static func withoutDayPeriod(_ pattern: String) -> (pattern: String, isTwelveHour: Bool) {
+    private nonisolated static func withoutDayPeriod(_ pattern: String) -> (pattern: String, isTwelveHour: Bool) {
         var stripped = ""
         var isQuoted = false
         var isTwelveHour = false

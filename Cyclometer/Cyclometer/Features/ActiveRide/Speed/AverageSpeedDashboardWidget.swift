@@ -12,21 +12,21 @@ struct AverageSpeedDashboardWidget: DashboardWidget {
     let store: StoreOf<ActiveRideFeature>
 
     var body: some View {
-        let series = Self.plottedSeries(speed: store.speed.speedSamples, average: store.averageSpeedSamples)
         AverageSpeedWidget(
             averageSpeed: store.averageSpeedMPS,
-            speedHistory: series.speed,
-            averageHistory: series.average,
+            speedHistory: store.averageSpeedChartSpeed,
+            averageHistory: store.averageSpeedChartAverage,
             unit: store.unitSystem,
             metrics: { store.rideMetrics }
         )
     }
 
-    /// Both series over the watermark's window, downsampled. The speed samples are trimmed on every
+    /// Both series over the watermark's window, downsampled: what `ActiveRideFeature.State` stores for
+    /// this chart once a second (`refreshWatermarks()`, #776). The speed samples are trimmed on every
     /// reading, paused or not, but the average only gains (and trims) on moving ticks — so after a
     /// long stop its oldest samples would stretch the shared time axis past the watermark (#140
     /// review). Trimming to the watermark's oldest reading keeps one window for both.
-    static func plottedSeries(
+    nonisolated static func plottedSeries(
         speed: [SpeedSample],
         average: [SpeedSample]
     ) -> (speed: [SpeedSample], average: [SpeedSample]) {

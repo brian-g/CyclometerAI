@@ -75,6 +75,7 @@ ride-end markers), so a test that never stubs a client still runs.
 | `\.networkStatus` | `NetworkStatusClient` | Whether a failure was offline; asked after a failure, never polled |
 | `\.overpassClient` | `OverpassClient` | A planned route's surface from OpenStreetMap Overpass (#252) |
 | `\.routeNarrativeClient` | `RouteNarrativeClient` | S20's route paragraph from the on-device language model (#203) |
+| `\.weatherNarrativeClient` | `WeatherNarrativeClient` | S15's and S20's weather paragraph from the on-device language model (#651) |
 | `\.sharedRouteInbox` | `SharedRouteInboxClient` | The route the share extension left (#678) |
 | `\.keychain` | `KeychainClient` | Keychain items, `AfterFirstUnlockThisDeviceOnly` (§4.15) |
 | `\.stravaAuth` | `StravaAuthClient` | Strava sign-in, tokens, refresh, disconnect (§4.15) |
@@ -108,6 +109,7 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 │   └── path: RoutePickerFeature       (S05.2, pushed on the sheet's own stack)
 ├── ActiveRideFeature                  (optional — S05 dashboard; accessory is a view, not a feature)
 │   ├── SpeedFeature
+│   ├── HeartRateFeature               (#726)
 │   ├── CadenceFeature
 │   ├── WheelCalibrationFeature
 │   ├── AlertOrchestratorFeature
@@ -116,10 +118,10 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 └── RideSummaryFeature                 (@Presents — S10, post-ride)
 ```
 
-Heart rate, radar and location are not child features: `ActiveRideFeature` consumes their
-clients (`bleHRClient`/`healthKitClient`, `variaRadarClient`, `locationClient`) directly. The
-per-sensor specs in §4 describe that state and behaviour; where §4 names a `RadarFeature`,
-`HeartRateFeature` or `LocationFeature`, read it as that slice of `ActiveRideFeature`.
+Radar and location are not child features: `ActiveRideFeature` consumes their clients
+(`variaRadarClient`, `locationClient`) directly. The per-sensor specs in §4 describe that state and
+behaviour; where §4 names a `RadarFeature` or `LocationFeature`, read it as that slice of
+`ActiveRideFeature`. Heart rate was such a slice until #726 extracted `HeartRateFeature` (§4.6).
 
 ---
 
@@ -346,33 +348,63 @@ struct RadarFeature {
 
 ### 4.6 HeartRateFeature
 
+As built (#726), in `Features/ActiveRide/HeartRate/HeartRateFeature.swift`, scoped by
+`ActiveRideFeature` at `\.heartRate`. A BLE strap is the source; Apple Watch readings from HealthKit
+shadow it, and cover for it when it disconnects or goes silent (#161, #221).
+
 ```swift
 @Reducer
 struct HeartRateFeature {
     @ObservableState
     struct State: Equatable {
-        var connectionState: BLEConnectionState = .disconnected
-        var currentBPM: Int? = nil
-        var activeSource: SensorSource = .none
-        var currentZone: Int? = nil               // Computed from BPM at read time; never persisted. BRG: I don't understand why this would be true? Explain. 
-        @SharedReader(.riderProfile) var riderProfile  // HR overrides for Karvonen (DataModel.md §3.5)
+        var heartRateBPM: Int = 0                 // the live reading; 0 = none this second
+        var hrZone: Int = 0                       // resolved when the reading lands; 0 = no zone
+        var hrSampleCount, hrSampleSum, maxHeartRateBPM   // recorded time only (#379)
+        var hrSecondsTally: HeartRateSecondsTally // recorded seconds per bpm: W12 and the sheet (#145)
+        var hrSamples: [HeartRateSample]          // last hour, recording or not: W4's watermark
+        var isHRPaired: Bool
+        var healthRestingBPM, healthMaxBPM, healthZoneCeilingsBPM  // Health's terms (#160, #238)
+        var healthKitHRSample: HealthKitHRSample? // the shadow reading, nil once stale (5 min)
+        var heartRateProvenance: SensorSource     // who measured heartRateBPM (.bleHR / .appleWatch)
+        var recordedHealthKitSampleAt: Date?      // a Watch sample is recorded once, not per second
+        var heldHR: HeldHeartRate?                // last reading, held 5 s through a contact loss
+        var hrWarmUpEndsAt: Date?                 // strap readings dropped 10 s after a (re)connect
+        var isRecording: Bool                     // synced from ActiveRideFeature.recordingState
+        @SharedReader(.riderProfile) var riderProfile  // HR overrides (DataModel.md §3.5)
+
+        var hrSource: HRSource                    // connectivity: .bleStrap / .healthKit / .none
+        var displayHeartRateBPM, displayHRZone    // live, else held: what W4 and W12 show
     }
 
     enum Action {
-        case startListening
-        case bleConnected
-        case bleMeasurementReceived(HRMeasurementPayload)
-        case bleDisconnected
-        case healthKitUpdateReceived(Int)          // bpm from Apple Watch stream
-        case sourceChanged(SensorSource)
+        case startListening                       // strap reading + pairing streams, HealthKit stream
+        case heartRateUpdated(Int)                // strap; 0 is its no-contact sentinel
+        case hrPairingChanged(Bool)
+        case healthKitHeartRateUpdated(Int)
+        case healthProfileFetched(restingBPM:maxBPM:zoneCeilingsBPM:)  // read by the parent
+        case seeded([Int: Int])                   // a resumed ride's saved seconds (#393)
+        case tick                                 // State.tick(at:), which the parent calls inline
+        case trackPointRecorded(TrackPointDTO)    // State.trackPointRecorded(_:), likewise
     }
 
-    @Dependency(\.bluetooth) var bluetooth
-    @Dependency(\.healthKit) var healthKit
+    @Dependency(\.bleHRClient) var bleHRClient
+    @Dependency(\.healthKitClient) var healthKitClient
 }
 ```
 
----
+**The zone is stored, not computed on read.** It is resolved from the rider's profile when a reading
+lands, and `HeldHeartRate` carries it with the held bpm. Resolving it on read would let a profile edit
+in Settings recolour a reading already on screen, and a held value would change zone without a new
+measurement. Nothing persists it: the saved track keeps bpm, and S10 sorts that into zones afresh.
+
+**The parent runs two steps inline.** The tick (stale-sample expiry, hold expiry, HealthKit cover)
+must run before the second's track point is made, and the track-point claim right after it. A sent
+action would land after the track point, and calling the child reducer by hand is deprecated, so both
+are plain mutating functions on `HeartRateFeature.State`, `tick(at:)` and `trackPointRecorded(_:)`, that
+`ActiveRideFeature.elapsedTick` calls directly (#752). The child's `.tick` and `.trackPointRecorded`
+actions call the same two. The Health read at ride start stays in the
+parent's effect too, because date of birth also feeds W23's rider; it forwards
+`.healthProfileFetched`.
 
 ### 4.7 SpeedFeature
 
@@ -623,7 +655,7 @@ struct VehicleTrackingRecord: Equatable {
 
 ### 4.13 RideSummaryFeature
 
-S10, presented by `AppFeature` after ride end (#249). Shows the finished ride, edits its name and notes, and chooses its destinations in Sync To (#631). **As built:** `Features/Rides/RideSummaryFeature.swift`.
+S10, presented by `AppFeature` after ride end (#249). The ride-end save (`RideEnd.save`: flush → GPX → `finalizeRide`) is `AppFeature`'s effect, started from `ActiveRideFeature`'s `.delegate(.finished(RideEnd))`, on which `AppFeature` tears the ride down; it announces `.rideFinalized(id, finalized:)`, which S10, S10's close and S14 (`RidesFeature.rideFinalized`: reload, thumbnail capture) wait on, then runs the finish-stats backfill, which S10 reads again for (#650). Nothing polls for the save (#725). Shows the finished ride, edits its name and notes, and chooses its destinations in Sync To (#631). **As built:** `Features/Rides/RideSummaryFeature.swift`.
 
 ```swift
 @Reducer
@@ -632,7 +664,8 @@ struct RideSummaryFeature {
     struct State: Equatable {
         @Shared(.appPreferences) var preferences   // connected services, remembered Sync To choices
         let rideId: UUID
-        var load: Load = .waiting                  // waits for the ride's finalize
+        var load: Load = .waiting                  // waits for the ride-end save's answer
+        var finalized: Bool?                       // that answer, set by AppFeature (#725)
         var title, notes: String                   // saved by AppFeature as the sheet closes
         var syncToggles: [SyncDestination: Bool]   // changed on this sheet; else the remembered choice
         var isReconnecting: Bool
@@ -643,6 +676,7 @@ struct RideSummaryFeature {
 
     enum Action {
         case task, loaded(Loaded), titleChanged(String), notesChanged(String)
+        case rideFinalized(Bool), rideUnavailable          // the save's answer, from AppFeature (#725)
         case syncDestinationTapped(SyncDestination)        // toggles, or reconnects a disconnected service
         case reconnectFinished(StravaConnectOutcome)
         case finishTapped, deleteTapped
@@ -656,9 +690,10 @@ struct RideSummaryFeature {
 ```
 merge syncChoices into AppPreferences.syncDestinationDefaults   // at once, before the finalize can read Health's
     │
+    ▼ held in AppFeature.heldSummaryCloses until .rideFinalized, if the save hasn't answered (#725)
     ▼ effect, in AppFeature
-notes → rename → reload S14 → GPX rewrite         // when changed
-wait for the ride's finalize, unless S10 had already loaded
+notes → rename → reload S14 → GPX rewrite         // when changed; whether or not the ride finalized
+only a finalized ride goes on:
 Strava chosen  → SyncQueueFeature.enqueue(rideId)  // after the name and notes: the upload reads them
 PersistenceClient.setHealthWorkoutOwed(rideId, appleHealthChosen)
 RideHealthWorkout.backfill()                       // writes it if owed, and retries older rides (#277)
@@ -912,14 +947,16 @@ ContinuousClock (1 Hz timer in ActiveRideFeature)
     ▼
 ActiveRideFeature.reduce(.timerTick)
     │
+    │ Runs heartRate.tick(at:) inline first (as built: .elapsedTick, #726, #752)
+    │
     │ Reads current state from:
     │   speed.speedMPS
     │   cadence.cadenceRPM
-    │   heartRate.currentBPM
+    │   heartRate.heartRateBPM (when isHeartRateRecordable)
     │   location.coordinate, altitude
     │
     ▼
-Builds TrackPointDTO
+Builds TrackPointDTO, then runs heartRate.trackPointRecorded(_:) inline
     │
     ▼
 TrackPointRecorderFeature.reduce(.timerTick)
@@ -984,8 +1021,8 @@ Cyclometer/
 │   │   │                                  // Duration (W3), Distance (W6), PaceWidgetView (W11),
 │   │   │                                  // RideMetricsSheet + RideMetricsCharts (#144),
 │   │   │                                  // MaxSpeedGate (#540)
-│   │   ├── HeartRate/                     // HeartRateWidgetView (W4, W12), HeartRateSheet — HR state lives
-│   │   │                                  // on ActiveRideFeature (§3)
+│   │   ├── HeartRate/                     // HeartRateFeature (#726), HeartRateWidgetView (W4, W12),
+│   │   │                                  // HeartRateSheet
 │   │   ├── Cadence/                       // CadenceFeature, CadenceWidgetView (W5)
 │   │   ├── Elevation/                     // ElevationWidgetView (W14–W18), ElevationSheet (#387),
 │   │   │                                  // ClimbWidgetView (W22, #463) — altitude and ElevationTracker
@@ -1004,7 +1041,7 @@ Cyclometer/
 │   │   │                                  // lives on ActiveRideFeature; rebuilds in Models/CalorieSeries
 │   │   ├── LiveActivity/                  // RideActivityAttributes, RideLockScreenView (PRD §8.10) — shared with the extension;
 │   │   │                                  // LiveActivityFeature (app only)
-│   │   ├── Recording/                     // TrackPointRecorderFeature, GPSFixFilter
+│   │   ├── Recording/                     // TrackPointRecorderFeature, GPSFixFilter, RideEnd (the ride-end save, run by AppFeature — #725)
 │   │   ├── Alerts/                        // AlertOrchestratorFeature, VehiclePassDetector,
 │   │   │                                  // RideBanner
 │   │   ├── SensorHealth/                  // SensorHealthFeature (#391), SensorsButton + SensorsSheet (#464, #466)

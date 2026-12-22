@@ -2,6 +2,7 @@ import Testing
 @testable import Cyclometer
 
 /// S08's picker (#142): what it lists, and in what order.
+@MainActor
 struct AddWidgetSheetTests {
     private func names(_ entries: [AddWidgetEntry]) -> [String] {
         entries.map { "\($0.widget.id) \($0.size)" }

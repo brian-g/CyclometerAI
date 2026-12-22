@@ -74,7 +74,7 @@ enum RouteMapThumbnail {
 
     /// Both appearances of a line's thumbnail, as PNG. Nil when it has nothing to draw.
     static func render(_ coordinates: [RouteCoordinate]) async throws -> RideMapThumbnailData? {
-        @Dependency(\.mapSnapshotClient) var mapSnapshotClient
+        let mapSnapshotClient = Dependency(\.mapSnapshotClient).wrappedValue  // A `let` for the `async let`s (#728).
         let segments = drawableSegments(coordinates)
         guard !segments.isEmpty else { return nil }
         let mapRect = RideMapThumbnail.mapRect(for: segments)

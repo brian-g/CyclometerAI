@@ -18,7 +18,7 @@ struct HeartRateMetrics: Equatable {
     var zoneBounds: [ClosedRange<Int>] = HeartRateZone.allCases.map { RiderProfile().bounds(for: $0) }
     /// Recorded seconds in each zone, zone 1 first, as S10 will count them.
     var zoneSeconds: [Int] = []
-    /// The last hour of readings, behind the chart (`State.hrSamples`).
+    /// The last hour of readings, behind the chart (`HeartRateFeature.State.hrSamples`).
     var history: [HeartRateSample] = []
     /// Elevation over the same window, beneath the chart, as on the Cadence sheet.
     var altitudeHistory: [AltitudeSample] = []
@@ -87,14 +87,14 @@ extension ActiveRideFeature.State {
     /// The Heart Rate sheet's inputs: the fields W4 and W12 read, and the histories behind its chart.
     var heartRateMetrics: HeartRateMetrics {
         HeartRateMetrics(
-            bpm: displayHeartRateBPM,
-            zone: displayHRZone,
-            source: hrSource,
-            averageBPM: averageHeartRateBPM,
-            maxBPM: maxHeartRateBPM,
-            zoneBounds: hrZoneBounds,
-            zoneSeconds: hrZoneSeconds,
-            history: hrSamples,
+            bpm: heartRate.displayHeartRateBPM,
+            zone: heartRate.displayHRZone,
+            source: heartRate.hrSource,
+            averageBPM: heartRate.averageHeartRateBPM,
+            maxBPM: heartRate.maxHeartRateBPM,
+            zoneBounds: heartRate.hrZoneBounds,
+            zoneSeconds: heartRate.hrZoneSeconds,
+            history: heartRate.hrSamples,
             altitudeHistory: altitudeSamples
         )
     }

@@ -38,7 +38,9 @@ struct RouteDetailView: View {
                 )
             }
         }
-        .task { await store.send(.task).finish() }
+        // Not awaited, for the reason `RideDetailView` gives (#747): the reads belong to the
+        // presented S20, which `.ifLet`/`.forEach` cancel with it.
+        .task { store.send(.task) }
     }
 }
 
@@ -102,7 +104,8 @@ struct RouteDetailList<MapHeader: View>: View {
             // Not for a Strava route: none of its points go to WeatherKit (PRD §8.12, OQ-S4).
             if !store.summary.isStravaRoute {
                 RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
-                                    now: now, unit: unit, windExposure: store.windExposure)
+                                    now: now, unit: unit, windExposure: store.windExposure,
+                                    narrative: store.weatherNarrative)
             }
             // Hidden rather than empty for a route never ridden — UX.md §S20.
             if !store.previousRides.isEmpty {
@@ -143,6 +146,16 @@ struct RouteDetailList<MapHeader: View>: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 MapHeaderToolbarTitle(title: store.summary.name, isShown: isTitleUnderToolbar)
+            }
+            // Driving to the start is the maps app's job (#736). Kept while recording, unlike Use
+            // Route: it changes nothing about the ride. Off until there is a start to go to, and
+            // while an expired Strava copy waits on its refetch, as Use Route is.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { store.send(.directionsToStartTapped) } label: {
+                    Label("Directions to Start", systemImage: "arrow.triangle.turn.up.right.diamond")
+                }
+                .labelStyle(.iconOnly)
+                .disabled(store.coordinates.isEmpty || store.isAwaitingStravaRefetch)
             }
             if !isUseRouteHidden {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -336,8 +349,9 @@ struct RouteHeaderMap: View {
 
 // MARK: - Previews
 
-/// S20 already pushed on the Routes tab's own stack, as the app hosts it: a Previous Rides row is a
+/// S20 already open in the Routes tab's detail column, as the app hosts it: a Previous Rides row is a
 /// `NavigationLink(state:)`, which reports "not presentable" in a plain `NavigationStack` (#426).
+@MainActor
 private func routeDetailPreview(_ route: RouteSummary, persistenceClient: PersistenceClient,
                                 weatherClient: WeatherClient = .previewAtNow,
                                 networkStatus: NetworkStatusClient = .previewValue) -> some View {
@@ -345,8 +359,8 @@ private func routeDetailPreview(_ route: RouteSummary, persistenceClient: Persis
         $0.defaultFileStorage = .inMemory
     } operation: {
         var state = RoutesFeature.State()
-        state.path.append(.route(RouteDetailFeature.State(summary: route)))
-        return RoutesNavigationStack(store: Store(initialState: state) {
+        state.detail = RouteDetailFeature.State(summary: route)
+        return RoutesSplitView(store: Store(initialState: state) {
             RoutesFeature()
         } withDependencies: {
             $0.persistenceClient = persistenceClient

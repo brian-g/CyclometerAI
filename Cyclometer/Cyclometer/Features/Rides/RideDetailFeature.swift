@@ -23,9 +23,14 @@ struct RideDetailFeature {
     static let chartSampleCount = RouteDetailFeature.elevationProfileSampleCount
 
     @ObservableState
-    struct State: Equatable {
+    struct State: Equatable, Identifiable {
         /// Units follow the S12 picker — the same read-through `RidesFeature` does.
         @Shared(.appPreferences) var preferences
+
+        /// The ride shown (#747). `RidesFeature.detail` is replaced in place when another row is
+        /// picked, and `.ifLet` cancels the old S15's reads only when this changes: without it, a
+        /// slow read of the first ride landed on the second.
+        var id: UUID { summary.id }
 
         /// The HR chart's zone bands follow S12's zones, overrides included.
         @SharedReader(.riderProfile) var riderProfile
@@ -57,6 +62,10 @@ struct RideDetailFeature {
         /// stats are in, rather than by the view on every body pass. Nil without either, or for a
         /// ride with no weather or no moving track.
         var windExposure: RideWindExposure?
+
+        /// The weather paragraph has been asked for this visit (#651), so a second read of the
+        /// stats doesn't ask again while the first is still being written.
+        var hasRequestedWeatherNarrative = false
 
         /// WeatherKit's mark and legal link for the Weather section's footer (#151). Nil until
         /// it loads, and for a ride with no weather; `.offline` when WeatherKit can't be reached.
@@ -227,6 +236,8 @@ struct RideDetailFeature {
         case statsLoaded(RideStats, route: RouteSummary?)
         case vehiclePassesLoaded([VehiclePassEventDTO])
         case weatherAttributionLoaded(WeatherSourceAttribution)
+        /// The on-device weather paragraph (#651), already stored.
+        case weatherNarrativeWritten(String)
         case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
         case healthPresenceLoaded(HealthWorkoutPresence)
         /// A Synced To capsule (#632): an unfilled one sends the ride there at once, a filled one
@@ -271,6 +282,7 @@ struct RideDetailFeature {
     @Dependency(\.healthKitClient) var healthKitClient
     @Dependency(\.altimeterClient) var altimeterClient
     @Dependency(\.weatherClient) var weatherClient
+    @Dependency(\.weatherNarrativeClient) var weatherNarrativeClient
     @Dependency(\.date) var date
     @Dependency(\.strava) var strava
     @Dependency(\.openURL) var openURL
@@ -303,6 +315,37 @@ struct RideDetailFeature {
             let first = await group.next() ?? nil
             group.cancelAll()
             return first ?? false
+        }
+    }
+
+    /// Writes S15's weather paragraph (#651) the first time S15 shows a ride with weather and
+    /// none stored, then stores it: once per ride, and rides from before #651 are caught up the
+    /// same way. It waits for the track as well as the stats, because the wind's exposure comes
+    /// from the track: a failed track read writes nothing, rather than store a paragraph that
+    /// leaves the wind out. A ride with no moving track has no exposure for good, and gets the
+    /// wind's strength alone.
+    ///
+    /// Nothing at all on a device that can't run the model: the section is complete without it.
+    /// A rejected or failed paragraph is logged, and asked for again the next time S15 opens.
+    private func writeWeatherNarrative(_ state: inout State) -> Effect<Action> {
+        guard !state.hasRequestedWeatherNarrative,
+              state.track != nil,
+              let stats = state.stats, stats.weatherNarrative == nil,
+              let input = WeatherNarrativeInput(
+                  summary: RideWeatherSummary(samples: stats.weather, exposure: state.windExposure), tense: .recorded
+              ),
+              weatherNarrativeClient.isAvailable()
+        else { return .none }
+        state.hasRequestedWeatherNarrative = true
+        let id = state.summary.id
+        return .run { [weatherNarrativeClient, persistenceClient] send in
+            do {
+                let narrative = try await weatherNarrativeClient.narrate(input)
+                try await persistenceClient.saveRideWeatherNarrative(id, narrative)
+                await send(.weatherNarrativeWritten(narrative))
+            } catch {
+                logger.error("weather narrative failed for \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -394,14 +437,18 @@ struct RideDetailFeature {
                 state.trackSegments = segments
                 state.track = track
                 state.updateWindExposure()
-                return .none
+                return writeWeatherNarrative(&state)
 
             case .trackLoadFailed:
                 state.trackReadFailed = true
                 return .none
 
             case let .statsLoaded(stats, route):
+                // A return's read can start before this visit's paragraph is stored (#651): the
+                // paragraph is never removed from the store, so one already written stays.
+                let writtenNarrative = state.stats?.weatherNarrative
                 state.stats = stats
+                if stats.weatherNarrative == nil { state.stats?.weatherNarrative = writtenNarrative }
                 state.route = route
                 state.updateWindExposure()
                 if let title = stats.title { state.summary.title = title }
@@ -411,10 +458,14 @@ struct RideDetailFeature {
                     sheet.hasRadar = stats.vehiclePassCount != nil
                     state.destination = .mapSheet(sheet)
                 }
-                return .none
+                return writeWeatherNarrative(&state)
 
             case .weatherAttributionLoaded(let attribution):
                 state.weatherAttribution = attribution
+                return .none
+
+            case .weatherNarrativeWritten(let narrative):
+                state.stats?.weatherNarrative = narrative
                 return .none
 
             case .vehiclePassesLoaded(let passes):
@@ -599,7 +650,7 @@ enum RideDetailSeries {
 
     /// How long an Apple Watch reading stands for the seconds after it. HealthKit delivers heart
     /// rate every few seconds to few minutes, and the recorder stamps a sample only on the second
-    /// it arrives (`ActiveRideFeature.State.isHeartRateRecordable`); past this, the rider is
+    /// it arrives (`HeartRateFeature.State.isHeartRateRecordable`); past this, the rider is
     /// treated as having no reading rather than an old one.
     static let appleWatchHoldSeconds: TimeInterval = 300
 

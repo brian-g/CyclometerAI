@@ -43,7 +43,7 @@
 			<string>xyz.acmeapps.ride.oauth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>cyclometer</string>
+				<string>xyz.acmeapps.ride</string>
 			</array>
 		</dict>
 	</array>
@@ -51,10 +51,6 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>strava</string>
-	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

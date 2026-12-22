@@ -159,18 +159,19 @@ struct SettingsFeatureTests {
     @Test("Auto-dim toggles persist rather than living in feature state")
     func autoDimTogglePersists() async {
         let store = makeStore()
-        #expect(store.state.isAutoDimEnabled)
-
-        await store.send(.autoDimChanged(false)) {
-            $0.$preferences.withLock { $0.isAutoDimEnabled = false }
-        }
-        await store.send(.autoDimChanged(false))
+        // Off by default (#748).
         #expect(store.state.isAutoDimEnabled == false)
 
         await store.send(.autoDimChanged(true)) {
             $0.$preferences.withLock { $0.isAutoDimEnabled = true }
         }
+        await store.send(.autoDimChanged(true))
         #expect(store.state.isAutoDimEnabled)
+
+        await store.send(.autoDimChanged(false)) {
+            $0.$preferences.withLock { $0.isAutoDimEnabled = false }
+        }
+        #expect(store.state.isAutoDimEnabled == false)
     }
 
     // MARK: - Auto-dim level (#471)
@@ -254,15 +255,20 @@ struct SettingsFeatureTests {
     }
 
     /// Read by S10 off the same document when it names a ride (#283).
-    @Test("Place names toggle persists, on by default")
+    @Test("Place names toggle persists, off by default (#748)")
     func placeNameLookupTogglePersists() async {
         let store = makeStore()
+        #expect(store.state.isPlaceNameLookupEnabled == false)
+
+        await store.send(.placeNameLookupChanged(true)) {
+            $0.$preferences.withLock { $0.isPlaceNameLookupEnabled = true }
+        }
+        await store.send(.placeNameLookupChanged(true))
         #expect(store.state.isPlaceNameLookupEnabled)
 
         await store.send(.placeNameLookupChanged(false)) {
             $0.$preferences.withLock { $0.isPlaceNameLookupEnabled = false }
         }
-        await store.send(.placeNameLookupChanged(false))
         #expect(store.state.isPlaceNameLookupEnabled == false)
     }
 
@@ -326,20 +332,20 @@ struct SettingsFeatureTests {
         #expect(store.state.isAutoPauseEnabled)
     }
 
-    @Test("Resume When Moving toggles persist (#267)")
+    @Test("Resume When Moving toggles persist (#267), on by default (#748)")
     func resumeWhenMovingTogglePersists() async {
         let store = makeStore()
-        #expect(store.state.isResumeWhenMovingEnabled == false)
-
-        await store.send(.resumeWhenMovingChanged(true)) {
-            $0.$preferences.withLock { $0.isResumeWhenMovingEnabled = true }
-        }
         #expect(store.state.isResumeWhenMovingEnabled)
 
         await store.send(.resumeWhenMovingChanged(false)) {
             $0.$preferences.withLock { $0.isResumeWhenMovingEnabled = false }
         }
         #expect(store.state.isResumeWhenMovingEnabled == false)
+
+        await store.send(.resumeWhenMovingChanged(true)) {
+            $0.$preferences.withLock { $0.isResumeWhenMovingEnabled = true }
+        }
+        #expect(store.state.isResumeWhenMovingEnabled)
     }
 
     @Test("Selecting a unit persists it and asks Spotlight to refresh")
@@ -457,10 +463,42 @@ struct SettingsFeatureTests {
         let store = makeStore(riderProfile: profile)
 
         await store.send(.hrZoneResetTapped) {
-            $0.$riderProfile.withLock { $0 = $0.resettingZoneBoundaries() }
+            $0.$riderProfile.withLock { $0 = RiderProfile() }
         }
 
         #expect(store.state.hrZoneRows.map(\.range) == [60...137, 138...150, 151...163, 164...176, 177...190])
+    }
+
+    @Test(".hrZoneResetTapped clears resting and max too, so the table goes back to Health's zones (#767)")
+    func resetClearsRestingAndMaxBackToHealthZones() async {
+        var profile = RiderProfile(restingOverrideBPM: 50, maxOverrideBPM: 170)
+        profile = try! profile.settingBoundaryOverride(115, afterZone: .zone1)
+        let store = makeStore(
+            riderProfile: profile,
+            healthKitClient: .mock(restingHeartRate: 52, heartRateZoneCeilings: [120, 140, 160, 175])
+        )
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.receive(\.healthProfileFetched)
+        // Any override switches Health's zones off: Karvonen from 50/170, zone 1 pinned at 115.
+        #expect(store.state.hrZoneRows.first?.range == 50...115)
+
+        // A half-typed value in each field, which the reset must not leave behind.
+        await store.send(.restingOverrideChanged("4"))
+        await store.send(.maxOverrideChanged("17"))
+
+        await store.send(.hrZoneResetTapped) {
+            $0.$riderProfile.withLock { $0 = RiderProfile() }
+            $0.restingOverrideDraft = nil
+            $0.maxOverrideDraft = nil
+        }
+
+        #expect(store.state.hrZoneRows.map(\.range) == [52...120, 121...140, 141...160, 161...175, 176...190])
+        #expect(store.state.restingOverrideText == "")
+        #expect(store.state.maxOverrideText == "")
+        #expect(store.state.restingOverridePlaceholder == "52")
+        #expect(!store.state.riderProfile.hasZoneOverride)
     }
 
     // MARK: - Zone summary rows (#714)
@@ -495,6 +533,28 @@ struct SettingsFeatureTests {
             $0.$preferences.withLock { $0.cadenceZones = CadenceZoneBoundaries(lowerBoundsRPM: [70, 85, 95, 109])! }
         }
         #expect(store.state.cadenceZoneScaleBoundaries == ["60", "70", "85", "95", "109+"])
+    }
+
+    @Test("S12's HR bar draws each zone as wide as its count of whole bpm, and follows a step (#746)")
+    func hrZoneScaleWidths() async {
+        let store = makeStore()
+        #expect(store.state.hrZoneScaleWidths == [78, 13, 13, 13, 14])
+
+        await store.send(.hrZoneBoundaryStepped(zone: .zone1, delta: 1)) {
+            $0.$riderProfile.withLock { $0.zone1CeilingOverrideBPM = 138 }
+        }
+        #expect(store.state.hrZoneScaleWidths == [79, 12, 13, 13, 14])
+    }
+
+    @Test("S12's cadence bar draws each zone by its rpm, and Sprint as wide as Zone 4 (#746)")
+    func cadenceZoneScaleWidths() async {
+        let store = makeStore()
+        #expect(store.state.cadenceZoneScaleWidths == [10, 15, 10, 15, 15])
+
+        await store.send(.cadenceZoneBoundaryStepped(zone: .zone4, delta: -1)) {
+            $0.$preferences.withLock { $0.cadenceZones = CadenceZoneBoundaries(lowerBoundsRPM: [70, 85, 95, 109])! }
+        }
+        #expect(store.state.cadenceZoneScaleWidths == [10, 15, 10, 14, 14])
     }
 
     // MARK: - Cadence zones (#79)
@@ -721,7 +781,7 @@ struct SettingsFeatureTests {
         withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
-            var state = SettingsFeature.State()
+            let state = SettingsFeature.State()
             #expect(!state.stravaNeedsReconnect)
             state.$preferences.withLock { $0.connectedServices = [Self.stravaRecord(isDisconnected: false)] }
             #expect(!state.stravaNeedsReconnect)

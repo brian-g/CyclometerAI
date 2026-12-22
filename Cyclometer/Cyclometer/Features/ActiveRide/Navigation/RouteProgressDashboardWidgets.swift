@@ -31,7 +31,7 @@ struct ETADashboardWidget: DashboardWidget {
 
     /// Moving seconds before the average is trusted for an arrival. In the first seconds it is
     /// barely above walking pace, and the arrival it gives can be hours out (#461 review).
-    static let settlingSeconds = 60
+    nonisolated static let settlingSeconds = 60
 
     let size: WidgetSize
     let store: StoreOf<ActiveRideFeature>
@@ -65,7 +65,7 @@ struct ETADashboardWidget: DashboardWidget {
     /// Now, plus what is left of the route at the ride's moving average (W2's). Nil with no route
     /// to follow, until the average has `settlingSeconds` of moving behind it, and once the route
     /// is complete — there is nothing left to arrive at.
-    static func arrival(now: Date, remainingMeters: Double?, averageSpeedMPS: Double, movingSeconds: Int) -> Date? {
+    nonisolated static func arrival(now: Date, remainingMeters: Double?, averageSpeedMPS: Double, movingSeconds: Int) -> Date? {
         guard let remainingMeters, remainingMeters > 0, averageSpeedMPS > 0, movingSeconds >= settlingSeconds
         else { return nil }
         return now.addingTimeInterval(remainingMeters / averageSpeedMPS)

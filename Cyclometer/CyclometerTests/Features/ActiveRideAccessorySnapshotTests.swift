@@ -3,6 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import Cyclometer
 
+@MainActor
 final class ActiveRideAccessorySnapshotTests: XCTestCase {
 
     // Full-width strip above the TabBar; height sized for the 40pt ring + padding.

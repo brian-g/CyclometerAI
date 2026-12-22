@@ -12,6 +12,7 @@ import SwiftUI
 /// be pinned reproducibly. The series behind the charts are pinned by `RideDetailFeatureTests`.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideDetailSnapshotTests: XCTestCase {
 
     /// `RouteDetailSnapshotTests`' device, drawn tall enough for every section. The header is
@@ -199,6 +200,15 @@ final class RideDetailSnapshotTests: XCTestCase {
     func testRideDetailWeather() {
         let points = Self.points()
         assertBothSchemes(screen(points, stats: Self.stats(points, weather: Self.weather)), named: "weather")
+    }
+
+    /// Where Apple Intelligence wrote it (#651), the paragraph about that weather is the Weather
+    /// section's last row, under the wind shares, in the route paragraph's style.
+    func testRideDetailWeatherNarrative() {
+        let points = Self.points()
+        var stats = Self.stats(points, weather: Self.weather)
+        stats.weatherNarrative = RideWeatherSummary.previewNarrative
+        assertBothSchemes(screen(points, stats: stats), named: "weather-narrative")
     }
 
     /// A trainer ride, with no drawable track: no map header, and the title block first under

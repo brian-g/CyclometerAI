@@ -775,7 +775,7 @@ struct ActiveRideFeatureLocationTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(recordingState: .active)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.calendar = Calendar(identifier: .gregorian)
             $0.continuousClock = TestClock()
@@ -789,6 +789,7 @@ struct ActiveRideFeatureLocationTests {
                 stopUpdates: { stopCalled.setValue(true) },
                 currentCoordinate: { nil }
             )
+            $0.persistenceClient.finalizeRide = { _, _, _, _, _ in }
         }
         await store.send(.pauseTapped) {
             $0.recordingState = .paused
@@ -817,6 +818,9 @@ struct ActiveRideFeatureLocationTests {
             $0.recordingState = .ended
             $0.finishAlert = nil
         }
+        // `AppFeature` lets go of the devices on the delegate (#725).
+        await store.receive(\.delegate.finished)
+        await store.finish()
         #expect(stopCalled.value == true)
     }
 }
@@ -887,12 +891,14 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.send(.elapsedTick) {
             $0.elapsedSeconds = 2
             $0.distanceMeters = 20.0
             $0.speedSampleCount = 2
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
     }
 
@@ -904,6 +910,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples = [SpeedSample(time: testDate, mps: 10.0)]
+            $0.refreshWatermarks()
         }
     }
 
@@ -951,6 +958,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples = [edge, SpeedSample(time: testDate, mps: 10.0)]
+            $0.refreshWatermarks()
         }
     }
 
@@ -987,6 +995,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 10.0
             $0.speedSampleCount = 1
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.send(.pauseTapped) {
             $0.recordingState = .paused
@@ -1002,6 +1011,7 @@ struct ActiveRideFeatureTimerTests {
             $0.recordingState = .active
             $0.pausedAt = nil
             $0.pauses = [RidePause(startedAt: testDate, endedAt: testDate, isAuto: false)]
+            $0.heartRate.isRecording = true
             $0.cadence.isRecording = true
             $0.sensorHealth.isRecording = true
             // A resume opens a new track segment, so the map and the export break the
@@ -1022,6 +1032,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 20.0
             $0.speedSampleCount = 2
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
     }
 
@@ -1040,6 +1051,7 @@ struct ActiveRideFeatureTimerTests {
                 $0.distanceMeters = Double(tick) * 10.0
                 $0.speedSampleCount = tick
                 $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+                $0.refreshWatermarks()
             }
         }
         #expect(checkpointCount.value == 0)
@@ -1049,6 +1061,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 300.0
             $0.speedSampleCount = 30
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.receive(\.trackRecorder.checkpointFired)
         #expect(checkpointCount.value == 1)
@@ -1059,6 +1072,7 @@ struct ActiveRideFeatureTimerTests {
                 $0.distanceMeters = Double(tick) * 10.0
                 $0.speedSampleCount = tick
                 $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+                $0.refreshWatermarks()
             }
         }
         #expect(checkpointCount.value == 1)
@@ -1068,6 +1082,7 @@ struct ActiveRideFeatureTimerTests {
             $0.distanceMeters = 600.0
             $0.speedSampleCount = 60
             $0.averageSpeedSamples.append(SpeedSample(time: testDate, mps: 10.0))
+            $0.refreshWatermarks()
         }
         await store.receive(\.trackRecorder.checkpointFired)
         #expect(checkpointCount.value == 2)
@@ -1536,7 +1551,7 @@ struct ActiveRideFeatureStateMachineTests {
     }
 
     /// Quarantines `AppPreferences` in its own in-memory storage, the same way
-    /// `ActiveRideFeatureHeartRateTests` quarantines `RiderProfile` — otherwise
+    /// `ActiveRideFeatureHeartRateWiringTests` quarantines `RiderProfile` — otherwise
     /// `state.preferences.isAutoPauseEnabled` would read whatever
     /// `app-preferences.json` happens to exist on the machine running the suite.
     /// Needed only by tests that push `zeroSpeedSeconds` far enough for auto-pause
@@ -1760,9 +1775,10 @@ struct ActiveRideFeatureStateMachineTests {
         #expect(state.maxSpeedMPS == 12.0)
         #expect(state.speedSampleCount == 120)
         #expect(state.averageSpeedMPS == 6.0)
-        #expect(state.maxHeartRateBPM == 172)
-        #expect(state.hrSampleCount == 90)
-        #expect(state.hrSampleSum == 140 * 90)
+        #expect(state.heartRate.maxHeartRateBPM == 172)
+        #expect(state.heartRate.hrSampleCount == 90)
+        #expect(state.heartRate.hrSampleSum == 140 * 90)
+        #expect(state.heartRate.isRecording)
         #expect(state.cadence.maxCadenceRPM == 105)
         #expect(state.cadence.pedalingSampleCount == 60)
         #expect(state.cadence.cadenceSum == 78 * 60)
@@ -1795,9 +1811,9 @@ struct ActiveRideFeatureStateMachineTests {
 
         #expect(state.speedSampleCount == 0)
         #expect(state.averageSpeedMPS == 0)
-        #expect(state.hrSampleCount == 0)
-        #expect(state.hrSampleSum == 0)
-        #expect(state.maxHeartRateBPM == 0)
+        #expect(state.heartRate.hrSampleCount == 0)
+        #expect(state.heartRate.hrSampleSum == 0)
+        #expect(state.heartRate.maxHeartRateBPM == 0)
         #expect(state.cadence.pedalingSampleCount == 0)
         #expect(state.cadence.cadenceSum == 0)
         #expect(state.cadence.maxCadenceRPM == 0)
@@ -2052,6 +2068,7 @@ struct ActiveRideFeatureStateMachineTests {
         let store = makeStore(recordingState: .paused)
         await store.send(.resumeTapped) {
             $0.recordingState = .active
+            $0.heartRate.isRecording = true
             $0.cadence.isRecording = true
             $0.sensorHealth.isRecording = true
             // A resume opens a new track segment, so the map and the export break the
@@ -2089,6 +2106,7 @@ struct ActiveRideFeatureStateMachineTests {
         }
         await store.send(.resumeTapped) {
             $0.recordingState = .active
+            $0.heartRate.isRecording = true
             $0.cadence.isRecording = true
             $0.sensorHealth.isRecording = true
             // A resume opens a new track segment, so the map and the export break the
@@ -2186,7 +2204,7 @@ struct ActiveRideFeatureStateMachineTests {
         let store = TestStore(
             initialState: ActiveRideFeature.State(rideId: rideId, recordingState: .paused, distanceMeters: 500)
         ) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(testDate)
@@ -2225,6 +2243,7 @@ struct ActiveRideFeatureStateMachineTests {
             $0.recordingState = .ended
             $0.finishAlert = nil
         }
+        await store.receive(\.delegate.finished)
         await store.finish()
         #expect(disconnectCalled.value == true)
         #expect(disconnectedSensors.value == ["hr", "radar", "csc"])
@@ -2284,7 +2303,7 @@ struct ActiveRideFeatureStateMachineTests {
                                     distanceMeters: summary.distanceMeters, movingSeconds: summary.durationSeconds)]
         }
         let store = TestStore(initialState: state) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(testDate)
@@ -3103,20 +3122,20 @@ struct ActiveRideFeatureAutoPauseTests {
     }
 }
 
+// MARK: - Heart rate wiring (#726)
+
+/// `HeartRateFeature`'s own behaviour is in `HeartRateFeatureTests`. These pin what the ride does for
+/// it: the Health read at ride start, the 1 Hz sweep, and the recording flag.
 @MainActor
-@Suite("ActiveRideFeature — heart rate")
-struct ActiveRideFeatureHeartRateTests {
+@Suite("ActiveRideFeature — heart rate wiring")
+struct ActiveRideFeatureHeartRateWiringTests {
 
     /// The fixed `@Dependency(\.date)` every store in this suite is built with.
     nonisolated private static let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// Storage is quarantined per store because the zone now derives from the shared
-    /// `RiderProfile` (#96) — without this the assertions would depend on whatever
-    /// `rider-profile.json` happens to exist on the machine. The state is built
-    /// inside the same scope as the seed, since `@SharedReader` resolves when the
-    /// state is constructed.
+    /// Storage quarantined per store, as `HeartRateFeatureTests` does: the zone derives from the
+    /// shared `RiderProfile`.
     private func makeStore(
-        profile: RiderProfile = RiderProfile(),
         healthKitClient: HealthKitClient = .testValue,
         _ state: @autoclosure () -> ActiveRideFeature.State
             = ActiveRideFeature.State(recordingState: .active)
@@ -3126,7 +3145,7 @@ struct ActiveRideFeatureHeartRateTests {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.riderProfile) var stored
-            $stored.withLock { $0 = profile }
+            $stored.withLock { $0 = RiderProfile() }
             return TestStore(initialState: state()) {
                 ActiveRideFeature()
             } withDependencies: {
@@ -3143,382 +3162,108 @@ struct ActiveRideFeatureHeartRateTests {
         }
     }
 
-    @Test("heartRateUpdated stores bpm and derives the Karvonen zone")
-    func heartRateUpdatesZone() async {
-        let store = makeStore()
-        // An empty profile resolves to maxHR 190 / restingHR 60 → HRR 130.
-        // (150 − 60) / 130 = 0.692 → zone 2 (endurance, 60–70% HRR).
-        await store.send(.heartRateUpdated(150)) {
-            $0.heartRateBPM = 150
-            $0.heartRateProvenance = .bleHR
-            $0.hrZone = 2
-            $0.hrSampleCount = 1
-            $0.hrSampleSum = 150
-            $0.maxHeartRateBPM = 150
-            $0.heldHR = HeldHeartRate(bpm: 150, zone: 2, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 150))
-        }
-    }
-
-    /// The wiring #96 added: the dashboard reads the rider's profile rather than a
-    /// hardcoded pair, so the same bpm lands in a different zone for a fitter rider.
-    @Test("An override moves the same reading into a different zone")
-    func overrideChangesDerivedZone() async {
-        let store = makeStore(
-            profile: RiderProfile(restingOverrideBPM: 45, maxOverrideBPM: 200)
-        )
-        // HRR 155 → (165 − 45) / 155 = 0.774 → zone 3. The same reading is zone 4
-        // under the defaults ((165 − 60) / 130 = 0.808), which is the point.
-        await store.send(.heartRateUpdated(165)) {
-            $0.heartRateBPM = 165
-            $0.heartRateProvenance = .bleHR
-            $0.hrZone = 3
-            $0.hrSampleCount = 1
-            $0.hrSampleSum = 165
-            $0.maxHeartRateBPM = 165
-            $0.heldHR = HeldHeartRate(bpm: 165, zone: 3, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 165))
-        }
-        #expect(store.state.riderProfile.resolvedMaxBPM() == 200)
-        #expect(store.state.riderProfile.resolvedRestingBPM() == 45)
-    }
-
-    @Test("Unpairing clears both bpm and zone")
-    func unpairClearsHeartRate() async {
-        let store = makeStore(
-            ActiveRideFeature.State(
-                recordingState: .active,
-                heartRateBPM: 150,
-                hrZone: 3,
-                isHRPaired: true
-            )
-        )
-        await store.send(.hrPairingChanged(false)) {
-            $0.isHRPaired = false
-            $0.heartRateBPM = 0
-            $0.hrZone = 0
-        }
-    }
-
-    @Test("Pairing alone does not synthesise a reading")
-    func pairDoesNotSetHeartRate() async {
-        let store = makeStore()
-        await store.send(.hrPairingChanged(true)) {
-            $0.isHRPaired = true
-            $0.hrWarmUpEndsAt = Self.fixedNow + ActiveRideFeature.hrWarmUpWindow
-        }
-    }
-
-    // MARK: - HealthKit-sourced resting/max (#160)
-
-    @Test("A HealthKit-scripted resting HR and date of birth resolve the zone, not the 60/190 defaults")
-    func healthKitTermsResolveZone() async {
+    @Test("The ride's Health read hands heart rate its resting HR, max from date of birth, and zones")
+    func healthReadReachesHeartRate() async {
         let store = makeStore(healthKitClient: .mock(
             restingHeartRate: 48,
-            dateOfBirth: DateComponents(year: 1990, month: 1, day: 1)
+            dateOfBirth: DateComponents(year: 1990, month: 1, day: 1),
+            heartRateZoneCeilings: [120, 140, 160, 175]
         ))
         store.exhaustivity = .off
 
         await store.send(.task)
-        await store.receive(\.healthProfileFetched) {
-            $0.healthRestingBPM = 48
+        await store.receive(\.heartRate.healthProfileFetched) {
+            $0.heartRate.healthRestingBPM = 48
             // Fixed test clock is 2027-01-15; already 37 by 1990-01-01 → 220 − 37 = 183.
-            $0.healthMaxBPM = 183
-        }
-        // HRR 135 → (150 − 48) / 135 = 0.756 → zone 3, not the zone 2 the 60/190
-        // defaults would give the same reading.
-        await store.send(.heartRateUpdated(150)) {
-            $0.heartRateBPM = 150
-            $0.hrZone = 3
+            $0.heartRate.healthMaxBPM = 183
+            $0.heartRate.healthZoneCeilingsBPM = [120, 140, 160, 175]
         }
         await store.skipInFlightEffects(strict: false)
     }
 
-    @Test("A manual override still wins over a HealthKit-scripted value")
-    func overrideBeatsHealthKitTerm() async {
-        let store = makeStore(
-            profile: RiderProfile(restingOverrideBPM: 45, maxOverrideBPM: 200),
-            healthKitClient: .mock(restingHeartRate: 48, dateOfBirth: DateComponents(year: 1990, month: 1, day: 1))
-        )
-        store.exhaustivity = .off
-
-        await store.send(.task)
-        await store.receive(\.healthProfileFetched) {
-            $0.healthRestingBPM = 48
-            $0.healthMaxBPM = 183
-        }
-        // Same case as `overrideChangesDerivedZone`: HRR 155 → (165 − 45) / 155 =
-        // 0.774 → zone 3, using the override pair rather than the fetched 48/183.
-        await store.send(.heartRateUpdated(165)) {
-            $0.heartRateBPM = 165
-            $0.hrZone = 3
-        }
-        await store.skipInFlightEffects(strict: false)
-    }
-
-    @Test("No date of birth on file falls back to the 190 default, not a crash or placeholder")
-    func noDateOfBirthFallsBackToDefaultMax() async {
+    @Test("No date of birth on file hands heart rate no max, not a placeholder")
+    func noDateOfBirthHandsNoMax() async {
         let store = makeStore(healthKitClient: .mock(restingHeartRate: 48))
         store.exhaustivity = .off
 
         await store.send(.task)
-        await store.receive(\.healthProfileFetched) {
-            $0.healthRestingBPM = 48
-            $0.healthMaxBPM = nil
+        await store.receive(\.heartRate.healthProfileFetched) {
+            $0.heartRate.healthRestingBPM = 48
+            $0.heartRate.healthMaxBPM = nil
         }
-        #expect(store.state.riderProfile.resolvedMaxBPM(healthMax: store.state.healthMaxBPM) == 190)
+        #expect(store.state.heartRate.riderProfile.resolvedMaxBPM(healthMax: store.state.heartRate.healthMaxBPM) == 190)
         await store.skipInFlightEffects(strict: false)
     }
 
-    @Test("Health's preferred zones classify the dashboard's zone (#238)")
-    func healthZonesClassifyTheDashboardZone() async {
-        let store = makeStore(healthKitClient: .mock(heartRateZoneCeilings: [120, 140, 160, 175]))
-        store.exhaustivity = .off
-
-        await store.send(.task)
-        await store.receive(\.healthProfileFetched) {
-            $0.healthZoneCeilingsBPM = [120, 140, 160, 175]
-        }
-        // Zone 1 under the 60/190 Karvonen defaults (its ceiling is 137); zone 2 under Health's.
-        await store.send(.heartRateUpdated(130)) {
-            $0.heartRateBPM = 130
-            $0.hrZone = 2
-        }
-        await store.skipInFlightEffects(strict: false)
-    }
-
-    // MARK: - BLE → HealthKit fallback (#161)
-
-    @Test("A live HealthKit BPM reaches the dashboard when nothing is paired")
-    func healthKitStreamFeedsDashboardWhenUnpaired() async {
-        let store = makeStore(healthKitClient: .mock(heartRateSamples: [72]))
-        store.exhaustivity = .off
-
-        await store.send(.task)
-        // An empty profile resolves to maxHR 190 / restingHR 60 → HRR 130.
-        // (72 − 60) / 130 = 0.092 → zone 1.
-        await store.receive(\.healthKitHeartRateUpdated) {
-            $0.healthKitHRSample = HealthKitHRSample(bpm: 72, receivedAt: Self.fixedNow)
-            $0.heartRateBPM = 72
-            $0.hrZone = 1
-        }
-        #expect(store.state.hrSource == .healthKit)
-        await store.skipInFlightEffects(strict: false)
-    }
-
-    @Test("BLE takes precedence over a concurrent HealthKit reading")
-    func bleTakesPrecedenceOverConcurrentHealthKit() async {
-        let store = makeStore(
-            ActiveRideFeature.State(recordingState: .active, heartRateBPM: 150, hrZone: 2, isHRPaired: true)
+    @Test("Each recording second sweeps heart rate: a stale HealthKit reading expires")
+    func elapsedTickSweepsHeartRate() async {
+        let stale = HealthKitHRSample(
+            bpm: 72, receivedAt: Self.fixedNow.addingTimeInterval(-HeartRateFeature.healthKitHRStalenessWindow)
         )
-        // Recorded only as the shadow value — the displayed bpm/zone don't move.
-        await store.send(.healthKitHeartRateUpdated(72)) {
-            $0.healthKitHRSample = HealthKitHRSample(bpm: 72, receivedAt: Self.fixedNow)
-        }
-        #expect(store.state.heartRateBPM == 150)
-        #expect(store.state.hrZone == 2)
-        #expect(store.state.hrSource == .bleStrap)
-    }
-
-    @Test("Disconnecting the BLE strap falls back to the last known HealthKit reading")
-    func disconnectFallsBackToHealthKitShadowValue() async {
-        let store = makeStore(
-            ActiveRideFeature.State(recordingState: .active, heartRateBPM: 150, hrZone: 2, isHRPaired: true)
-        )
-        await store.send(.healthKitHeartRateUpdated(72)) {
-            $0.healthKitHRSample = HealthKitHRSample(bpm: 72, receivedAt: Self.fixedNow)
-        }
-        // Same zone math as `healthKitStreamFeedsDashboardWhenUnpaired`: 72 → zone 1.
-        await store.send(.hrPairingChanged(false)) {
-            $0.isHRPaired = false
-            $0.heartRateBPM = 72
-            $0.heartRateProvenance = .appleWatch
-            $0.hrZone = 1
-            $0.hrSampleCount = 1
-            $0.hrSampleSum = 72
-            $0.maxHeartRateBPM = 72
-            $0.heldHR = HeldHeartRate(bpm: 72, zone: 1, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 72))
-        }
-        #expect(store.state.hrSource == .healthKit)
-    }
-
-    @Test("A HealthKit reading older than the staleness window is not promoted on disconnect")
-    func staleHealthKitSampleIsNotPromotedOnDisconnect() async {
-        let store = makeStore(
-            ActiveRideFeature.State(
-                recordingState: .active,
-                heartRateBPM: 150,
-                hrZone: 2,
-                isHRPaired: true,
-                healthKitHRSample: HealthKitHRSample(
-                    bpm: 72,
-                    receivedAt: Self.fixedNow.addingTimeInterval(-ActiveRideFeature.healthKitHRStalenessWindow)
-                )
-            )
-        )
-        await store.send(.hrPairingChanged(false)) {
-            $0.isHRPaired = false
-            $0.healthKitHRSample = nil
-            $0.heartRateBPM = 0
-            $0.hrZone = 0
-        }
-        #expect(store.state.hrSource == .none)
-    }
-
-    @Test("A HealthKit reading expires on its own once it goes stale as the active source")
-    func staleHealthKitSampleExpiresOnElapsedTick() async {
-        let store = makeStore(
-            ActiveRideFeature.State(
-                recordingState: .active,
-                heartRateBPM: 72,
-                hrZone: 1,
-                isHRPaired: false,
-                healthKitHRSample: HealthKitHRSample(
-                    bpm: 72,
-                    receivedAt: Self.fixedNow.addingTimeInterval(-ActiveRideFeature.healthKitHRStalenessWindow)
-                )
-            )
-        )
+        let store = makeStore(ActiveRideFeature.State(
+            recordingState: .active,
+            heartRate: HeartRateFeature.State(heartRateBPM: 72, hrZone: 1, healthKitHRSample: stale, isRecording: true)
+        ))
         await store.send(.elapsedTick) {
-            $0.healthKitHRSample = nil
-            $0.heartRateBPM = 0
-            $0.hrZone = 0
+            $0.heartRate.healthKitHRSample = nil
+            $0.heartRate.heartRateBPM = 0
+            $0.heartRate.hrZone = 0
             $0.elapsedSeconds = 1
             $0.zeroSpeedSeconds = 1
         }
-        #expect(store.state.hrSource == .none)
     }
 
-    @Test("Reconnecting the BLE strap switches back over HealthKit immediately")
-    func reconnectingSwitchesBackToBLE() async {
-        let store = makeStore(
-            ActiveRideFeature.State(
-                recordingState: .active,
-                heartRateBPM: 72,
-                hrZone: 1,
-                isHRPaired: false,
-                healthKitHRSample: HealthKitHRSample(bpm: 72, receivedAt: Self.fixedNow)
-            )
+    @Test("A paused second doesn't sweep heart rate")
+    func pausedTickLeavesHeartRate() async {
+        let stale = HealthKitHRSample(
+            bpm: 72, receivedAt: Self.fixedNow.addingTimeInterval(-HeartRateFeature.healthKitHRStalenessWindow)
         )
-        #expect(store.state.hrSource == .healthKit)
-        // `hrSource` is computed, so this flips the instant pairing does — no new
-        // BLE sample has to arrive first.
-        await store.send(.hrPairingChanged(true)) {
-            $0.isHRPaired = true
-            $0.hrWarmUpEndsAt = Self.fixedNow + ActiveRideFeature.hrWarmUpWindow
-        }
-        #expect(store.state.hrSource == .bleStrap)
+        let store = makeStore(ActiveRideFeature.State(
+            recordingState: .paused,
+            heartRate: HeartRateFeature.State(heartRateBPM: 72, hrZone: 1, healthKitHRSample: stale)
+        ))
+        await store.send(.elapsedTick)
     }
 
-    @Test("With neither source available, the dashboard reports no HR source")
-    func noSourceShowsNoHRSource() async {
-        let store = makeStore()
-        #expect(store.state.hrSource == .none)
-        #expect(store.state.heartRateBPM == 0)
-        #expect(store.state.hrZone == 0)
-    }
-
-    // MARK: - Ride aggregate tracking (#171)
-
-    @Test("heartRateUpdated accumulates into HR sample sum/count/max")
-    func heartRateAccumulatesAggregates() async {
-        let store = makeStore()
-        await store.send(.heartRateUpdated(140)) {
-            $0.heartRateBPM = 140
-            $0.heartRateProvenance = .bleHR
-            $0.hrZone = 2
-            $0.hrSampleCount = 1
-            $0.hrSampleSum = 140
-            $0.maxHeartRateBPM = 140
-            $0.heldHR = HeldHeartRate(bpm: 140, zone: 2, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 140))
-        }
-        await store.send(.heartRateUpdated(160)) {
-            $0.heartRateBPM = 160
-            $0.hrZone = 3
-            $0.hrSampleCount = 2
-            $0.hrSampleSum = 300
-            $0.maxHeartRateBPM = 160
-            $0.heldHR = HeldHeartRate(bpm: 160, zone: 3, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 160))
-        }
-        // A drop below the running max doesn't move maxHeartRateBPM.
-        await store.send(.heartRateUpdated(120)) {
-            $0.heartRateBPM = 120
-            $0.hrZone = 1
-            $0.hrSampleCount = 3
-            $0.hrSampleSum = 420
-            $0.maxHeartRateBPM = 160
-            $0.heldHR = HeldHeartRate(bpm: 120, zone: 1, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 120))
-        }
-    }
-
-    /// #379: a café stop with the strap still on. The rider still sees their heart rate, but
-    /// the paused minutes are not part of the ride, so they must not pull Avg HR toward resting.
-    @Test("A reading while paused shows, but stays out of the HR average and max")
-    func pausedReadingStaysOutOfAggregates() async {
+    /// #379: HR Avg/Max count only while `heartRate.isRecording`, synced from `recordingState` on
+    /// transition, as cadence's is.
+    @Test("Pause and resume drive heart rate's recording flag")
+    func recordingStateDrivesHeartRateRecording() async {
         let store = makeStore(ActiveRideFeature.State(recordingState: .paused))
-        await store.send(.heartRateUpdated(140)) {
-            $0.heartRateBPM = 140
-            $0.heartRateProvenance = .bleHR
-            $0.hrZone = 2
-            $0.heldHR = HeldHeartRate(bpm: 140, zone: 2, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 140))
-            // No hrSampleCount/hrSampleSum/maxHeartRateBPM change.
-        }
-        // The Apple Watch source goes through the same path and is gated the same way.
-        await store.send(.healthKitHeartRateUpdated(150)) {
-            $0.healthKitHRSample = HealthKitHRSample(bpm: 150, receivedAt: Self.fixedNow)
-            $0.heartRateBPM = 150
-            $0.heartRateProvenance = .appleWatch
-            $0.heldHR = HeldHeartRate(bpm: 150, zone: 2, heldSince: Self.fixedNow)
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 150))
-        }
-    }
+        store.exhaustivity = .off
 
-    @Test("Zero bpm does not count toward the HR average")
-    func zeroBPMDoesNotAccumulate() async {
-        let store = makeStore()
-        // A contact-loss zero is not a reading: it moves no aggregate, and — since
-        // nothing was on screen to begin with — no displayed field either (#221).
-        // Before #221 it also landed in Karvonen zone 1, tinting both HR widgets
-        // green while the hero number read "—".
-        await store.send(.heartRateUpdated(0))
-        #expect(store.state.hrSampleCount == 0)
-        #expect(store.state.hrSampleSum == 0)
-        #expect(store.state.maxHeartRateBPM == 0)
-        #expect(store.state.hrZone == 0)
-        #expect(store.state.displayHRZone == 0)
+        await store.send(.resumeTapped)
+        #expect(store.state.heartRate.isRecording)
+        await store.send(.heartRate(.heartRateUpdated(150)))
+        #expect(store.state.heartRate.hrSampleCount == 1)
+
+        await store.send(.pauseTapped)
+        #expect(!store.state.heartRate.isRecording)
+        await store.send(.heartRate(.heartRateUpdated(160)))
+        #expect(store.state.heartRate.hrSampleCount == 1)
+        await store.skipInFlightEffects(strict: false)
     }
 }
 
-// MARK: - HR dropout handling (#221)
+// MARK: - Recorded track points
 
-/// Ride 2026-09-08 is the worked example behind every number in this suite. A healthy
-/// TICKR notifying at a steady 1 Hz sent `bpm 0` — its no-contact sentinel, not a
-/// measurement — on 134 of 491 packets, and the dashboard mirrored each one straight
-/// into a `—`. Six of the twenty zero-runs were a single sample long.
+/// What each recorded second writes, heart rate's #221 rules included: ride 2026-09-08 is the worked
+/// example behind them. `HeartRateFeatureDropoutTests` has the display side of the same rules.
 @MainActor
-@Suite("ActiveRideFeature — HR dropout handling")
-struct ActiveRideFeatureHRDropoutTests {
+@Suite("ActiveRideFeature — recorded track points")
+struct ActiveRideFeatureTrackPointTests {
 
     nonisolated private static let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// An empty profile resolves to maxHR 190 / restingHR 60 → HRR 130, so
-    /// (150 − 60) / 130 = 0.692 → zone 2. Every reading below is read against that.
-    private static let heldAt150 = HeldHeartRate(bpm: 150, zone: 2, heldSince: fixedNow)
-
-    /// Unlike the sibling HR suite's `.constant` generator, this one is advanceable:
-    /// both windows under test are expiries, and an expiry can only be observed by
-    /// moving the clock the reducer reads. Storage is quarantined per store for the
-    /// same reason it is there — the zone derives from the shared `RiderProfile`.
+    /// Advanceable, so each recorded second gets its own timestamp. Storage is quarantined per
+    /// store because heart rate's zone derives from the shared `RiderProfile`. A paired strap,
+    /// recording: `heartRate.isRecording` is synced on a transition this state never makes.
     private func makeStore(
         now: LockIsolated<Date>,
         healthKitClient: HealthKitClient = .testValue,
-        _ state: @autoclosure () -> ActiveRideFeature.State
-            = ActiveRideFeature.State(recordingState: .active, isHRPaired: true)
+        _ state: @autoclosure () -> ActiveRideFeature.State = ActiveRideFeature.State(
+            recordingState: .active, heartRate: HeartRateFeature.State(isHRPaired: true, isRecording: true)
+        )
     ) -> TestStoreOf<ActiveRideFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
@@ -3542,202 +3287,6 @@ struct ActiveRideFeatureHRDropoutTests {
         }
     }
 
-    // MARK: Hold window
-
-    @Test("A single contact-loss zero leaves the hero number unchanged")
-    func singleZeroDoesNotBlankTheDisplay() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-
-        await store.send(.heartRateUpdated(150)) {
-            $0.heartRateBPM = 150
-            $0.heartRateProvenance = .bleHR
-            $0.hrZone = 2
-            $0.hrSampleCount = 1
-            $0.hrSampleSum = 150
-            $0.maxHeartRateBPM = 150
-            $0.heldHR = Self.heldAt150
-            $0.hrSamples.append(HeartRateSample(time: Self.fixedNow, bpm: 150))
-        }
-        // The live reading is gone — nothing may be recorded for this second — but the
-        // held one carries the display, which is the whole point of the window.
-        await store.send(.heartRateUpdated(0)) {
-            $0.heartRateBPM = 0
-            $0.heartRateProvenance = .none
-            $0.hrZone = 0
-        }
-        #expect(store.state.displayHeartRateBPM == 150)
-        #expect(store.state.displayHRZone == 2)
-    }
-
-    @Test("A zero-run inside the hold window survives an elapsed tick")
-    func holdSurvivesWithinTheWindow() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.heartRateUpdated(150))
-        await store.send(.heartRateUpdated(0))
-        now.setValue(Self.fixedNow + ActiveRideFeature.hrHoldWindow - 1)
-        await store.send(.elapsedTick)
-
-        #expect(store.state.heldHR == Self.heldAt150)
-        #expect(store.state.displayHeartRateBPM == 150)
-    }
-
-    @Test("A zero-run past the hold window falls to no reading")
-    func holdExpiresPastTheWindow() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.heartRateUpdated(150))
-        await store.send(.heartRateUpdated(0))
-        now.setValue(Self.fixedNow + ActiveRideFeature.hrHoldWindow)
-        await store.send(.elapsedTick)
-
-        #expect(store.state.heldHR == nil)
-        #expect(store.state.displayHeartRateBPM == 0)
-        #expect(store.state.displayHRZone == 0)
-        // Still a connected strap, so the widget shows "—" rather than "No HR Source".
-        #expect(store.state.hrSource == .bleStrap)
-    }
-
-    @Test("A disconnect blanks immediately rather than riding out the hold")
-    func disconnectClearsTheHold() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.heartRateUpdated(150))
-        #expect(store.state.heldHR == Self.heldAt150)
-        // The hold exists for a strap that is still there and momentarily not reading.
-        // A disconnect is not that, and holding through one would be a lie about a
-        // sensor that has left.
-        await store.send(.hrPairingChanged(false))
-
-        #expect(store.state.heldHR == nil)
-        #expect(store.state.displayHeartRateBPM == 0)
-        #expect(store.state.hrSource == .none)
-    }
-
-    // MARK: Post-connect warm-up
-
-    @Test("The reconnect ramp reaches neither the display nor the ride average")
-    func warmUpDiscardsTheReconnectRamp() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now, ActiveRideFeature.State(recordingState: .active))
-        store.exhaustivity = .off
-
-        await store.send(.hrPairingChanged(true))
-        #expect(store.state.hrWarmUpEndsAt == Self.fixedNow + ActiveRideFeature.hrWarmUpWindow)
-
-        // The strap's own words after the 2026-09-08 reconnect, one per second. `41`
-        // while climbing at 17 kph is its averaging window refilling, not the rider.
-        for (offset, bpm) in [41, 70, 67, 77, 85, 85, 98, 113].enumerated() {
-            now.setValue(Self.fixedNow + Double(offset + 1))
-            await store.send(.heartRateUpdated(bpm))
-        }
-        #expect(store.state.hrSampleCount == 0)
-        #expect(store.state.hrSampleSum == 0)
-        #expect(store.state.maxHeartRateBPM == 0)
-        #expect(store.state.displayHeartRateBPM == 0)
-
-        // Past the window the strap is trusted again, on the very next packet.
-        now.setValue(Self.fixedNow + ActiveRideFeature.hrWarmUpWindow)
-        await store.send(.heartRateUpdated(135))
-        #expect(store.state.hrWarmUpEndsAt == nil)
-        #expect(store.state.heartRateBPM == 135)
-        #expect(store.state.hrSampleCount == 1)
-        #expect(store.state.maxHeartRateBPM == 135)
-    }
-
-    @Test("A ride whose strap paired before recording began is not warmed up mid-ride")
-    func warmUpDoesNotPenaliseANormalRideStart() async {
-        let now = LockIsolated(Self.fixedNow)
-        // Pairing completes during the start sheet — on 2026-09-08, 14 s before the
-        // first track point. `State(recordingState: .active, isHRPaired: true)` is that
-        // ride: already paired, no warm-up deadline outstanding.
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.heartRateUpdated(150))
-        #expect(store.state.heartRateBPM == 150)
-        #expect(store.state.hrSampleCount == 1)
-    }
-
-    // MARK: HealthKit covering a silent strap (#161 extended)
-
-    @Test("A paired but silent strap is covered by HealthKit once the hold expires")
-    func healthKitCoversASilentStrap() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.heartRateUpdated(150))
-        await store.send(.healthKitHeartRateUpdated(72))
-        await store.send(.heartRateUpdated(0))
-        // Inside the hold the strap's own 1-second-old reading still beats a HealthKit
-        // sample that may be minutes old, so nothing is promoted yet.
-        #expect(store.state.displayHeartRateBPM == 150)
-
-        now.setValue(Self.fixedNow + ActiveRideFeature.hrHoldWindow)
-        await store.send(.elapsedTick)
-
-        // (72 − 60) / 130 = 0.092 → zone 1.
-        #expect(store.state.displayHeartRateBPM == 72)
-        #expect(store.state.displayHRZone == 1)
-        #expect(store.state.heartRateProvenance == .appleWatch)
-        // The rider is still wearing a connected strap; telling them to pair one would
-        // be wrong, so `hrSource` — which reports connectivity — does not move.
-        #expect(store.state.hrSource == .bleStrap)
-    }
-
-    @Test("A HealthKit cover is not re-counted into the average once per second")
-    func healthKitCoverIsCountedOnce() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.healthKitHeartRateUpdated(72))
-        await store.send(.heartRateUpdated(0))
-        now.setValue(Self.fixedNow + ActiveRideFeature.hrHoldWindow)
-        await store.send(.elapsedTick)
-        #expect(store.state.hrSampleCount == 1)
-
-        // The strap keeps sending its zeros at 1 Hz while the cover stands. Each one
-        // must leave the cover alone: knocking it down and re-promoting would count the
-        // same single sample into the ride average once every second.
-        for offset in 1...5 {
-            now.setValue(Self.fixedNow + ActiveRideFeature.hrHoldWindow + Double(offset))
-            await store.send(.heartRateUpdated(0))
-            await store.send(.elapsedTick)
-        }
-        #expect(store.state.hrSampleCount == 1)
-        #expect(store.state.hrSampleSum == 72)
-        #expect(store.state.displayHeartRateBPM == 72)
-    }
-
-    @Test("A cover that goes stale clears, rather than sitting on screen as current")
-    func staleCoverClears() async {
-        let now = LockIsolated(Self.fixedNow)
-        let store = makeStore(now: now)
-        store.exhaustivity = .off
-
-        await store.send(.healthKitHeartRateUpdated(72))
-        await store.send(.heartRateUpdated(0))
-        now.setValue(Self.fixedNow + ActiveRideFeature.hrHoldWindow)
-        await store.send(.elapsedTick)
-        #expect(store.state.displayHeartRateBPM == 72)
-
-        now.setValue(Self.fixedNow + ActiveRideFeature.healthKitHRStalenessWindow)
-        await store.send(.elapsedTick)
-
-        #expect(store.state.healthKitHRSample == nil)
-        #expect(store.state.displayHeartRateBPM == 0)
-        #expect(store.state.heartRateProvenance == .none)
-    }
-
     // MARK: Recorded track points
 
     /// PRD §8.7: fields must be "correctly absent (not zero) for seconds with no active
@@ -3752,10 +3301,10 @@ struct ActiveRideFeatureHRDropoutTests {
 
         await store.send(.trackRecorder(.startRecording))
         await store.send(.locationUpdated(Self.goodFix))
-        await store.send(.heartRateUpdated(150))
+        await store.send(.heartRate(.heartRateUpdated(150)))
         await store.send(.elapsedTick)
         now.setValue(Self.fixedNow + 1)
-        await store.send(.heartRateUpdated(0))
+        await store.send(.heartRate(.heartRateUpdated(0)))
         await store.send(.elapsedTick)
         await store.skipInFlightEffects(strict: false)
 
@@ -3768,7 +3317,7 @@ struct ActiveRideFeatureHRDropoutTests {
         // strap never took.
         #expect(recorded[1].heartRateBPM == nil)
         #expect(recorded[1].heartRateSource == .none)
-        #expect(store.state.displayHeartRateBPM == 150)
+        #expect(store.state.heartRate.displayHeartRateBPM == 150)
     }
 
     /// Ride 2026-09-08's 37-second strap outage exported a frozen
@@ -3783,8 +3332,8 @@ struct ActiveRideFeatureHRDropoutTests {
 
         await store.send(.trackRecorder(.startRecording))
         await store.send(.locationUpdated(Self.goodFix))
-        await store.send(.healthKitHeartRateUpdated(72))
-        await store.send(.hrPairingChanged(false))
+        await store.send(.heartRate(.healthKitHeartRateUpdated(72)))
+        await store.send(.heartRate(.hrPairingChanged(false)))
         for offset in 1...5 {
             now.setValue(Self.fixedNow + Double(offset))
             await store.send(.elapsedTick)
@@ -3797,7 +3346,56 @@ struct ActiveRideFeatureHRDropoutTests {
         #expect(watchRows.first?.heartRateBPM == 72)
         #expect(recorded.dropFirst().allSatisfy { $0.heartRateBPM == nil })
         // It is still the best reading available, so it stays on screen throughout.
-        #expect(store.state.displayHeartRateBPM == 72)
+        #expect(store.state.heartRate.displayHeartRateBPM == 72)
+    }
+
+    /// #726: heart rate's sweep runs before the second's point is made. When the hold on a silent
+    /// strap expires and HealthKit takes over, that same second records the Watch's reading; a sweep
+    /// run after the point would leave it with nothing.
+    @Test("A HealthKit cover is recorded on the second it takes over")
+    func healthKitCoverIsRecordedOnItsFirstSecond() async {
+        let now = LockIsolated(Self.fixedNow)
+        let store = makeStore(now: now)
+        store.exhaustivity = .off
+
+        await store.send(.trackRecorder(.startRecording))
+        await store.send(.locationUpdated(Self.goodFix))
+        await store.send(.heartRate(.healthKitHeartRateUpdated(72)))
+        await store.send(.heartRate(.heartRateUpdated(150)))
+        await store.send(.heartRate(.heartRateUpdated(0)))
+        now.setValue(Self.fixedNow + HeartRateFeature.hrHoldWindow)
+        await store.send(.elapsedTick)
+        await store.skipInFlightEffects(strict: false)
+
+        let recorded = await store.dependencies.rideDataBuffer.drainForFlush()
+        #expect(recorded.count == 1)
+        #expect(recorded.first?.heartRateBPM == 72)
+        #expect(recorded.first?.heartRateSource == .appleWatch)
+    }
+
+    /// #752: the converse of the cover test above. A Watch reading on screen and never recorded goes
+    /// stale on this second, so the sweep clears it and the point records nothing; a sweep run after
+    /// the point would have recorded it, a reading older than `healthKitHRStalenessWindow` (#221).
+    @Test("A HealthKit reading the tick expires isn't recorded on that tick's point")
+    func staleHealthKitReadingIsNotRecorded() async {
+        let now = LockIsolated(Self.fixedNow)
+        let store = makeStore(now: now)
+        store.exhaustivity = .off
+
+        await store.send(.trackRecorder(.startRecording))
+        await store.send(.locationUpdated(Self.goodFix))
+        await store.send(.heartRate(.hrPairingChanged(false)))
+        await store.send(.heartRate(.healthKitHeartRateUpdated(72)))
+        #expect(store.state.heartRate.isHeartRateRecordable)
+        now.setValue(Self.fixedNow + HeartRateFeature.healthKitHRStalenessWindow)
+        await store.send(.elapsedTick)
+        await store.skipInFlightEffects(strict: false)
+
+        let recorded = await store.dependencies.rideDataBuffer.drainForFlush()
+        #expect(recorded.count == 1)
+        #expect(recorded.first?.heartRateBPM == nil)
+        #expect(recorded.first?.heartRateSource == SensorSource.none)
+        #expect(store.state.heartRate.displayHeartRateBPM == 0)
     }
 
     /// #145: the Heart Rate sheet's time in zone counts the seconds S10 will count from the
@@ -3814,22 +3412,22 @@ struct ActiveRideFeatureHRDropoutTests {
 
         await store.send(.trackRecorder(.startRecording))
         await store.send(.locationUpdated(Self.goodFix))
-        await store.send(.heartRateUpdated(150))
+        await store.send(.heartRate(.heartRateUpdated(150)))
         await store.send(.elapsedTick)
         now.setValue(Self.fixedNow + 1)
         await store.send(.elapsedTick)
         now.setValue(Self.fixedNow + 2)
-        await store.send(.heartRateUpdated(0))   // a strap dropout counts for nothing
+        await store.send(.heartRate(.heartRateUpdated(0)))   // a strap dropout counts for nothing
         await store.send(.elapsedTick)
         await store.send(.pauseTapped)
         now.setValue(Self.fixedNow + 3)
-        await store.send(.heartRateUpdated(160))
+        await store.send(.heartRate(.heartRateUpdated(160)))
         await store.send(.elapsedTick)
         await store.skipInFlightEffects(strict: false)
 
         let recorded = written.value + (await store.dependencies.rideDataBuffer.drainForFlush())
-        #expect(store.state.hrSecondsTally.secondsByBPM == [150: 2])
-        #expect(store.state.hrSecondsTally.secondsByBPM == RideDetailSeries.secondsByBPM(recorded))
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == [150: 2])
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == RideDetailSeries.secondsByBPM(recorded))
     }
 
     @Test("The live HR tally holds an Apple Watch sample forward, as S10 does")
@@ -3840,8 +3438,8 @@ struct ActiveRideFeatureHRDropoutTests {
 
         await store.send(.trackRecorder(.startRecording))
         await store.send(.locationUpdated(Self.goodFix))
-        await store.send(.healthKitHeartRateUpdated(72))
-        await store.send(.hrPairingChanged(false))
+        await store.send(.heartRate(.healthKitHeartRateUpdated(72)))
+        await store.send(.heartRate(.hrPairingChanged(false)))
         for offset in 1...5 {
             now.setValue(Self.fixedNow + Double(offset))
             await store.send(.elapsedTick)
@@ -3849,8 +3447,8 @@ struct ActiveRideFeatureHRDropoutTests {
         await store.skipInFlightEffects(strict: false)
 
         let recorded = await store.dependencies.rideDataBuffer.drainForFlush()
-        #expect(store.state.hrSecondsTally.secondsByBPM == [72: 5])
-        #expect(store.state.hrSecondsTally.secondsByBPM == RideDetailSeries.secondsByBPM(recorded))
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == [72: 5])
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == RideDetailSeries.secondsByBPM(recorded))
     }
 
     /// #393: after a kill and resume, the sheet counts the whole ride, as S10 does at finish.
@@ -3867,26 +3465,26 @@ struct ActiveRideFeatureHRDropoutTests {
             rideId: rideId, recordingState: .active,
             durationSeconds: 6, distanceMeters: 66, averageSpeedMPS: 11, maxSpeedMPS: 11
         ))
-        resumed.isHRPaired = true
+        resumed.heartRate.isHRPaired = true
         let now = LockIsolated(Self.fixedNow)
         let store = makeStore(now: now, resumed)
         store.dependencies.persistenceClient = .mock(trackPoints: [rideId: saved])
         store.exhaustivity = .off
 
         await store.send(.task)
-        await store.receive(\.heartRateSeeded)
-        #expect(store.state.hrSecondsTally.secondsByBPM == [150: 2, 72: 3])
+        await store.receive(\.heartRate.seeded)
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == [150: 2, 72: 3])
 
         await store.send(.locationUpdated(Self.goodFix))
-        await store.send(.heartRateUpdated(160))
+        await store.send(.heartRate(.heartRateUpdated(160)))
         await store.send(.elapsedTick)
         now.setValue(Self.fixedNow + 1)
         await store.send(.elapsedTick)
         await store.skipInFlightEffects(strict: false)
 
         let recorded = await store.dependencies.rideDataBuffer.drainForFlush()
-        #expect(store.state.hrSecondsTally.secondsByBPM == [150: 2, 72: 3, 160: 2])
-        #expect(store.state.hrSecondsTally.secondsByBPM == RideDetailSeries.secondsByBPM(saved + recorded))
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == [150: 2, 72: 3, 160: 2])
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == RideDetailSeries.secondsByBPM(saved + recorded))
     }
 
     @Test("A resume seed that lands after the first live seconds adds to them")
@@ -3897,12 +3495,12 @@ struct ActiveRideFeatureHRDropoutTests {
 
         await store.send(.trackRecorder(.startRecording))
         await store.send(.locationUpdated(Self.goodFix))
-        await store.send(.heartRateUpdated(160))
+        await store.send(.heartRate(.heartRateUpdated(160)))
         await store.send(.elapsedTick)
-        await store.send(.heartRateSeeded([150: 2, 160: 3]))
+        await store.send(.heartRate(.seeded([150: 2, 160: 3])))
         await store.skipInFlightEffects(strict: false)
 
-        #expect(store.state.hrSecondsTally.secondsByBPM == [150: 2, 160: 4])
+        #expect(store.state.heartRate.hrSecondsTally.secondsByBPM == [150: 2, 160: 4])
     }
 
     /// #145: W4's watermark and the sheet's chart are cadence's history for heart rate: every live
@@ -3914,19 +3512,19 @@ struct ActiveRideFeatureHRDropoutTests {
         store.exhaustivity = .off
 
         await store.send(.trackRecorder(.startRecording))
-        await store.send(.heartRateUpdated(150))
-        await store.send(.heartRateUpdated(0))          // no reading: not history
+        await store.send(.heartRate(.heartRateUpdated(150)))
+        await store.send(.heartRate(.heartRateUpdated(0)))          // no reading: not history
         await store.send(.pauseTapped)
         now.setValue(Self.fixedNow + 60)
-        await store.send(.heartRateUpdated(120))        // paused, still shown, still history
-        #expect(store.state.hrSamples == [
+        await store.send(.heartRate(.heartRateUpdated(120)))        // paused, still shown, still history
+        #expect(store.state.heartRate.hrSamples == [
             HeartRateSample(time: Self.fixedNow, bpm: 150),
             HeartRateSample(time: Self.fixedNow + 60, bpm: 120),
         ])
 
         now.setValue(Self.fixedNow + CadenceFeature.historyWindow + 30)
-        await store.send(.heartRateUpdated(130))
-        #expect(store.state.hrSamples.map(\.bpm) == [120, 130])
+        await store.send(.heartRate(.heartRateUpdated(130)))
+        #expect(store.state.heartRate.hrSamples.map(\.bpm) == [120, 130])
         await store.skipInFlightEffects(strict: false)
     }
 
@@ -4042,7 +3640,7 @@ struct ActiveRideFeatureHRDropoutTests {
         await store.send(.locationUpdated(Self.goodFix))
         await store.send(.elapsedTick)
         now.setValue(Self.fixedNow + 1)
-        await store.send(.heartRateUpdated(140))
+        await store.send(.heartRate(.heartRateUpdated(140)))
         await store.send(.locationUpdated(Self.poorFix(latitude: 43.0740, at: 1)))
         await store.send(.elapsedTick)
         await store.skipInFlightEffects(strict: false)
@@ -4813,7 +4411,7 @@ struct ActiveRideFeatureVehiclePassPersistenceTests {
         persistenceClient: PersistenceClient
     ) -> TestStoreOf<ActiveRideFeature> {
         let store = TestStore(initialState: initialState) {
-            ActiveRideFeature()
+            RideEndHost()
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(testDate)
@@ -4883,8 +4481,8 @@ struct ActiveRideFeatureVehiclePassPersistenceTests {
 
     // MARK: #285 — nil means "no radar"
 
-    /// Pause, Finish, confirm. `finalizeRide` runs at the end of the confirm's effect
-    /// chain, so callers wait for it with `expectEventually` rather than reading it here.
+    /// Pause, Finish, confirm. `finalizeRide` runs at the end of the ride-end save, an effect of
+    /// the delegate the confirm sends, so callers wait for it with `expectEventually` rather than reading it here.
     private func endRide(_ store: TestStoreOf<ActiveRideFeature>) async {
         await store.send(.pauseTapped)
         await store.send(.finishTapped)
@@ -5312,8 +4910,6 @@ struct ActiveRideFeatureDashboardEditTests {
             $0.isEditingDashboard = true
         }
         await store.send(.emptyCellTapped(pageID: page.id, cell: DashboardGrid.Cell(row: 0, column: 0)))
-        // A tap from a page the rider isn't on: the sheet would add to the wrong page.
-        await store.send(.emptyCellTapped(pageID: other.id, cell: DashboardGrid.Cell(row: 3, column: 1)))
         await store.send(.emptyCellTapped(pageID: page.id, cell: DashboardGrid.Cell(row: 3, column: 1))) {
             $0.addWidgetCell = DashboardGrid.Cell(row: 3, column: 1)
             $0.isAddWidgetPresented = true
@@ -5321,6 +4917,34 @@ struct ActiveRideFeatureDashboardEditTests {
         // The cell stays set as the sheet slides away, so it doesn't redraw as Add's sheet.
         await store.send(.addWidgetPresentationChanged(false)) {
             $0.isAddWidgetPresented = false
+        }
+    }
+
+    @Test("Two-up, an empty cell on the spread's second page makes that page the rider's (#747)")
+    func emptyCellOnSecondPageOfSpread() async {
+        let page = DashboardPage(placements: [Self.pace])
+        let other = DashboardPage(placements: [Self.pace])
+        let store = makeStore(layout: DashboardLayout(pages: [page, other]))
+
+        await store.send(.dashboardLongPressed) {
+            $0.isEditingDashboard = true
+        }
+        // The picker adds to the rider's page, so the tapped page has to become it.
+        await store.send(.emptyCellTapped(pageID: other.id, cell: DashboardGrid.Cell(row: 3, column: 1))) {
+            $0.dashboardPage = 1
+            $0.addWidgetCell = DashboardGrid.Cell(row: 3, column: 1)
+            $0.isAddWidgetPresented = true
+        }
+        await store.send(.addWidgetSelected(widgetID: HeartRateDashboardWidget.id, size: .oneByOne)) {
+            $0.isAddWidgetPresented = false
+            $0.$preferences.withLock {
+                $0.dashboardLayout = DashboardLayout(pages: [
+                    page,
+                    DashboardPage(id: other.id, placements: other.placements + [
+                        WidgetPlacement(HeartRateDashboardWidget.self, size: .oneByOne, row: 3, column: 1)
+                    ])
+                ])
+            }
         }
     }
 

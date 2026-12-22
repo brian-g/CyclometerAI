@@ -18,6 +18,7 @@ import SwiftUI
 ///
 /// Skipped in CI along with the other snapshot suites — the references were recorded against a
 /// local simulator (see `.github/workflows/tests.yml`).
+@MainActor
 final class RouteDetailSnapshotTests: XCTestCase {
 
     /// The iPhone 17 Pro's width, insets and scale, drawn taller than the device so the whole

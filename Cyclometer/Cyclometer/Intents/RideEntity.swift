@@ -1,4 +1,4 @@
-import AppIntents
+@preconcurrency import AppIntents
 import ComposableArchitecture
 import CoreSpotlight
 import Foundation

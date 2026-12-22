@@ -189,6 +189,150 @@ struct RideDetailFeatureTests {
         #expect(store.state.weatherAttribution == .offline)
     }
 
+    // MARK: Weather paragraph (#651)
+
+    /// A northerly, so `track`'s northward riding is all headwind.
+    nonisolated private static let northerly = [RideWeatherSample(
+        date: summary.startedAt, temperatureCelsius: 15, humidity: 0.6,
+        windSpeedMPS: 4, windFromDegrees: 0, condition: .cloudy
+    )]
+
+    nonisolated private static func narrator(
+        _ result: Result<String, WeatherNarrativeError> = .success("A grey, mild ride into the wind."),
+        asked: LockIsolated<[WeatherNarrativeInput]> = LockIsolated([])
+    ) -> WeatherNarrativeClient {
+        WeatherNarrativeClient(isAvailable: { true }, narrate: { input in
+            asked.withValue { $0.append(input) }
+            return try result.get()
+        })
+    }
+
+    @Test("The paragraph is written from the weather and the wind split once both reads are in, then stored")
+    func weatherNarrativeWrittenAndStored() async throws {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        let asked = LockIsolated<[WeatherNarrativeInput]>([])
+        let saved = LockIsolated<[UUID: String]>([:])
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats],
+            onSaveRideWeatherNarrative: { id, text in saved.withValue { $0[id] = text } }
+        ))
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: asked)
+
+        await load(store)
+
+        let expected = try #require(WeatherNarrativeInput(
+            summary: RideWeatherSummary(samples: Self.northerly, exposure: .shares(headwind: 100, crosswind: 0, tailwind: 0)),
+            tense: .recorded
+        ))
+        #expect(asked.value == [expected])
+        #expect(saved.value == [Self.summary.id: "A grey, mild ride into the wind."])
+        #expect(store.state.stats?.weatherNarrative == "A grey, mild ride into the wind.")
+    }
+
+    @Test("A stored paragraph is shown, and the model isn't asked again")
+    func storedWeatherNarrativeIsKept() async {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        stats.weatherNarrative = "Written on an earlier visit."
+        let asked = LockIsolated<[WeatherNarrativeInput]>([])
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats],
+            onSaveRideWeatherNarrative: { _, _ in Issue.record("nothing new to store") }
+        ))
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: asked)
+
+        await load(store)
+
+        #expect(asked.value.isEmpty)
+        #expect(store.state.stats?.weatherNarrative == "Written on an earlier visit.")
+    }
+
+    @Test("Without Apple Intelligence nothing is asked, stored or shown")
+    func weatherNarrativeUnavailable() async {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats],
+            onSaveRideWeatherNarrative: { _, _ in Issue.record("nothing to store") }
+        ))
+        // `weatherNarrativeClient.testValue` is a device without Apple Intelligence.
+
+        await load(store)
+
+        #expect(store.state.stats?.weatherNarrative == nil)
+        #expect(store.state.hasRequestedWeatherNarrative == false)
+    }
+
+    @Test("A failed track read writes nothing, rather than store a paragraph without the wind")
+    func weatherNarrativeWaitsForTrack() async {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        let asked = LockIsolated<[WeatherNarrativeInput]>([])
+        var persistence = PersistenceClient.mock(rideStats: [Self.summary.id: stats])
+        persistence.fetchTrackPoints = { _ in throw PersistenceError.rideNotFound }
+        let store = makeStore(persistenceClient: persistence)
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: asked)
+
+        await load(store)
+
+        #expect(store.state.trackReadFailed)
+        #expect(asked.value.isEmpty)
+        #expect(store.state.stats?.weatherNarrative == nil)
+    }
+
+    @Test("A stats read from before the paragraph was stored doesn't take it off screen")
+    func staleStatsReadKeepsWeatherNarrative() async {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats]
+        ))
+        store.dependencies.weatherNarrativeClient = Self.narrator()
+
+        await load(store)
+        #expect(store.state.stats?.weatherNarrative == "A grey, mild ride into the wind.")
+
+        // A return's read that ran before the save landed: no paragraph in it.
+        await store.send(.statsLoaded(stats, route: nil))
+
+        #expect(store.state.stats?.weatherNarrative == "A grey, mild ride into the wind.")
+    }
+
+    @Test("A ride with no weather is never described")
+    func noWeatherNoNarrative() async {
+        let asked = LockIsolated<[WeatherNarrativeInput]>([])
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: Self.stats]
+        ))
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: asked)
+
+        await load(store)
+
+        #expect(asked.value.isEmpty)
+    }
+
+    @Test("A rejected paragraph is neither stored nor shown")
+    func rejectedWeatherNarrative() async {
+        var stats = Self.stats
+        stats.weather = Self.northerly
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats],
+            onSaveRideWeatherNarrative: { _, _ in Issue.record("a rejected paragraph is never stored") }
+        ))
+        store.dependencies.weatherNarrativeClient = Self.narrator(.failure(.rejected))
+
+        await load(store)
+
+        #expect(store.state.stats?.weatherNarrative == nil)
+    }
+
     @Test("a ride with no HR or cadence sensor has no HR or cadence sections — never zeros")
     func noSensorsLoadEmptyNotZero() async {
         let noSensorStats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11)

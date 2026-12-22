@@ -83,6 +83,7 @@ struct AppSharedRouteTests {
     func connectedOpensS20() async {
         let (store, _) = makeStore(connected: true, inbox: Self.shared(ago: 60)) {
             $0.selectedTab = .rides
+            $0.routes.detail = RouteDetailFeature.State(summary: RouteSummary.previewRoutes[1])
             $0.routes.path.append(.route(RouteDetailFeature.State(summary: RouteSummary.previewRoutes[0])))
         }
 
@@ -90,12 +91,13 @@ struct AppSharedRouteTests {
         await store.receive(\.sharedRouteReceived) {
             $0.selectedTab = .routes
             $0.routes.source = .strava
+            $0.routes.detail = nil
             $0.routes.path.removeAll()
         }
         await store.receive(\.routes.strava.openSharedRoute)
         await store.receive(\.routes.strava.delegate.open)
-        #expect(store.state.routes.path.count == 1)
-        #expect(store.state.routes.path.last?.route?.summary.stravaRouteID == Self.routeID)
+        #expect(store.state.routes.path.isEmpty)
+        #expect(store.state.routes.detail?.summary.stravaRouteID == Self.routeID)
         await store.finish()
     }
 
@@ -107,7 +109,7 @@ struct AppSharedRouteTests {
         await store.receive(\.sharedRouteReceived)
         await store.finish()
         #expect(store.state.selectedTab == .rides)
-        #expect(store.state.routes.path.isEmpty)
+        #expect(store.state.routes.detail == nil && store.state.routes.path.isEmpty)
     }
 
     @Test("Over onboarding, a shared route is dropped")
@@ -122,7 +124,7 @@ struct AppSharedRouteTests {
         await store.finish()
         #expect(takes.value == 1, "Taken, so it doesn't open at a later `.active`")
         #expect(store.state.selectedTab == .rides)
-        #expect(store.state.routes.path.isEmpty)
+        #expect(store.state.routes.detail == nil && store.state.routes.path.isEmpty)
         #expect(store.state.pendingSharedStravaRouteID == nil)
     }
 
@@ -159,7 +161,7 @@ struct AppSharedRouteTests {
         }
         await store.receive(\.routes.strava.openSharedRoute)
         await store.receive(\.routes.strava.delegate.open)
-        #expect(store.state.routes.path.last?.route?.summary.stravaRouteID == Self.routeID)
+        #expect(store.state.routes.detail?.summary.stravaRouteID == Self.routeID)
         await store.finish()
     }
 
@@ -206,6 +208,7 @@ struct AppSharedRouteTests {
         let (store, _) = makeStore(connected: true, inbox: nil) {
             $0.rideSummary = RideSummaryFeature.State(rideId: UUID())
         }
+        store.dependencies.healthKitClient.deleteWorkout = { _ in }
 
         // Older than the inbox's ten minutes by the time S10 closes: a ride can take hours.
         await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {

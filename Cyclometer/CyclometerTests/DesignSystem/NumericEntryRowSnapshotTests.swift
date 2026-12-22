@@ -5,6 +5,7 @@ import SwiftUI
 
 /// `NumericEntryRow` (#439) in a `Form`, as S12 shows it. The screen around it stays with
 /// `SettingsSnapshotTests`; these pin the row's own states.
+@MainActor
 final class NumericEntryRowSnapshotTests: XCTestCase {
 
     /// The width `Design.sketch` draws every screen at, and tall enough for the error caption

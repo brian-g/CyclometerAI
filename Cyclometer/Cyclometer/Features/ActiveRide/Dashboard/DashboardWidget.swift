@@ -8,22 +8,22 @@ import ComposableArchitecture
 ///
 /// W7 Radar is not one: it is the full-height lane beside the grid on every page (PRD §8.2,
 /// UX.md §S06), so it can't be placed, moved or removed.
-protocol DashboardWidget: View {
+protocol DashboardWidget: View, SendableMetatype {
     /// Saved in the rider's layout. Never rename one: a layout naming an id this build doesn't
     /// have drops that widget.
-    static var id: String { get }
+    nonisolated static var id: String { get }
     /// The widget's name as the rider reads it: S07's remove button ("Remove Speed"), and S08's
     /// picker (#142).
-    static var title: String { get }
+    nonisolated static var title: String { get }
     /// The sizes this widget has a layout for. The validator rejects any other, and S08 (#142)
     /// filters its picker by them.
-    static var supportedSizes: [WidgetSize] { get }
+    nonisolated static var supportedSizes: [WidgetSize] { get }
     /// The section of S08's picker (#142) this widget is listed under.
-    static var category: WidgetCategory { get }
+    nonisolated static var category: WidgetCategory { get }
     /// The sensor this widget reads, without which S08 doesn't list it (#517). `nil`, the
     /// default, for a widget that works with the phone alone or with a source that has no
     /// pairing record (Watch heart rate comes through HealthKit).
-    static var requiredSensor: SensorRole? { get }
+    nonisolated static var requiredSensor: SensorRole? { get }
 
     init(size: WidgetSize, store: StoreOf<ActiveRideFeature>)
 }
@@ -89,7 +89,7 @@ enum DashboardWidgetCatalog {
 }
 
 extension DashboardWidget {
-    static var requiredSensor: SensorRole? { nil }
+    nonisolated static var requiredSensor: SensorRole? { nil }
 
     /// Whether S08 lists this widget for a rider with `pairedRoles` paired (#517). Only the
     /// picker asks: a widget already on a page stays there when its sensor is unpaired.

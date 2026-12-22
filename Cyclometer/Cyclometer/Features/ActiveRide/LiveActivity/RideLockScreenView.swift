@@ -14,7 +14,7 @@ struct RideLockScreenView: View {
     /// (`LiveActivityContrastTests`). Dark on the Always-On display whatever the appearance. With
     /// no tint there, iOS draws a light glass of its own, and the units all but vanished on it
     /// (seen on the simulator, #309).
-    static func card(colorScheme: ColorScheme, isLuminanceReduced: Bool) -> Color {
+    nonisolated static func card(colorScheme: ColorScheme, isLuminanceReduced: Bool) -> Color {
         var environment = EnvironmentValues()
         environment.colorScheme = isLuminanceReduced ? .dark : colorScheme
         return Color(Color.cyBgPrimary.resolve(in: environment)).opacity(Opacity.liveActivityCard)

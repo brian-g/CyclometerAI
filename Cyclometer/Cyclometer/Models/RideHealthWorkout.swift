@@ -90,7 +90,9 @@ enum RideHealthWorkout {
     /// replaces it rather than adding a second: it carries the ride's sync identifier.
     static func write(_ ride: OwedHealthWorkout) async throws {
         @Dependency(\.persistenceClient) var persistenceClient
-        @Dependency(\.healthKitClient) var healthKitClient
+        // A `let`, not a local `@Dependency`: the `async let`s below would send the wrapper's
+        // storage, a `var`, across isolation. Still read at call time (#242).
+        let healthKitClient = Dependency(\.healthKitClient).wrappedValue
 
         // `saveWorkout` would throw on a span Health can't take every time, and a failure that
         // never clears would hold back every ride queued behind it: a clock set back mid-ride,
@@ -147,7 +149,7 @@ enum RideHealthWorkout {
     /// retry at the next launch has no ride state to read them from (#277).
     private static func zoneStarts(for ride: OwedHealthWorkout, dateOfBirth: DateComponents?) async -> [Int]? {
         @SharedReader(.riderProfile) var riderProfile
-        @Dependency(\.healthKitClient) var healthKitClient
+        let healthKitClient = Dependency(\.healthKitClient).wrappedValue  // A `let`, as in `write`.
         guard riderProfile.hasZoneOverride else { return nil }
         async let restingBPM = try? healthKitClient.fetchRestingHeartRate()
         async let zoneCeilings = try? healthKitClient.fetchHeartRateZoneCeilings()

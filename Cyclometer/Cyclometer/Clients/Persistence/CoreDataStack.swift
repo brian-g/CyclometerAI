@@ -1,4 +1,4 @@
-import CoreData
+@preconcurrency import CoreData
 import Foundation
 import os
 
@@ -12,7 +12,7 @@ private let logger = Logger.cyclometer(.persistence)
 /// here is SQLite at `/dev/null` rather than `NSInMemoryStoreType`, for the reason the test
 /// init gives: `NSBatchInsertRequest` runs as SQL, so a ride recorded on the stand-in still
 /// records. Losing this store costs past rides their tracks, not the ride list.
-final class CoreDataStack: @unchecked Sendable {
+final class CoreDataStack: Sendable {
     static let shared = CoreDataStack(location: nil)
 
     private static let modelName = "CyclometerTimeSeries"

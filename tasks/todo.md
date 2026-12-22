@@ -4427,3 +4427,705 @@ rows: the status mark and speed, then elapsed time and distance. CarPlay draws t
   `testLiveActivitySmallAccessibilityText` (AX5); Live Activity suites 37 passed
 - [ ] Watch colour scheme with the phone in Light: left for the device check (Brian: leave)
 
+
+---
+
+## #715 — Route flags hide when the map is zoomed out
+
+Every saved route's start and finish flags cluttered S19's zoomed-out map. Flags now share the direction arrows'
+50 m/pt cutoff, on every map `RouteMapContent` draws (S19, S20 header, S20 map sheet), per Brian: one zoom where route
+detail appears. S15's ride maps are not route maps, and are unchanged.
+
+- [x] `RouteMapContent.drawsFlags(atMetersPerPoint:)`, which is the arrows' predicate; the start and finish markers sit behind it
+- [x] S19's stand-in pin, shown while geometry loads, sits behind the same check
+- [x] `RouteMapContentTests`: nil, invalid and zoomed-out scales show no flags; flags match the arrows at every scale
+- [x] UX.md §S19, §S20 header and changelog
+- [x] Build, and build-for-testing
+- [x] Brian ran it (verified): S19 opens flag-free and the flags come in with the arrows; S20 header, short vs long route; map sheet
+- [x] `RouteMapContentTests`, `RouteDirectionMarkersTests`, then full CyclometerTests (shared path)
+
+### Review
+
+- `RouteMapContentTests` (4) and `RouteDirectionMarkersTests` pass.
+- Full CyclometerTests: 3,839 passed, 2 failed: `RideDashboardSnapshotTests.testRideDashboardBanner` and
+  `RideLockScreenSnapshotTests.testLockScreenRouteLight`. Neither draws `RouteMapContent`. Both pass when rerun alone,
+  and in the full run they took 7 s and 23 s, against about 3 s and 0.1 s alone, so the simulator was slow.
+
+### Code review
+
+- [x] W10's wind map on a route drew `RouteMapContent` without `metersPerPoint`, so after #715 it lost its flags at
+  every zoom. It now passes the scale it already measured, so its flags come in at the same zoom as on S19 and S20.
+- [ ] Left: on a zoomed-out S19, a route whose geometry read fails draws nothing, but the map filter still lists it.
+  This needs a failed read (corrupt route), and zoomed in, its stand-in pin still shows.
+
+---
+
+## #736: Directions to a route's start from S20
+
+Riders load a route and then need to drive to its start. Acme Ride has no car routing (OQ12), so S20's toolbar gets an
+icon that opens the rider's maps app with directions to the route's first point. Brian's choices: every route, Strava
+included (a recorded exception to PRD §8.12, Policy §5.10 risk accepted); no travel mode, so the maps app uses its own;
+an icon before Use Route, shown while recording.
+
+- [x] `RouteDetailFeature.directionsURL(to:)`: the unified Maps URL `maps.apple.com/directions?destination=lat,lon`
+- [x] `directionsToStartTapped` opens it through `openURL` at `coordinates.first`; nothing without geometry
+- [x] Toolbar button (`arrow.triangle.turn.up.right.diamond`, "Directions to Start"), disabled until the polyline loads
+- [x] Tests: opens the start, opens nothing without geometry, URL format; a Strava route opens it too
+- [x] UX.md §S20, PRD §8.12 exception, §12 Privacy, revision 0.6.45
+- [x] Build (build-for-testing, no new diagnostics)
+- [x] Brian ran it (verified)
+- [x] `RouteDetailFeatureTests`, `StravaRouteScreensTests`, `RouteDetailSnapshotTests` (references should not move)
+
+### Review
+
+- 48 tests pass, the 4 new ones among them. The 12 `RouteDetailSnapshotTests` references are unchanged: the harness
+  hides the bar, so the toolbar isn't drawn.
+- Not verified: whether `maps.apple.com/directions` reaches a default navigation app chosen in the EU or Japan.
+- Code review: Directions is also off while an expired Strava copy waits on its refetch (`isAwaitingStravaRefetch`), as
+  Use Route is. A return to S20 past seven days keeps the earlier load's geometry, so `coordinates` alone left it on.
+  New test `s20ExpiredNoDirections`; build-for-testing passes, suites not yet run.
+
+---
+
+## #725: Ride-end save owned by AppFeature, announced instead of polled
+
+Plan: the save leaves `ActiveRideFeature` as data (`.delegate(.finished(RideEnd))`). `AppFeature` tears the ride down
+on that delegate and runs the save as its own effect, which announces `.rideFinalized(id, finalized:)`. The pollers on
+`awaitFinalized` (S14's `rideFinished`, S10's load, S10's close) are replaced by that action.
+
+- [x] `RideEnd.swift`: payload, `save`, `releaseDevices` (sensor disconnect + Live Activity end move too)
+- [x] `ActiveRideFeature.confirmFinish` → `.delegate(.finished)`; LiveActivityFeature's finish case removed
+- [x] AppFeature: delegate teardown, `rideFinalized`, held S10 close
+- [x] RidesFeature `rideFinalized`; S10 loads on the announcement; `awaitFinalized` deleted
+- [x] Tests: `RideEndHost` for child-only stores, retargets, teardown test + mutation check
+- [x] Build; device run verified by Brian
+
+Notes:
+- `RideEndHost` (tests) keeps the ride's own State/Action, so child-only suites switch one line; it doesn't tear the
+  ride down. The teardown is pinned by `AppFeatureTests.rideEndSaveOutlivesTeardown` on the composed reducer.
+- S10's 60 s give-up is gone: a failed finalize shows Unavailable at once; a hung store leaves S10 waiting.
+- Docs: TCA.md S10 section + file map, BLE.md ride-finish disconnect.
+
+Review:
+- Mutation check: with the save back in the ride's own effect, `rideEndSaveOutlivesTeardown` fails on
+  `cancelledAtFinalize == [true]`: the teardown does cancel a ride-owned save once it is actually waiting.
+- Full `CyclometerTests` (fresh derived data): 3844 passed, 2 failed, both passing or moving on rerun:
+  `LocationOneShotTests.concurrentRequestsAllResolve` (wall-clock 74 s > 60 s under load; passes alone) and a
+  RideDashboard glass snapshot (Riding, then PausedSensorMissing on rerun: #666).
+- Code review: `.rideFinalized` was announced only after `RideFinishStats.backfill()`, so S10's load, S14's reload
+  and thumbnail, and a held S10 close waited on that backfill too (HealthKit reads, a whole-track recompute for an
+  owed ride), and S10's #650 re-read never ran. The backfill now runs after the announcement, in `AppFeature`'s
+  save effect (and `RideEndHost`'s); `RideEnd.save` stops at `finalizeRide`. Built; suites not yet run.
+
+---
+
+## #726: Extract HeartRateFeature from ActiveRideFeature
+
+Plan: heart rate becomes a scoped `HeartRateFeature` (CadenceFeature's pattern), field names kept. The 1 Hz HR sweep
+and the post-track-point claim stay at the same point in `.elapsedTick`: the parent runs the child's `.tick` and
+`.trackPointRecorded` inline through `HeartRateFeature().reduce(into:action:)`. The Health profile read stays in the
+parent's combined effect (date of birth also feeds W23) and forwards `.heartRate(.healthProfileFetched)`.
+
+- [x] `HeartRate/HeartRateFeature.swift`: types, constants, state, actions, helpers moved verbatim
+- [x] Parent wiring: Scope, `.task`, `.elapsedTick`, recording flag, resume seed, summary, track point
+- [x] Views, previews, fixtures read through `heartRate.`
+- [x] Tests: `HeartRateFeatureTests` (ported), parent track-point suite retained, fixtures updated
+- [x] TCA.md §3, §4.6, §6, §8
+- [x] Build; HR, ride, snapshot suites; full suite; device run by Brian
+
+Notes:
+- Field and action names kept (as CadenceFeature keeps `cadenceRPM`), except `.heartRateSeeded` → `.heartRate(.seeded)`.
+- `hrWatermark` and `heartRateMetrics` stay on `ActiveRideFeature.State`: the watermark window spans every sensor,
+  and the sheet's metrics carry `altitudeSamples`.
+- `heartRate.isRecording` is synced like `cadence.isRecording`. A test store built straight at `.active` has it false.
+
+Review:
+- Full `CyclometerTests`: 3306 unique cases passed, 0 failed. No snapshot reference re-recorded or changed.
+- Test names vs `main`: none lost (one renamed, `…ExpiresOnTick`). New: 3 child-action tests, 5 wiring tests, and
+  `healthKitCoverIsRecordedOnItsFirstSecond`, which pins tick-before-track-point.
+- Mutation check: with the inline `.tick` moved after the track point, that test fails; restored, it passes.
+- Device run with a strap: passed (Brian).
+
+---
+
+## #727: Test stand-ins fail on unstubbed ride-data writes and deletes
+
+Plan: the seven write/delete endpoints' `testValue` become `unimplemented("…")`; tests that reach them get explicit
+stubs. HealthKit's `liveValue` fell back to `testValue` on a device without Health, so that no-op shape moves to
+`HealthKitClient.unavailable` and `testValue` is built from it.
+
+- [x] `PersistenceClient.testValue`: `finalizeRide`, `finalizeRideWithoutWorkout`, `deleteRide`, `deleteRoute`, `replaceRideGPX`
+- [x] `HealthKitClient.testValue`: `saveWorkout`, `deleteWorkout`; `unavailable` for the live fallback
+- [x] Client tests: inert test drops the now-failing calls; new tests pin that each endpoint reports an issue
+- [x] Full suite: stub every test that now fails
+- [x] Full suite green
+
+Review:
+- First full run with the change: 10 tests failed, each on an endpoint it reached unstubbed: `finalizeRide` (4, a
+  Finish), `deleteWorkout` (4, a ride delete), `saveWorkout` (2, the launch backfill after a relaunch).
+- Each is stubbed in the test itself (`store.dependencies…`, `$0.…`, or `healthKitClient: .mock()` for a relaunch
+  that Health should accept), not in a shared factory, so the suite's other tests still fail on a new write.
+- New client tests pin that all seven endpoints report an issue (`withKnownIssue`).
+- Full `CyclometerTests` after the stubs: TEST SUCCEEDED; same test names as the first run.
+- Not covered: `PersistenceClient.mock` and `HealthKitClient.mock` still default these writes to no-ops; the issue
+  scopes this to `testValue`.
+
+---
+
+## #728 — Strict concurrency checking
+
+Baseline (complete checking, build-for-testing): 598 unique warnings — app 68 (≈63 concurrency), tests 528,
+share 2 (deprecations), widgets 0. App target's Swift 6 mode split out to #741.
+
+- [x] `SWIFT_STRICT_CONCURRENCY = complete` at project level
+- [x] App warnings: CoreBluetooth/CoreData/AppIntents preconcurrency imports, GPX formatter, HealthKitClient Sendable,
+      `sending` sites, DashboardWidget static facts, MapSnapshot traits, HeroNumber, preview factories `@MainActor`
+- [x] `@unchecked Sendable`: drop where verifiable (PersistentStores, SwiftDataStack?, MockPermissionsBox → Mutex);
+      comment the rest with their guard, checked against every access
+- [x] Test warnings: CoreBluetooth imports, Sendable call enums, `@MainActor` snapshot suites, static fixtures
+- [x] Widgets + Share extensions → Swift 6
+- [ ] Build: zero concurrency warnings; hand over for a device run; full `CyclometerTests`
+
+### Review
+
+- Clean build-for-testing with complete checking: 0 concurrency warnings in all five targets (was 598). 22
+  pre-existing non-concurrency warnings remain: 14 trailing-closure labels, 5 deprecations, 2 redundant `#require`,
+  1 `var` → `let`.
+- Widgets and Share build in Swift 6 language mode.
+- `@unchecked Sendable`: app 13 → 9, tests 5 → 2. Dropped: PersistentStores, SwiftDataStack, CoreDataStack,
+  MockPermissionsBox (→ `Mutex`), FailingClock, NavigationPipelineTests.Harness, NonYieldingClock (→ `LockIsolated`).
+  Each one kept names its guard per `var`; every access was read against it — no data race found.
+- Deviations from the plan: GPX keeps `ISO8601DateFormatter`, one per document — `ISO8601FormatStyle` truncates
+  where it rounds, moving ~half of all `<time>`s by 1 ms. `SpotlightSearchIndexSink` became a stateless struct.
+  The location one-shot suite runs on the main actor.
+- Found by the audit, filed: #742 (an overlapping location request never returns). App target to Swift 6: #741.
+- Brian verified on device before the test run.
+
+---
+
+## #742 — Overlapping location requests all get the answer
+
+- [x] `LocationManagerState`: a list of waiters replaces the single `authContinuation`; only the first raises the
+      prompt; the delegate answers all of them
+- [x] Stub authorization in `StubLocationManager`; test two overlapping requests, one prompt, both answered
+- [x] Revert check, then the full `CyclometerTests` run
+
+### Review
+
+- `isRequestingAuth` is gone: a non-empty waiter list is the "prompt is up" state.
+- Collected answers with a deadline instead of `await task.value`, so a regression fails instead of hanging. Against
+  the old code the test failed at its 30 s deadline.
+- Full `CyclometerTests`: the first run failed only `LocationOneShotTests.concurrentRequestsAllResolve` on its
+  elapsed-time check (88 s against a 60 s window; the values were right), under heavy contention. The rerun passed
+  (3,859). That test's 60 s wall-clock window is load-sensitive whatever this change does.
+
+---
+
+## #730 — Strava sign-in URL scheme: `cyclometer` → `xyz.acmeapps.ride`
+
+- [x] `CFBundleURLSchemes` and `StravaConfig.redirectScheme` → `xyz.acmeapps.ride`; host `acmeapps.xyz` and path
+      `/strava` unchanged (Strava's Authorization Callback Domain matches the host)
+- [x] Redirect URLs in `StravaSessionTests` and `AppOpenURLTests`
+- [x] PRD §8.12; acmeapps.xyz `docs/strava-token-service.md` (separate branch there). The token service never sees
+      the redirect, so no server change
+- [x] Brian: device sign-in through the Strava app and through the web page
+- [x] `StravaSessionTests` + `AppOpenURLTests`
+
+### Review
+
+- Brian signed in on device both ways; Strava accepted the dotted scheme with the Callback Domain unchanged.
+- `StravaSessionTests` + `AppOpenURLTests` on "Cyclometer Tests": 28 passed.
+- Nothing else in the app used the old scheme: the web session's callback, `isRedirect` and the authorize URLs all
+  read `redirectScheme`.
+## #753 — Zone colour on the HR Zones and Cadence Zones pages
+
+- [x] Each zone row on both S12 pages starts with its zone colour: `ZoneDot`, the dot the Heart rate and Cadence
+      sheets' Time in Zones rows use, so the editor keys to the same charts (`ZoneEditorRowLabel` in SettingsView)
+- [x] UX.md §S12 pages updated
+- [x] Brian runs it (verified)
+- [x] SettingsSnapshotTests: re-recorded the 8 zone-page references (4 tests × light/dark), each checked; no other
+      reference moved
+- [x] Full CyclometerTests: 3,306 passed. Two wall-clock tests (`LocationOneShotTests.concurrentRequestsAllResolve`,
+      `LocationAuthorizationTests.overlappingRequestsBothResolve`) missed their deadlines with the host at load ~250;
+      both passed alone
+## #747 PR B — Dashboard on iPhone Duo (items 2–4)
+
+- [x] Reproduce item 3 on the Duo sim. On first display, page 1 sat at x = −42 and 42 pt of page 2 showed, half the 84 pt
+      trailing inset (Open and Folded). The pager ignored every safe area, so it was 84 pt wider than the safe area and
+      opened scrolled by half of it. Paging corrected the offset, but the grid still ran under the status column
+      (item 2)
+- [x] Item 2: the pager ignores only the top and bottom safe areas; the radar lane sits beside the pager, fixed, and
+      draws into the trailing safe area
+- [x] Item 4: `DashboardSpreads` (pure, tested): two-up when the pager is wider than tall; spreads 1–2, 3–4, odd
+      last half-width; dots count spreads; a book fold (`ReservedRegion` `.division`, iOS 27.1+) splits the pages
+- [x] An empty cell on a spread's second page makes that page the rider's, so S08 adds there
+- [x] UX.md §S05 (two-up, side safe areas) and §W7 (fixed lane)
+- [x] Deferred (Brian, 2026-12-18): Folded → Open with the dashboard open: the page cell is sized to the safe area (635 of 669 tall), so the map
+      stops 34 pt short of the bottom edge until the dashboard is reopened. Main does the same (checked on its build), so
+      it's not from this change. Neither ignoring every safe area with padded sides nor ignoring them inside the pages
+      fixed it
+- [x] Spreads keyed by their first page, and pages by their own id inside one layout, so a fold doesn't rebuild the
+      first page
+- [x] Brian runs it on the Duo sim (Folded / Partially open / Open): looks good
+- [x] Tests: `DashboardSpreadsTests`, `ActiveRideFeatureTests`, dashboard + Add Widget snapshots unchanged, then the
+      full `CyclometerTests`
+
+### Review (PR B)
+
+- Full `CyclometerTests` passed (3,863), with no snapshot reference changes: on iPhone 17 Pro the pager has no side
+  insets, so the layout is unchanged.
+- Spreads are keyed by their first page and each page by its id inside one layout, so a fold that turns two-up on
+  or off resizes the rider's page instead of rebuilding it.
+- `reservedRegions` is iOS 27.1+; before that a fold is never reported, and two-up splits evenly.
+- Known, not fixed: editing hides the status bar, so on the Duo the dashboard widens into the status column while
+  editing; partly open, the dots and grabber stay centred on the pager, not over the fold. The map close-zoom seen
+  in sim drives could not be pinned to this change (a preview render shared the simulator); Brian saw nothing wrong.
+- Review fixes: the book fold is read once on the pager, not in each spread (an off-screen spread saw none). Unfolding
+  on page 2 or 4 landed a spread too far: two-up spreads are keyed by their first page, so the selected item vanished
+  and the pager paged on. The pager now gets a new identity when two-up turns on or off (Brian chose this over
+  keying the spread by the rider's page), so a fold rebuilds the widgets. Dashboard suites passed (40).
+
+## #747 item 5 — Live Activity island on iPhone Duo: left as is
+
+- Spiked on the Duo and iPhone 17 Pro sims: with the row in `.center`, or with a smaller top content margin, the
+  expanded island still reserves ~36 pt at the top on every device (Duo Folded/Open, iPhone 17 Pro). That is the
+  camera's row: on iPhone the camera sits in it, on the Duo it doesn't (Folded the camera is in a 45 pt column on the
+  right; Open it isn't in the island). Only `.leading`/`.trailing` fill that row, and no API says whether the camera
+  is in the island, so a single Lock-Screen-style row would need a device check (ruled out) or splitting the row
+  around the camera on every phone.
+- Brian (2026-12-18): leave it as is. No PR C.
+## #747 — iPhone Duo layout enhancements
+
+Three PRs, each `Refs #747`; the last closes it. Decisions (2026-12-17): one fixed radar lane outside the pager on
+all phones; two-up spreads (1–2, 3–4, odd last page at half width); a placeholder detail until a row is picked.
+
+### PR A — Rides & Routes split view (item 1)
+- [x] ~~Spike~~ settled from TCA's source: its stack binding drops a same-length write
+      (`NavigationStack+Observation.swift:505`), so a sidebar link can't replace the detail through `path`.
+      `path = [selected]` over a placeholder root would give the detail a Back to the placeholder.
+      Built instead (Brian approved the refactor): `@Presents detail` is the detail column's root, picked by
+      `List(selection:)` / `NavigationLink(value: id)`; `path` holds only the cross-links over it;
+      `preferredCompactColumn` follows `detail`, so Strava rows and Open Ride/Route push when folded
+- [x] "Select a Ride" / "Select a Route" placeholder in the expanded detail column
+- [x] Deleting a row closes its detail, or the pushed screen and what is above it (rides and routes), with tests
+- [x] Rename `RidesNavigationStack`/`RoutesNavigationStack` → `RidesSplitView`/`RoutesSplitView`; UX.md §S14/§S19
+- [x] Tests moved to the detail model (13 files); app + tests build
+- [x] First Duo run (Brian): fixed (a) S15/S20 unloaded after a fold, since the split view runs the detail's `.task` in a copy it discards, so the reads are no longer awaited (`.ifLet`/`.forEach` own their lifetime); (b) the sidebar toggle overflowing the list toolbar, now removed with both columns pinned visible and `.balanced`; (c) Start Ride shows only its glyph on a regular-width scene (`isStartRideIconOnly`)
+- [x] Brian re-ran it on the Duo ("looks good"); full `CyclometerTests` on "Cyclometer Tests": all passed except two new tests with test bugs (a hand-picked stack id, an unstubbed `deleteWorkout`), both fixed and passing on rerun; snapshot references unchanged
+
+**Review (PR A):** Rides and Routes are `NavigationSplitView`s with a `@Presents detail` as the detail column's root and `path` for cross-links over it. TCA's stack binding drops same-length writes, so a path-only design couldn't replace the detail. On the Duo, three fixes followed Brian's run: the detail's reads are not awaited (the fold runs `.task` in a discarded copy), the sidebar toggle is removed with both columns pinned, and Start Ride is icon-only at regular width. Left for later: the 320 pt list column truncates titles when Open.
+- [x] Back on a detail carried over by a fold: present on Brian's run (the simulator drive missed it)
+
+### PR B — Dashboard (items 2, 3, 4)
+- [ ] Reproduce the page-2 peek on a Duo sim; compare it with the trailing safe-area inset
+- [ ] Pager ignores vertical safe areas only; radar lane moves out of the pages into one fixed lane that extends
+      into the trailing safe area
+- [ ] `DashboardSpreads` (pure, tested): two-up when wider than tall; dots count spreads; fold gap on a division
+- [ ] UX.md §S05/§W7
+
+### PR C — Live Activity island (item 5)
+- [ ] Spike `.center` vs leading/trailing `.belowIfTooWide` on Duo and iPhone 17 Pro sims; keep the one that drops
+      the Duo's blank row and leaves iPhone 17 Pro unchanged
+
+---
+
+## #746 — S12's Zones bars drawn to scale
+
+Decisions (Brian, 2026-12-18): crowded labels nudge apart rather than the bar bending; Sprint (open-ended) is
+drawn as wide as Zone 4.
+
+- [x] `ZoneScale` takes each zone's width: a zone's share of the bar is its count of whole bpm/rpm, with a
+      `Spacing.xs` floor so a narrow zone still shows its colour
+- [x] Labels centre on their joins; a crowded run moves apart as one group, centred on where it wanted to be,
+      and stays inside the bar (pure `ZoneScaleGeometry`, tested)
+- [x] `SettingsFeature.State`: `hrZoneScaleWidths`, `cadenceZoneScaleWidths` (Sprint = Zone 4), tested
+- [x] UX.md §S12 Zones text; Brian runs it; snapshot references re-recorded and checked
+
+### Review
+
+- Full `CyclometerTests` on the "Cyclometer Tests" simulator: 3893 passed, 0 failed, 9 skipped, 12 expected
+  failures. The first run failed three: one geometry test compared two doubles exactly (both 101.0 on screen,
+  now within 0.001), and the two S12 full-height snapshot tests, as expected.
+- Re-recorded 4 references (`testSettingsFullHeight`, `testStravaNeedsReconnect`, light and dark). Each one differs from
+  main's only inside the two zone bars and their labels (pixel rows 2854–3202); everything else is identical.
+
+---
+
+## #748 — S12 defaults
+
+Auto-pause on, Auto-dim off, Resume When Moving on, Place Names off, Show Live Activity on. Auto-pause and Show
+Live Activity were already on.
+
+- [x] `AppPreferences`: three property defaults and their `decodeIfPresent` fallbacks flipped. A saved document
+      keeps the rider's values, since every save writes all keys
+- [x] Tests: SettingsFeature toggle defaults, AppPreferences round-trip and legacy decode, CadenceZone's
+      survivor field now non-default, RideSummary's place-name tests seed the lookup on
+- [x] UX.md §S12 rows, PRD §12 Privacy and changelog
+- [ ] Brian runs it (skipped: Brian asked for tests straight away)
+- [x] Full `CyclometerTests`; re-record the S12 references the two flipped toggles appear in
+
+### Review
+
+- Full `CyclometerTests` on the "Cyclometer Tests" simulator: 3882 passed, 8 failed. Seven were the S12 snapshots;
+  the eighth, `ActiveRideCaloriesTests/pauseHoldsTheEstimate`, rides on through a manual pause, which Resume When
+  Moving now resumes after the grace. It pins the preference off, as the test is about the pause holding.
+- Re-recorded 14 references (7 tests × light/dark), one test per run. A 16-bit diff against main's shows each
+  differs only in two 84 px bands at x 927–1115: the Resume When Moving and Place Names switches. The harness
+  still pins Auto-dim on, so the slider stays covered.
+- The six touched suites then pass without record mode (171 tests).
+
+---
+
+## #759: Clear the compiler warnings in CyclometerTests
+
+- [x] Main-actor calls inside `#expect`: `@MainActor` on the six nonisolated suites that make them (AddWidgetSheet,
+      Cadence Trend, RangeSlider thumb selection, RouteMapContent, Route progress widgets, Weather display), and on
+      Sunset's one test that reads `accessibilityValue`, which leaves its NOAA `arguments:` statics nonisolated;
+      `SyncRetryTests.rideId` `nonisolated` (a `Sendable` `UUID` read from a `@Sendable` mock closure)
+- [x] `inout` iterator in BLECSC's and VariaRadar's `connectUnderPairingScan`: `next(isolation: #isolation)`, as
+      `PermissionsClientTests` already does. Hoisting the await out of `#expect` didn't help: plain `next()` sends the
+      `inout` iterator off the caller's isolation wherever it's called
+- [x] Trailing-closure backward matching: label `dependencies:` (RideDetailSyncedTo) and `upload:` (SyncQueueFeature)
+- [x] "Redundant" `#require` on `NavigationRoute(coordinates:maneuvers:)` (RainAhead, RouteWind): the init is failable,
+      but assigning straight to the optional `activeRoute` inferred `T` as `NavigationRoute?`. Bound to a `let` first so it
+      unwraps (review finding; I had first deleted it). `var` → `let` (Settings)
+- [x] Clean build for testing: no compiler warnings in `CyclometerTests`
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Clean build for testing (own derived data): no compiler warnings in `CyclometerTests`. The app's one warning is #752's
+  `reduce(into:)`, fixed in PR #763.
+- No `nonisolated(unsafe)` or `@unchecked Sendable`. `SyncRetryTests.rideId` is plain `nonisolated` on a `Sendable` `UUID`.
+- Full `CyclometerTests`: all passed except `RideDashboardSnapshotTests.testRideDashboardRiding`, which passes alone
+  (glass first-frame flake on clone 1, #666); nothing in this diff reaches it.
+- Review: restored the two route `#require`s as `let route = try #require(…)`. Clean build still warning-free; RainAhead
+  and RouteWind suites pass (19).
+## #752: Stop calling HeartRateFeature's reducer directly
+
+A `send` effect lands after `.elapsedTick` returns, so after the second's track point: it can't keep #726's order.
+Move the sweep and the claim onto `HeartRateFeature.State` as plain mutating methods instead.
+
+- [x] Move `.tick`'s sweep and `.trackPointRecorded`'s claim (and the helpers they share with the other actions) onto
+      `HeartRateFeature.State`, taking `now` in place of `@Dependency(\.date)`
+- [x] `HeartRateFeature`'s actions call them; `ActiveRideFeature.elapsedTick` calls them; drop `runHeartRate`
+- [x] Test pinning the order: a HealthKit reading the tick's sweep expires isn't recorded on that tick's point
+- [x] TCA.md §4.6 and the data-flow diagram match
+- [x] Build: no `reduce(into:action:)` warning; HeartRate + ActiveRide suites, then full `CyclometerTests`
+
+### Review
+
+- `HeartRateFeature.State.tick(at:)` and `trackPointRecorded(_:)` hold the sweep and the claim; the helpers they share
+  with the strap/HealthKit actions moved onto `State` too, taking `now` in place of `@Dependency(\.date)`. Each step
+  reads the clock once rather than once per helper, microseconds apart before.
+- `ActiveRideFeature.elapsedTick` calls the two in place; `runHeartRate` is gone. The child's `.tick` and
+  `.trackPointRecorded` actions stay and call the same functions, so `HeartRateFeatureTests` run unchanged.
+- New `staleHealthKitReadingIsNotRecorded`: an unrecorded Watch reading that goes stale on a tick records absent HR on
+  that tick's point. It would record 72 if the sweep ran after the point.
+- Build: no `reduce(into:action:)` warning; no diagnostics in either source file.
+- Full `CyclometerTests`: all passed except 3 location-client concurrency cases under load (~90 s each), which pass
+  alone in < 0.2 s (`LocationAuthorizationTests`, `LocationOneShotTests`).
+
+---
+
+## #741 — App target to Swift 6 language mode
+
+Started after #764 merged; it cleared the test target's Swift 6 diagnostics (57 concurrency, many inside `#expect`
+macro buffers, plus 14 trailing-closure backward matches).
+
+- [x] `SWIFT_VERSION = 6.0` on Cyclometer, CyclometerTests, CyclometerUITests (all five targets now on 6)
+- [x] Build for testing: 0 errors. One new warning, Swift 6 only: `String(cString: [CChar])` deprecated in
+      `TestSupport.openStoreFiles` → `URL(fileURLWithFileSystemRepresentation:)`
+- [x] No new `nonisolated(unsafe)`, `@unchecked Sendable` or `assumeIsolated`
+- [x] Runtime-isolation audit: `StravaAuthPresenter`'s web-auth completion is `@Sendable` (the docs don't name its
+      queue; as a main-actor closure Swift 6 would trap off main). Clients that take framework callbacks are nonisolated.
+- [x] Brian's device run: a 30-min indoor ride, cold launch + quick action, background/foreground, Airplane mode,
+      Strava web sign-in, share import, an intent, fresh-install prompts. No crash.
+- [x] Full `CyclometerTests`
+
+### Review
+
+- All five targets build in Swift 6 language mode, 0 errors, 0 Swift warnings.
+- Device (Brian): a 30-min indoor ride, cold launch + Start Ride quick action, background/foreground, Airplane mode,
+  Strava web sign-in, share import, an intent, fresh-install prompts. No crash. (Instruments itself crashed on
+  stopping a 30-min recording, in its own analysis code; the app and ride were unaffected.)
+- Full `CyclometerTests`, two runs on the Cyclometer Tests simulator:
+  - Run 1: 3,876 passed, 15 failed. 13 snapshot tests on Clone 1 (#666) and `LocationOneShotTests` under load.
+    The four suites passed when rerun alone.
+  - Run 2: 3,888 passed. The only failure was `LocationOneShotTests.concurrentRequestsAllResolve`: 80 s against a
+    60 s wall-clock bound, the same failure under load recorded on Swift 5 in earlier runs. It passes alone.
+
+---
+
+## #767 — Reset HR Zones to Defaults clears the resting and max overrides
+
+Reset cleared only the four steppers. A resting or max override turns Health's zones off (#238), so after a
+reset the table stayed on Karvonen, out of step with the Apple Watch.
+
+- [x] `RiderProfile.resettingZoneBoundaries()` → `resettingHRZones()`, which also clears resting and max
+- [x] `.hrZoneResetTapped` drops any resting/max draft, so the fields show their Health placeholders
+- [x] Tests: `RiderProfileTests`, `SettingsFeatureTests` (Health zones come back after a reset)
+- [x] UX.md §S12 HR Zones, DataModel.md §3.5
+- [x] Brian's device run: Reset on the HR Zones page shows the Watch's zones
+- [x] `RiderProfileTests` + `SettingsFeatureTests`
+
+### Review
+
+- Device (Brian): Reset on the HR Zones page clears Resting and Max HR and shows the Watch's zones.
+- `RiderProfileTests` + `SettingsFeatureTests` on the Cyclometer Tests simulator: 135 passed, 0 failed.
+
+---
+
+## #768 — HR Zones widget keys its zones with squares; everywhere else uses a circle
+
+W12's rows drew a 10 pt `Rectangle` per zone. Every other zone key (sheets, Settings editors, wind split,
+`ReadingColumn`) already used `ZoneDot`, which was tucked inside `ZoneTimeRow.swift`.
+
+- [x] `ZoneDot` moved to its own component, `UI/Components/ZoneDot/`, with previews
+- [x] W12 rows draw `ZoneDot`; the `swatchSize` square is gone. Design.sketch "W12 - Zones" still shows squares;
+  the issue overrides it
+- [x] Brian: 8 pt is too small → `Spacing.zoneDot` = 10, for every zone dot in the app
+- [x] Brian's device run
+- [x] Snapshot references re-recorded; full `CyclometerTests`
+
+### Review
+
+- Device (Brian): verified good at 10 pt.
+- First full run: 26 snapshot failures, 0 others. The new dot moves every reference that draws a zone dot: W12 alone
+  and on the ride dashboard, the Add Widget catalog, the HR and Cadence sheets, the Settings HR/cadence zone editors,
+  the ride detail's zone lists and wind split, and the route detail's wind split.
+- Re-recorded with `TEST_RUNNER_SNAPSHOT_TESTING_RECORD=failed`: 23 tests in one batch, the three glass
+  `RideDashboardSnapshotTests` each alone. 43 PNGs.
+- 16-bit diff against main, zero tolerance: every changed region is a dot, or a row's text and separator moved
+  2 pt right beside one. The dashboard references differ only in W12's dot column; no glass drift.
+- Full `CyclometerTests` on the Cyclometer Tests simulator after re-recording: 3,336 passed, 0 failed (9 skipped,
+  12 expected failures).
+
+---
+
+## #766 — Drop the bottom of the scale on the HR and Cadence widgets
+
+W4 and W5 gave zone 1 most of their watermark: cadence plotted 0–150 rpm (Z1 0–70, ~47%), HR resting–max (Karvonen
+Z1 is 60% of the reserve). Brian: Z1 about as tall as the other zones; top unchanged; off-scale readings pinned to
+the edge; widgets only, the sheets keep their full axes.
+
+- [x] `ZoneWatermarkScale`: floor = Z2's start − the average Z2–Z4 width (`zone1HeightInMidZones` = 1); `pinned(to:)`
+- [x] W5: `CadenceZoneBoundaries.watermarkDomain` (≈56.7–150 at the defaults); `bandRange(for:in:)` takes the domain
+- [x] W4: `[ClosedRange<Int>].watermarkDomain` (125–190 on the default profile, five 13 bpm bands)
+- [x] `ZoneWatermarkScaleTests`; `CadenceZoneTests` band tests take a domain
+- [x] UX.md §W4/§W5
+- [x] Brian's device run
+- [x] Unit suites; full `CyclometerTests`; re-record the W4/W5 references (glass tests alone, 16-bit diff vs main)
+
+### Review
+
+- Device (Brian): looks good.
+- First full run: 22 snapshot failures, every one a screen drawing W4 or W5 (the widget suites, Add Widget catalog,
+  dashboard edit chrome, ride dashboard). One other: `LocationOneShotTests/concurrentRequestsAllResolve` took 77 s
+  against its 60 s timer under load; the location client is untouched, and it passed in the second run.
+- Re-recorded with `TEST_RUNNER_SNAPSHOT_TESTING_RECORD=failed`: 19 tests in one batch, the three glass
+  `RideDashboardSnapshotTests` each alone. 28 PNGs.
+- 16-bit diff against main: the dashboard references differ only in one strip, W5's bands; the glass is identical.
+- Full `CyclometerTests` on the Cyclometer Tests simulator after re-recording: 3,903 passed, 0 failed (9 skipped).
+
+---
+
+## #651 — Weather summary in words on S15 and S20 (Foundation Models)
+
+### Plan
+
+One input type, one client, one validator, used by both screens. Modelled on the route narrative (#203): the app
+classifies, the model only narrates, and the text is checked for figures and units before it is shown or stored.
+
+- [x] **`WeatherNarrativeInput`** (`Models/WeatherNarrative.swift`): built from `RideWeatherSummary` (samples +
+      exposure) and a tense (`.recorded` S15 / `.forecast` S20). Facts in words only, one sentence each:
+  1. Sky: the conditions in time order, runs merged, placed early / midway / late ("clear, then rain late on").
+  2. Feel: temperature band at the low and high (cold <5 °C, cool <12, mild <20, warm <27, hot), a trend when first→last
+     moves ≥3 °C (warming / cooling); humidity only when mean <35 % (dry) or ≥70 % (humid).
+  3. Wind: strength from the mean sample speed (calm <0.5 m/s = `RideWindExposure.calmMPS`, light <3.4, moderate <8,
+     strong); direction from the exposure (mostly into / across / with it when one share ≥50 %, else mixed). No
+     exposure (no track) → strength only.
+- [x] **Shared narrative plumbing**: lift `RouteNarrative.paragraph`/`validated` and the client's dynamic schema into a
+      shared helper both narratives call. The unit check gains weather units (°, degrees, Celsius, Fahrenheit, mph,
+      km/h, kph, knots, m/s, percent). Route behaviour otherwise unchanged; `RouteNarrativeTests` stays green.
+- [x] **`WeatherNarrativeClient`** (`Clients/WeatherNarrative/`): `isAvailable` + `narrate(input)`, live = fresh
+      `LanguageModelSession` per call; test/preview value = unavailable, so no existing test or snapshot moves.
+- [x] **S15 (stored)**: `Ride.weatherNarrative: String?` (optional column, lightweight migration),
+      `RideStats.weatherNarrative`, `persistenceClient.saveRideWeatherNarrative`. `RideDetailFeature` writes it the
+      first time S15 opens a ride with weather and none stored, once stats and track are in (the exposure needs the
+      track; a failed track read skips, so an incomplete paragraph is never stored). Covers rides from before #651.
+- [x] **S20 (live)**: `RouteDetailFeature.weatherNarrative: String?`, written on `.wind(.loaded)` from the strip's hours
+      and the shares, cancel-in-flight per appearance; cleared on `.weatherUnavailable`.
+- [x] **View**: `WeatherSummaryRows` takes an optional paragraph and shows it as the section's last row, `.subheadline`
+      in `cyTextSecondary` (the #203 style). Last, so the rows above don't move when it lands. Previews for both.
+- [x] **Tests**: input facts (bands, trend, runs, exposure words, tense), prompt text, the no-figures/units check incl.
+      weather units, `RideDetailFeature` (writes+stores once; stored one not rewritten; unavailable → nothing),
+      `RouteDetailFeature` (written on wind loaded; cleared on unavailable).
+- [x] **Docs**: UX.md §S15 / §S20 "Not built" lines, PRD §8.6/§12 privacy line.
+
+### Review
+
+- Built on `651-weather-narrative`. Shared plumbing: `OnDeviceNarrative` (tidy + figures/units check, now also weather
+  units) and `OnDeviceNarrativeModel` (session + per-call schema); the route narrative calls both, its schema wording
+  unchanged. One side effect for routes: a route paragraph using "degree(s)" or "percent" in words is now rejected too.
+- Wording tuned against the real on-device model (macOS harness, 5 fact sets × 3 runs per iteration). First draft,
+  #203's "don't repeat the facts word for word": the model swapped facts for vaguer words that changed them (rain late
+  on → "clouds arrived late", drizzle → mist, invented trees, "we/us"). Examples in the instructions were echoed
+  ("rain stays rain"). Final: keep each fact's own weather words, no added effects; labels Sky / Air / Wind, because the
+  model echoes the label ("The warmth was mild"). Result: every run faithful, plain in style; one run in 15 still
+  added an effect ("keeping things dry"). A run that repeated itself three times was rejected on length, as designed.
+- Tests: `WeatherNarrativeTests` (new), `RouteNarrativeTests`, `RideDetailFeatureTests` (+6), `RouteDetailFeatureTests`
+  (+4), new snapshot `testRideDetailWeatherNarrative` (light/dark, recorded on the test sim, passes on rerun). Full
+  `CyclometerTests`: 3368 passed, 0 failed, 9 skipped.
+- Not yet: Brian's device check (needs an Apple Intelligence iPhone).
+- Device check: "cold and warming" read as a contradiction (the trend stayed inside one band). Same-band trends now read "cold, getting warmer" / "hot, getting cooler"; "slightly" was rejected because a same-band change can be 7 °C or more. The on-device model kept the comparative in 15 of 15 runs. Snapshot re-recorded.
+- Code review (--fix): a 50/50 wind split (an out-and-back along the wind) read "mostly a headwind"; "mostly" now needs the only share of half or more, else a mix (UX.md §S15 says "alone"). S20 now drops the last appearance's paragraph, and cancels a write of it, when a return's forecast lands: before, it stayed beside the new rows until the new wind landed, and for good if the model had stopped being available. `WeatherNarrativeTests` (+1 case), `RouteDetailFeatureTests` (+1), `RideDetailFeatureTests`, `RouteNarrativeTests`: 139 passed, 0 failed. Left for Brian: "warming to warm" / "cooling to cool" wording, trend wording that hides a warmer or colder middle, and S20's paragraph not following the strip past an hour boundary.
+- Code review, second pass: a stats read from a return to S15 that started before the paragraph was stored replaced the stats without it, taking the paragraph off screen for the visit (it isn't asked for twice). `.statsLoaded` now keeps a paragraph already written, since the store never removes one. `RideDetailFeatureTests` (+1). The narrative suites plus every reducer suite that embeds S15 or S20 (App open/route/share/sync, Rides, Routes, Strava routes, map sheets, navigation, tab intents): 507 passed, 0 failed.
+- Review leftovers (Brian): (1) trends that change band read "X, turning Y" ("warming to warm" was nonsense); (2) a trend is told only when the low and high sit in the start and end bands, else the spread ("between cool and warm"), UX.md §S15 updated. Model kept "turning" in 15 of 15. (3) Left as is: S20's paragraph isn't rewritten when the strip moves past an hour boundary while S20 stays open; fixing it needs an hour tick in the reducer.
+
+---
+
+## #777 — A Routes map pinch rebuilds every polyline at each 2% scale step
+
+### Plan
+
+`metersPerPoint` changes by a 2% step through a pinch, and every map that draws a route re-runs its `Map` content.
+`RouteMapContent` takes `metersPerPoint`, so each route's polyline is rebuilt on every step, coordinates converted
+again. `MapContent` is graph-based like `View` (`_makeMapContent(content: _GraphValue<Self>, …)`), so a sub-content
+whose inputs are unchanged should be skipped [Likely; the trace confirms it].
+
+- [x] `RoutePolyline: MapContent` (`UI/Components/RouteMap/`): the plain line or the colored runs. Coordinates,
+      stroke and coloring; no `metersPerPoint`.
+- [x] `RouteMapContent.body` draws `RoutePolyline`, then the arrows and flags (which still read the scale). S19, S20
+      and the weather map get it with no call-site change.
+- [x] Live map (`ActiveRideMapView`): the route line (`RoutePolyline`) and the ridden track (`RideTrackPolylines`) move into sub-content without the scale,
+      so a pinch on the live map sheet stops re-converting the whole track.
+- [x] Test: two `RouteMapContent`s differing only in `metersPerPoint` give an equal `RoutePolyline` (`RouteMapContentTests.scaleStepLeavesThePolyline`).
+- [x] Verify: Brian's device check (arrows hold their size through a pinch, hide past 50 m/pt; S19, S20 and the
+      weather map draw); a SwiftUI-template trace of the S19 pinch-and-pan against the #347 baseline. Live map sheet
+      not checked on a ride (weather).
+
+Not changing: the 50 m/pt cutoff, the 2% step, arrow geometry, the scale measurement. If the trace shows little gain,
+next is keeping `metersPerPoint` out of `RoutesMapView`'s body (an `@Observable` box read only by the arrows).
+
+### Review
+
+Trace "Route Map" (S19 pinch, about 20–38 s) against the #347 baseline:
+
+| | Baseline | Arrows hidden (22–26 s) | Arrows showing (26–38 s) |
+|---|---|---|---|
+| `RoutesMapView` updates | 552 in 32 s | 50 | 253 |
+| Map content work per update | 2.0 ms | 1.2 ms | 8.2 ms |
+| Polyline renderer per update | 1.27 ms | 0.6 ms | 0.6 ms |
+| Hitches per second | 2.2 | 2.0 | 2.3–6.8 |
+
+- The split roughly halves the polyline work per scale step [Likely; different gesture and routes on screen].
+  Hitches while arrows are hidden barely moved.
+- The baseline never showed arrows. With them showing, each step removes and re-adds every arrow overlay, and
+  MapKit re-checks terrain and the Apple logo per overlay: 1.6 s of 2.1 s of map-content work. Filed as #780.
+- The `@Observable` box fallback wouldn't help: the cost is MapKit's overlay churn, not SwiftUI body updates.
+## #776 — Chart widgets redraw on every sample from any sensor
+
+### Plan
+
+The watermark inputs become stored state, written once a second instead of being worked out on every read. A chart
+widget then observes only those stored values, not the raw sample arrays, so its chart redraws once a second. The big
+numbers still update at the sensor's rate.
+
+- [x] **State** (`ActiveRideFeature.State`): `watermarkWindow`, `speedWatermark`, `cadenceWatermark`, `hrWatermark`
+      and `altitudeWatermark` change from computed to stored (`private(set)`). Same names, so the widget call sites
+      don't change. A `mutating func refreshWatermarks()` recomputes all five from the samples, as the computed
+      properties do today, and writes only what changed, so an unchanged value doesn't notify observers.
+- [x] **W2 and the speed gauge** (`AverageSpeedDashboardWidget`, `SpeedGaugeDashboardWidget`): their bodies run
+      `plottedSeries(speed:average:)` on the raw `speedSamples`, so they redraw at the sensor's rate too. They get stored
+      `averageSpeedChartSpeed` / `averageSpeedChartAverage`, refreshed by the same call. *(Included: Brian,
+      2026-12-20.)*
+- [x] **When it refreshes**: in a last `Reduce` after the existing `.onChange`s, on `.elapsedTick` and
+      `.watermarksSeeded`. It goes last so that second's altitude sample is in, and it runs *before* the
+      `recordingState == .active` guard takes effect. While paused, the timer keeps running and sensors keep reading,
+      so the charts keep moving as they do today.
+- [x] **Previews and catalog**: `AddWidgetSheet`'s sample state (line ~210) sets the samples directly. It calls
+      `refreshWatermarks()`, or the catalog previews and the AddWidgetSheet snapshot would draw empty charts.
+- [ ] **Tests**:
+  - [x] New reducer tests (`ChartRefreshTests`): speed, cadence, HR or altitude samples arriving between ticks leave the stored watermarks
+    unchanged; the next `.elapsedTick` advances them; the result equals today's `Watermark.points` over the shared
+    window; and they keep moving while paused.
+  - `WatermarkSeedTests` (reads `watermarkWindow` after seeding) should pass as it is.
+  - [x] Exhaustive `TestStore` tests that tick with samples present add `$0.refreshWatermarks()` to that tick's
+    assertion. About 100 `.elapsedTick` sends across 8 suites; most have no samples, so nothing changes for them.
+- [ ] **Verify** (tests done; device check and trace still to do):
+  - Widget snapshot tests (the views take the arrays directly, so they shouldn't change), the `AddWidgetSheet`
+    catalog snapshot, and then the full `CyclometerTests` (shared path).
+  - A SwiftUI-template trace: history charts at about once a second; `HeroNumber` still at the sensor's rate.
+
+Not changing: full-resolution samples, metrics, the sheets' charts (they read the samples and are open only on
+demand), `Watermark.points` / `.window`, and the one shared window (#350).
+
+### Review
+
+- Full `CyclometerTests`: 3,365 passed, 8 failed, all from the change, none a regression:
+  - 5 exhaustive `ActiveRideFeatureTimerTests` (their ticks change `averageSpeedSamples`, so W2's stored series
+    moves): `$0.refreshWatermarks()` added.
+  - `WatermarkTests.sleepingSensorLinesUpWithSpeed` and `HeartRateMetricsTests.watermarkIsBucketed` set samples and
+    read a watermark directly: they now refresh first.
+  - `aNewSampleDoesNotRerenderRouteElevationOnARoute` expected a bare altitude sample to redraw W17, which is what
+    #776 removes. It now uses a sample plus the tick's refresh, and a new `aSampleBetweenTicksDoesNotRerenderElevation`
+    pins the new behaviour at widget level.
+- Rerun of those suites plus `ChartRefreshTests`: 65 passed. The `AddWidgetSheet` catalog snapshots passed unchanged.
+- Still to do: Brian's device check, and a SwiftUI-template trace to confirm the charts redraw about once a second.
+
+### Follow-up: W1's chart moved in two steps (Quick Ride trace, 2026-12-20)
+
+Brian saw the speed chart slide left, then fill in the next second. The trace has `SpeedHistoryChart` redrawing once a
+second (89 bodies in ~90 s), so it was the data, not two redraws. The window ends at the tick (altitude is sampled
+on it), but speed readings land anywhere in the second and some seconds bring none. In such a second the line
+stopped a second short of the edge, and the next tick closed the gap. Before #776 the fill came mid-second with the
+reading, so it blended in.
+
+- [x] `Watermark.points(…, holding:)`: while the newest reading is still on screen, the line runs flat to the window's
+      end. Speed and cadence hold `staleDataWindow` (5 s), heart rate `hrHoldWindow` (5 s); altitude needs none.
+- [x] W2's speed line held the same way, so it reaches the tick's average.
+- [x] Tests: `WatermarkTests.holdReachesTheEnd`, `ChartRefreshTests.heldReadingReachesTheEdge` and
+      `staleReadingIsNotHeld`; the `ChartRefreshTests` helper's expected values hold too.
+- [x] Brian checked it on device; full `CyclometerTests`: 3,377 passed, 0 failed.
+
+---
+
+## #775: Stop sending every radar frame through the store
+
+The Varia sends ~8 frames a second even with an empty road, and each one ran `.radarTargetsUpdated` through the whole
+`AppFeature` chain (4.9 s main-thread per ~12 min in the #347 trace). Each write of `radarTargets` also redrew
+`RadarLane`, `[]` → `[]` included (the issue's guess; it turned out not to be so, see below).
+
+- [x] ~~`.radarTargetsUpdated` writes `radarTargets` only when it changed.~~ Dropped: `@ObservableState` already skips
+      an equal write to an `Equatable` member (`shouldNotifyObservers` is `lhs != rhs`). A revert check showed the
+      "doesn't notify" test passing without the guard. `RadarTargetsObservationTests` now pins the macro behaviour.
+- [x] `RadarFrameThrottle` in the radar effect: every frame with a vehicle, and the first empty one after it, goes
+      through at once; later empty frames at 1 Hz, enough to advance the 2 s pass grace period.
+- [x] Tests: `RadarFrameThrottleTests`, `RadarTargetsObservationTests`,
+      `VehiclePassDetectorReplayTests.throttledEmptyFramesStillFinalizePasses`.
+- [x] Brian's device check (dots and alert on approach, lane clears, pass count), then full `CyclometerTests`.
+- [ ] Brian: Time Profiler capture (≤15 min) against the 4.9 s / 12 min baseline.
+
+### Review
+
+- Targeted radar suites: 50 passed. Full `CyclometerTests`: 3,388 passed, 0 failed, 9 skipped.
+- Not tested at the effect level: the two-line `guard` wiring the throttle into the `.task` radar loop. The throttle
+  and the detector are each tested, and the replay test runs them together.
+- Still to do: Brian's Time Profiler capture against the 4.9 s / 12 min baseline.
+- `/code-review`: fixed a clock set back holding empty frames (negative gap now counts as time passed). Declined: the
+  throttle confirms a pass ~0.1–0.4 s later, which slightly widens the existing window in which a newly picked-up car
+  reuses a departed car's slot and the two merge into one pass. The cause is slot reuse in `VariaRadarClient`.
+
+---
+
+## #783 — Watch Live Activity draws a light grey card
+
+- [x] Cause: `LockScreenCard` resolves `cyBgPrimary` into a fixed tint in the **phone's** scheme; the Watch resolves the
+  text's asset colors in its own dark scheme. Phone in light → white text on a light grey card (Brian's photos).
+- [x] Fix: the `.small` family (Watch Smart Stack, CarPlay) takes the dark scheme for both the tint and the content, as
+  the island does. Lock Screen (`.medium`) unchanged.
+- [x] Build passes.
+- [x] Brian: checked on the Watch ("works good").
+- [x] Live Activity suites (small, Lock Screen, island, contrast): 35 passed, 0 failed.
+- Snapshot tests unaffected: `RideSmallActivitySnapshotTests` already draw the tile dark on black.

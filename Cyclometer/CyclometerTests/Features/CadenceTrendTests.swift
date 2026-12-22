@@ -2,6 +2,7 @@ import Testing
 @testable import Cyclometer
 
 /// #402 — W5's ▲/▼: current cadence against the ride average, as W1's speed is.
+@MainActor
 @Suite("Cadence Trend")
 struct CadenceTrendTests {
 

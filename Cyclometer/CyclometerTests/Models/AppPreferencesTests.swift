@@ -75,12 +75,13 @@ struct AppPreferencesTests {
     func jsonRoundTrip() throws {
         var preferences = AppPreferences()
         preferences.wheelCircumferenceMM = 2155
-        preferences.isAutoDimEnabled = false
+        // Default false since #748.
+        preferences.isAutoDimEnabled = true
         // Added by #471.
         preferences.autoDimBrightness = 0.3
         preferences.isAutoPauseEnabled = false
-        // Added by #267, default false.
-        preferences.isResumeWhenMovingEnabled = true
+        // Added by #267, default true since #748.
+        preferences.isResumeWhenMovingEnabled = false
         // Whichever unit the machine's locale is not — a literal would be the default
         // on half of all machines, and prove nothing there.
         preferences.preferredUnit = UnitSystem.system == .metric ? .imperial : .metric
@@ -99,8 +100,8 @@ struct AppPreferencesTests {
         preferences.mapOrientation = .northUp
         // Added by #537.
         preferences.rideMapBasemap = .hybrid
-        // Added by #283.
-        preferences.isPlaceNameLookupEnabled = false
+        // Added by #283, default false since #748.
+        preferences.isPlaceNameLookupEnabled = true
         // Added by #313.
         preferences.isLiveActivityEnabled = false
         // Added by #139.
@@ -128,14 +129,14 @@ struct AppPreferencesTests {
 
         #expect(decoded.wheelCircumferenceMM == 2136)
         #expect(decoded.pairedSensors.isEmpty)
-        // Added by #110, so an older document has no key — auto-dim starts on.
-        #expect(decoded.isAutoDimEnabled)
+        // Added by #110, so an older document has no key — auto-dim starts off (#748).
+        #expect(decoded.isAutoDimEnabled == false)
         // Added by #471; dims to #110's fixed 10%.
         #expect(decoded.autoDimBrightness == 0.1)
         // Added by #94, likewise absent from an older document.
         #expect(decoded.isAutoPauseEnabled)
-        // Added by #267; motion resumes only auto-pauses, as before.
-        #expect(decoded.isResumeWhenMovingEnabled == false)
+        // Added by #267; motion also resumes a manual pause (#748).
+        #expect(decoded.isResumeWhenMovingEnabled)
         // Compared against `.system` rather than a literal because the decode fallback
         // reads `Locale.current` and has no seam to stub — asserting `.imperial` here
         // would only pass on a US/UK machine. `UnitSystemTests` covers the mapping
@@ -146,8 +147,8 @@ struct AppPreferencesTests {
         #expect(decoded.turnLeadDistanceMeters == AppPreferences.defaultTurnLeadDistanceMeters)
         // Added by #197's review; turn-by-turn starts on.
         #expect(decoded.isTurnByTurnEnabled)
-        // Added by #283; place names start on.
-        #expect(decoded.isPlaceNameLookupEnabled)
+        // Added by #283; place names start off (#748).
+        #expect(decoded.isPlaceNameLookupEnabled == false)
         // Added by #313; the Live Activity starts on.
         #expect(decoded.isLiveActivityEnabled)
         // Added by #199; the map sheet starts heading-up.

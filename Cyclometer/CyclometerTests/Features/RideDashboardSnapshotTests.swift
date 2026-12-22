@@ -12,6 +12,7 @@ import ComposableArchitecture
 /// would catch a different angle, and Reduce Motion can't be set from outside.
 ///
 /// Skipped in CI along with the other snapshot suites (see `.github/workflows/tests.yml`).
+@MainActor
 final class RideDashboardSnapshotTests: XCTestCase {
 
     /// iPhone 17 Pro, full screen: the dashboard is a `fullScreenCover`.
@@ -68,9 +69,7 @@ final class RideDashboardSnapshotTests: XCTestCase {
             var state = ActiveRideFeature.State(
                 recordingState: recordingState,
                 elapsedSeconds: 2340,
-                heartRateBPM: 155,
-                hrZone: 4,
-                isHRPaired: true,
+                heartRate: HeartRateFeature.State(heartRateBPM: 155, hrZone: 4, isHRPaired: true),
                 cadence: CadenceFeature.State(cadenceRPM: 87),
                 distanceMeters: 12300,
                 speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),

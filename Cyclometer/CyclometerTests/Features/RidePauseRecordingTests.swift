@@ -10,7 +10,7 @@ import ComposableArchitecture
 @MainActor
 @Suite("Pause recording")
 struct RidePauseRecordingTests {
-    private static let start = Date(timeIntervalSince1970: 1_000_000)
+    private nonisolated static let start = Date(timeIntervalSince1970: 1_000_000)
 
     /// The store, and the clock its `date` reads, moved by the test between actions.
     private func makeStore(

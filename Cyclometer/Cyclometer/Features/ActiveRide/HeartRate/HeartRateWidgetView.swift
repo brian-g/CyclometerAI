@@ -17,7 +17,7 @@ private struct NoHRSourceLabel: View {
 /// the rider's zone bands behind the number, and Avg/Max at 2×1. The ▲/▼ is the trend, placed as
 /// W1's is (#402).
 struct HeartRateWidget: View {
-    /// `ActiveRideFeature.State.displayHeartRateBPM`, not the raw reading — it resolves
+    /// `HeartRateFeature.State.displayHeartRateBPM`, not the raw reading — it resolves
     /// a brief strap silence to the held value rather than to `0` (#221). `0` here means
     /// "no reading", which a connected strap does report: `—` is the honest answer, and
     /// distinct from `source == .none`'s "nothing is paired at all".
@@ -29,7 +29,7 @@ struct HeartRateWidget: View {
     /// The time span the watermark plots over, shared with the other widgets' watermarks
     /// (`State.watermarkWindow`). Nil plots the history's own span.
     var watermarkWindow: ClosedRange<Date>? = nil
-    /// Zone 1 first (`State.hrZoneBounds`): the watermark's bands.
+    /// Zone 1 first (`HeartRateFeature.State.hrZoneBounds`): the watermark's bands.
     var zoneBounds: [ClosedRange<Int>] = HeartRateMetrics().zoneBounds
     var trend: Trend = .steady
     /// 0 → no recorded reading yet.
@@ -67,11 +67,8 @@ struct HeartRateWidget: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetSymbol(size == .oneByOne ? "heart.fill" : nil)
         .background(Color.cyBgSecondary)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.hrZone(zone))
-                .frame(width: Spacing.hrBorderWidth)
-        }
+        // Zone 0 is no reading: no bar (#745).
+        .zoneBorder(zone > 0 ? .hrZone(zone) : nil)
         .widgetDetail(label: HeartRateDashboardWidget.title, value: accessibilityValue) {
             HeartRateSheet(metrics: metrics)
         }
@@ -118,7 +115,9 @@ private struct HeartRateHistoryChart: View {
     let zoneBounds: [ClosedRange<Int>]
 
     var body: some View {
-        let domain = zoneBounds.chartDomain(including: history.map(\.value))
+        // From where Z1 is as tall as a middle zone up to max HR; a reading off it is drawn at the edge (#766).
+        let domain = zoneBounds.watermarkDomain
+        let history = history.pinned(to: domain)
         let x = history.plotDomain(window)
         Chart {
             HeartRateZoneBands(zoneBounds: zoneBounds, domain: domain, x: x)
@@ -173,6 +172,13 @@ extension Array where Element == ClosedRange<Int> {
         let high = Swift.max(Double(last?.upperBound ?? 0), readings.max() ?? -.infinity)
         return low...Swift.max(high, low + 1)
     }
+
+    /// W4's watermark scale over these zone bounds (#766): from where Z1 is as tall as an average
+    /// middle zone, up to max HR. Fixed by the zones, so a reading never moves it, as W5's.
+    var watermarkDomain: ClosedRange<Double> {
+        ZoneWatermarkScale.domain(zoneStarts: dropFirst().map { Double($0.lowerBound) },
+                                  top: Double(last?.upperBound ?? 0))
+    }
 }
 
 // MARK: - W12 HR Zones
@@ -183,15 +189,15 @@ extension Array where Element == ClosedRange<Int> {
 struct HRZonesWidget: View {
     let zone: Int
     let source: HRSource
-    /// Recorded seconds per zone, zone 1 first (`State.hrZoneSeconds`).
+    /// Recorded seconds per zone, zone 1 first (`HeartRateFeature.State.hrZoneSeconds`).
     var zoneSeconds: [Int] = []
     var size: WidgetSize = .oneByOne
     /// See `HeartRateWidget.metrics`.
     var metrics: () -> HeartRateMetrics = { HeartRateMetrics() }
 
-    /// From Design.sketch "W12 - Zones": the 1×1 donut and each row's colour square.
+    /// From Design.sketch "W12 - Zones": the 1×1 donut. Each row's colour is a `ZoneDot`, like every
+    /// other zone key, not the artboard's square (#768).
     private static let donutSize: CGFloat = 54
-    private static let swatchSize: CGFloat = 10
 
     private var hasTime: Bool { zoneSeconds.contains { $0 > 0 } }
 
@@ -227,20 +233,32 @@ struct HRZonesWidget: View {
         }
     }
 
-    // Before any time, a neutral ring holds the donut's place.
+    // Before any time, a neutral ring holds the donut's place. The current zone sits in its hole
+    // (#772), as the route ring's percent does; empty with no reading.
     private var donut: some View {
         DonutChart(slices: hasTime
             ? HeartRateZone.allCases.map {
                 DonutSlice(id: "\($0.rawValue)", value: TimeInterval(seconds($0)), color: .hrZone($0.rawValue))
             }
             : [DonutSlice(id: "none", value: 1, color: .cyBgTertiary)])
+        .overlay {
+            if let current = HeartRateZone(rawValue: zone) {
+                Text("Z\(current.rawValue)")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    // The hole doesn't grow with Dynamic Type: capped as the card's captions are (#499),
+                    // and narrower than the hole, so the label shrinks inside it rather than over the ring (#404).
+                    .dynamicTypeSize(...DynamicTypeSize.cyCaptionMax)
+                    .padding(.horizontal, Spacing.md)
+            }
+        }
     }
 
     private func row(_ zone: HeartRateZone) -> some View {
         HStack(spacing: Spacing.xs) {
-            Rectangle()
-                .fill(Color.hrZone(zone.rawValue))
-                .frame(width: Self.swatchSize, height: Self.swatchSize)
+            ZoneDot(color: .hrZone(zone.rawValue))
             if size == .twoByOne {
                 Text("Z\(zone.rawValue) \(zone.s12DisplayName)")
                 Spacer(minLength: Spacing.xs)
@@ -342,6 +360,12 @@ private let previewZoneSeconds = [312, 846, 702, 318, 42]
 
 #Preview("W12 — No time yet") {
     HRZonesWidget(zone: 2, source: .healthKit)
+        .frame(width: 196, height: 96)
+}
+
+#Preview("W12 — Source dropped") {
+    // Time recorded before the dropout stays; the donut's hole is empty with no reading.
+    HRZonesWidget(zone: 0, source: .none, zoneSeconds: previewZoneSeconds)
         .frame(width: 196, height: 96)
 }
 

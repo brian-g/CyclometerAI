@@ -392,22 +392,27 @@ struct RiderProfileTests {
         #expect(profile.resolvedBoundaryBPM(afterZone: .zone2, healthMax: 220) == defaultAt220)
     }
 
-    @Test("Resetting zone boundaries clears all four and leaves resting/max untouched")
-    func resettingClearsAllFourBoundaries() throws {
+    @Test("Resetting HR zones clears all four boundaries and resting/max too (#767)")
+    func resettingClearsEveryHROverride() throws {
         var profile = RiderProfile(restingOverrideBPM: 50, maxOverrideBPM: 200)
         profile = try profile.settingBoundaryOverride(130, afterZone: .zone1)
         profile = try profile.settingBoundaryOverride(150, afterZone: .zone2)
         profile = try profile.settingBoundaryOverride(170, afterZone: .zone3)
         profile = try profile.settingBoundaryOverride(190, afterZone: .zone4)
 
-        let reset = profile.resettingZoneBoundaries()
+        let reset = profile.resettingHRZones()
 
-        #expect(reset.zone1CeilingOverrideBPM == nil)
-        #expect(reset.zone2CeilingOverrideBPM == nil)
-        #expect(reset.zone3CeilingOverrideBPM == nil)
-        #expect(reset.zone4CeilingOverrideBPM == nil)
-        #expect(reset.restingOverrideBPM == 50)
-        #expect(reset.maxOverrideBPM == 200)
+        #expect(reset == RiderProfile())
+        #expect(!reset.hasZoneOverride)
+    }
+
+    @Test("After a reset, Health's zones apply again where a resting or max override had switched them off (#767)")
+    func resettingBringsBackHealthZones() {
+        let health = [120, 140, 160, 175]
+        let profile = RiderProfile(restingOverrideBPM: 50, maxOverrideBPM: 170)
+        #expect(profile.resolvedZoneCeilings(healthResting: 52, healthZoneCeilings: health) != health)
+
+        #expect(profile.resettingHRZones().resolvedZoneCeilings(healthResting: 52, healthZoneCeilings: health) == health)
     }
 
     @Test("bounds(for:) matches HeartRateZone.bounds when nothing is overridden")

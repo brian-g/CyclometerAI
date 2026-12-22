@@ -13,36 +13,6 @@ enum RideRecordingState: Equatable, Sendable {
     case idle, active, paused, ended
 }
 
-/// The dashboard's active HR source (#161). BLE always wins when both are present;
-/// see `ActiveRideFeature.State.hrSource`.
-enum HRSource: Equatable, Sendable {
-    case none, bleStrap, healthKit
-}
-
-/// A HealthKit HR reading plus when it arrived, so a reading that's gone stale can be
-/// told apart from a fresh one (#161). Bundled into one Optional rather than two
-/// separately-nullable fields — a bpm and a timestamp that must always be set or
-/// cleared together are one invariant as a struct instead of two to keep in sync.
-struct HealthKitHRSample: Equatable, Sendable {
-    let bpm: Int
-    let receivedAt: Date
-}
-
-/// The last reading worth showing, kept alive for `hrHoldWindow` after the strap stops
-/// producing one (#221) so a one-second contact loss doesn't blank the hero number.
-///
-/// Carries its zone rather than re-deriving it on read: the zone came from the rider's
-/// profile at the instant the reading landed, and recomputing it later would let a
-/// profile edit retroactively re-colour a value already on screen.
-///
-/// Display-only. `makeTrackPoint` deliberately ignores this — a per-second time series
-/// that repeated a held value would be fabricating measurements the strap never took.
-struct HeldHeartRate: Equatable, Sendable {
-    let bpm: Int
-    let zone: Int
-    let heldSince: Date
-}
-
 @Reducer
 struct ActiveRideFeature {
 
@@ -128,41 +98,7 @@ struct ActiveRideFeature {
     /// most this much of the ride — ride 2026-10-30 lost 6.5 minutes waiting for a stop.
     static let manualPauseGraceSeconds: TimeInterval = 15
 
-    /// How old a HealthKit HR sample can be and still count as "live" (#161).
-    /// `HealthKitClient.heartRateStream()`'s own doc comment: outside an active workout
-    /// the Watch's HR writes land minutes apart, so this can't be tight enough to
-    /// require near-continuous samples without defeating the fallback's entire point —
-    /// but it still has to reject a reading old enough that showing it as current would
-    /// mislead the rider. Five minutes is the balance chosen between those two.
-    static let healthKitHRStalenessWindow: TimeInterval = 5 * 60
-
-    /// How long the last good BLE reading stays on screen after the strap stops
-    /// producing one (#221).
-    ///
-    /// Sized from ride 2026-09-08, where a healthy TICKR notifying at a steady 1 Hz
-    /// still sent `bpm 0` — its no-contact sentinel — on 27% of packets, in runs whose
-    /// lengths clustered at 1, 2 and 5 samples. Five seconds absorbs those without
-    /// hiding a strap that has genuinely stopped reading: past it the rider sees `—`
-    /// and knows to adjust the strap. Longer would start passing off a stale number as
-    /// current, which is the failure this must not trade into.
-    static let hrHoldWindow: TimeInterval = 5
-
-    /// How long after a strap connects its readings are discarded (#221).
-    ///
-    /// A TICKR's first packets after a connection are its internal averaging window
-    /// refilling, not the rider: the 2026-09-08 reconnect produced `41, 70, 67, 77, 85,
-    /// 85, 98, 113, 135` over nine seconds while the rider held a steady climb. Ten
-    /// seconds covers that ramp. It costs nothing at a normal ride start — pairing
-    /// completes during the start sheet, seconds before `.task` begins recording, so
-    /// the window has already elapsed by the first `.elapsedTick`.
-    ///
-    /// Applied at the pairing transition rather than to zero-recovery generally, which
-    /// would be the wrong shape: every non-reconnect recovery in that ride resumed at a
-    /// plausible value on its very first sample.
-    static let hrWarmUpWindow: TimeInterval = 10
-
     @Dependency(\.continuousClock) var clock
-    @Dependency(\.bleHRClient) var bleHRClient
     @Dependency(\.variaRadarClient) var variaRadarClient
     @Dependency(\.bleCSCClient) var bleCSCClient
     @Dependency(\.locationClient) var locationClient
@@ -173,7 +109,6 @@ struct ActiveRideFeature {
     @Dependency(\.uuid) var uuid
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.rideDataBuffer) var rideDataBuffer
-    @Dependency(\.rideEndIntentClient) var rideEndIntentClient
     @Dependency(\.audioClient) var audioClient
 
     @ObservableState
@@ -189,158 +124,79 @@ struct ActiveRideFeature {
         var route: RouteReference? = nil
         var recordingState: RideRecordingState = .idle
         var elapsedSeconds: Int = 0
-        var heartRateBPM: Int = 0
-        var hrZone: Int = 0
-        /// Count of non-zero bpm readings applied to `heartRateBPM`, paired with
-        /// `hrSampleSum` (#171).
-        var hrSampleCount: Int = 0
-        var hrSampleSum: Double = 0
-        var maxHeartRateBPM: Int = 0
-        /// Recorded seconds at each bpm, for the Heart Rate sheet's time in zone (#145). Fed the
-        /// track points the recorder writes, by S10's rule, so the sheet shows what S10 will.
-        /// A ride resumed after a crash adds its saved track's seconds (`.heartRateSeeded`, #393).
-        var hrSecondsTally = HeartRateSecondsTally()
-        /// Heart-rate readings from the last `CadenceFeature.historyWindow`, behind W4's watermark,
-        /// its trend and the Heart Rate sheet's chart (#145) — cadence's history, for heart rate.
-        /// Every displayed reading, recording or not, as `CadenceFeature.State.cadenceSamples`.
-        var hrSamples: [HeartRateSample] = []
-        var isHRPaired: Bool = false
-        /// HealthKit-resolved terms fetched once at ride start (#160), threaded into
-        /// every `riderProfile` resolver call below instead of the defaulted `nil`.
-        var healthRestingBPM: Int? = nil
-        var healthMaxBPM: Int? = nil
-        /// Health's preferred zones as ceilings (#238), the middle term of every zone boundary.
-        var healthZoneCeilingsBPM: [Int]? = nil
-        /// Live HR shadow value from HealthKit (#161), kept fresh even while BLE is
-        /// the displayed source — mirrors `SpeedFeature.State.latestGPSSpeedMPS` — so a
-        /// BLE disconnect has something to promote to immediately. `nil` both when
-        /// nothing has arrived yet and once a sample ages out (see
-        /// `healthKitHRStalenessWindow`) — the two are indistinguishable from here on
-        /// out, which is correct: neither is safe to show as a live reading.
-        var healthKitHRSample: HealthKitHRSample? = nil
-        /// Which source produced the current `heartRateBPM` (#221).
-        ///
-        /// Deliberately *not* the same question as `hrSource`, which reports what is
-        /// connected. The two disagree exactly when a paired strap has gone silent and a
-        /// HealthKit sample is covering for it: `hrSource` still says `.bleStrap`,
-        /// because a strap is still connected and the rider should not be told to pair
-        /// one, while this says `.appleWatch`, because that is who measured the number.
-        /// `makeTrackPoint` needs the latter — a recorded provenance tag that named the
-        /// wrong sensor would be worse than no tag.
-        ///
-        /// Written only by `applyHeartRateReading`, which is the single path every
-        /// reading from either source takes; that is a stronger guarantee against drift
-        /// than deriving it would be, since there is nothing to derive it from.
-        var heartRateProvenance: SensorSource = .none
-        /// `receivedAt` of the HealthKit sample already written to a track point (#221).
-        ///
-        /// A strap measures once a second, so recording its reading on every tick is
-        /// recording measurements. A HealthKit sample does not: outside a workout the
-        /// Watch's writes land minutes apart (`healthKitHRStalenessWindow`), so a tick
-        /// that re-recorded the covering sample would invent a measurement per second
-        /// out of one real one. Ride 2026-09-08 is the evidence — its 37-second strap
-        /// outage exported a frozen `<gpxtpx:hr>103</gpxtpx:hr>` on 37 consecutive
-        /// track points, one HealthKit reading wearing 37 timestamps.
-        ///
-        /// The sample still drives the *display* for as long as it is fresh; only the
-        /// per-second time series is held to one row per measurement.
-        var recordedHealthKitSampleAt: Date? = nil
-        /// The reading being held on screen while the strap is silent (#221), or `nil`
-        /// when the display is live, nothing has been read yet, or the hold has expired.
-        var heldHR: HeldHeartRate? = nil
-        /// Deadline before which strap readings are discarded as unreliable (#221), set
-        /// at each pairing transition. `nil` once it has passed — see `isHRWarmingUp`.
-        var hrWarmUpEndsAt: Date? = nil
-        /// Computed, not stored: every existing `State(...)` literal that sets
-        /// `heartRateBPM`/`isHRPaired` without knowing about this field keeps deriving
-        /// the right answer, and the value can never drift out of sync with the two
-        /// fields it reads.
-        ///
-        /// Reports *connectivity*, not the provenance of the displayed number — a strap
-        /// that is connected but reading nothing is still the ride's HR source, and
-        /// answering `.none` there would tell the rider to go pair a strap they are
-        /// already wearing. `heartRateProvenance` answers the other question.
-        var hrSource: HRSource {
-            if isHRPaired { return .bleStrap }
-            if healthKitHRSample != nil { return .healthKit }
-            return .none
-        }
-        /// The bpm the dashboard should show: the live reading, or the held one while
-        /// the strap is briefly silent, or `0` for "no reading" (#221).
-        var displayHeartRateBPM: Int {
-            heartRateBPM > 0 ? heartRateBPM : (heldHR?.bpm ?? 0)
-        }
-        /// The zone matching `displayHeartRateBPM`, so W4 and W12 can never disagree.
-        var displayHRZone: Int {
-            heartRateBPM > 0 ? hrZone : (heldHR?.zone ?? 0)
-        }
-        /// Mean of the recorded readings (#171); 0 before the first.
-        var averageHeartRateBPM: Int {
-            hrSampleCount > 0 ? Int((hrSampleSum / Double(hrSampleCount)).rounded()) : 0
-        }
-        /// Each zone's bpm range, zone 1 first, resolved as S12 and S10 resolve them.
-        var hrZoneBounds: [ClosedRange<Int>] {
-            HeartRateZone.allCases.map {
-                riderProfile.bounds(for: $0, healthResting: healthRestingBPM, healthMax: healthMaxBPM,
-                                    healthZoneCeilings: healthZoneCeilingsBPM)
-            }
-        }
-        /// Recorded seconds in each zone, zone 1 first: W12's and the sheet's time in zone.
-        var hrZoneSeconds: [Int] {
-            RideDetailSeries.zoneSeconds(hrSecondsTally.secondsByBPM, zoneBounds: hrZoneBounds)
-        }
+        /// The ride's heart rate (#726): W4, W12 and the Heart Rate sheet read it.
+        var heartRate = HeartRateFeature.State()
         /// The one time window W1, W4, W5 and W17/W18 plot their watermarks over, so their traces line
         /// up: a stop sits at the same x in each, whichever sensors kept reading through it.
-        var watermarkWindow: ClosedRange<Date>? {
-            Watermark.window(
+        ///
+        /// It and the chart series below are stored, refreshed once a second by `refreshWatermarks()`
+        /// (#776). Worked out on each read, they made every chart widget observe all four sensors'
+        /// samples, so each chart redrew on every reading from any sensor.
+        private(set) var watermarkWindow: ClosedRange<Date>?
+        /// W1's watermark (m/s).
+        private(set) var speedWatermark: [WatermarkPoint] = []
+        /// W5's watermark (rpm).
+        private(set) var cadenceWatermark: [WatermarkPoint] = []
+        /// W4's watermark (bpm).
+        private(set) var hrWatermark: [WatermarkPoint] = []
+        /// W17's and W18's watermark (metres).
+        private(set) var altitudeWatermark: [WatermarkPoint] = []
+        /// W2's chart, which the speed gauge draws too: speed and the average trend
+        /// (`AverageSpeedDashboardWidget.plottedSeries`).
+        private(set) var averageSpeedChartSpeed: [SpeedSample] = []
+        private(set) var averageSpeedChartAverage: [SpeedSample] = []
+
+        /// Recomputes the charts' inputs from the samples. Writes only what changed: an equal array
+        /// written back still notifies its observers, which would redraw the chart anyway.
+        mutating func refreshWatermarks() {
+            let window = Watermark.window(
                 oldest: [speed.speedSamples.first?.time, cadence.cadenceSamples.first?.time,
-                         hrSamples.first?.time, altitudeSamples.first?.time],
+                         heartRate.hrSamples.first?.time, altitudeSamples.first?.time],
                 newest: [speed.speedSamples.last?.time, cadence.cadenceSamples.last?.time,
-                         hrSamples.last?.time, altitudeSamples.last?.time],
+                         heartRate.hrSamples.last?.time, altitudeSamples.last?.time],
                 span: SpeedFeature.historyWindow
             )
-        }
-        /// W1's watermark (m/s).
-        var speedWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(speed.speedSamples, over: window, time: \.time, value: \.mps)
-        }
-        /// W5's watermark (rpm).
-        var cadenceWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(cadence.cadenceSamples, over: window, time: \.time, value: \.rpm)
-        }
-        /// W4's watermark (bpm).
-        var hrWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(hrSamples, over: window, time: \.time) { Double($0.bpm) }
-        }
-        /// W17's and W18's watermark (metres).
-        var altitudeWatermark: [WatermarkPoint] {
-            guard let window = watermarkWindow else { return [] }
-            return Watermark.points(altitudeSamples, over: window, time: \.time, value: \.meters)
-        }
-        var hrTrend: Trend { Trend(hrSamples) }
-        /// Whether this second's reading is a measurement worth writing to the track,
-        /// as opposed to no reading at all or a HealthKit sample already recorded
-        /// (#221). Note it reads `heartRateBPM`, never `displayHeartRateBPM` — a held
-        /// value is a display affordance and belongs to no particular second.
-        var isHeartRateRecordable: Bool {
-            guard heartRateBPM > 0 else { return false }
-            guard heartRateProvenance == .appleWatch else { return true }
-            return healthKitHRSample?.receivedAt != recordedHealthKitSampleAt
+            if watermarkWindow != window { watermarkWindow = window }
+
+            // Each line held to the window's end for as long as its number stays on screen. Altitude
+            // needs none: it is sampled on the tick, which is where the window ends. Speed's number
+            // says itself whether it is on screen: BLE's watchdog swaps it for GPS or clears it, and a
+            // GPS speed stays until the next fix however long that takes (#383), so no timer can match it.
+            let speedHold: TimeInterval? = speed.speedMPS == nil ? nil : .infinity
+            let cadenceHold = TimeInterval(CadenceFeature.staleDataWindow.components.seconds)
+            func points<Sample>(
+                _ samples: [Sample], time: (Sample) -> Date, holding hold: TimeInterval? = nil,
+                value: (Sample) -> Double
+            ) -> [WatermarkPoint] {
+                guard let window else { return [] }
+                return Watermark.points(samples, over: window, time: time, value: value, holding: hold)
+            }
+            let speedPoints = points(speed.speedSamples, time: \.time, holding: speedHold, value: \.mps)
+            if speedWatermark != speedPoints { speedWatermark = speedPoints }
+            let cadencePoints = points(cadence.cadenceSamples, time: \.time, holding: cadenceHold, value: \.rpm)
+            if cadenceWatermark != cadencePoints { cadenceWatermark = cadencePoints }
+            let hrPoints = points(heartRate.hrSamples, time: \.time, holding: HeartRateFeature.hrHoldWindow) {
+                Double($0.bpm)
+            }
+            if hrWatermark != hrPoints { hrWatermark = hrPoints }
+            let altitudePoints = points(altitudeSamples, time: \.time, value: \.meters)
+            if altitudeWatermark != altitudePoints { altitudeWatermark = altitudePoints }
+
+            let series = AverageSpeedDashboardWidget.plottedSeries(
+                speed: speed.speedSamples, average: averageSpeedSamples
+            )
+            // W2's speed held the same way, so it reaches the tick's average rather than trailing it.
+            var chartSpeed = series.speed
+            if let window, let speedHold, let tip = chartSpeed.last, tip.time < window.upperBound,
+               Watermark.isHeld(speed.speedSamples.last?.time, at: window.upperBound, for: speedHold) {
+                chartSpeed.append(SpeedSample(time: window.upperBound, mps: tip.mps))
+            }
+            if averageSpeedChartSpeed != chartSpeed { averageSpeedChartSpeed = chartSpeed }
+            if averageSpeedChartAverage != series.average { averageSpeedChartAverage = series.average }
         }
         var cadence = CadenceFeature.State()
         var distanceMeters: Double = 0
         var distanceKM: Double { distanceMeters / 1000.0 }
-        /// The rider's HR overrides (#96). Read-only here — the dashboard derives
-        /// zones from the profile but never edits it; that is Settings' job.
-        ///
-        /// Zones resolve from this on each reading rather than from a seeded copy, so
-        /// a profile edit needs no lifecycle action. Max and resting were hardcoded
-        /// to 190/55 before #96, which disagreed with the 60 that DataModel.md §3.5
-        /// has always specified as the resting default.
-        @SharedReader(.riderProfile) var riderProfile
         /// Consulted for `isAutoPauseEnabled`. Written for `mapOrientation`, from the map
         /// sheet's orientation button (#199); `dashboardLayout`, from S07 edit mode (#141);
         /// `collapsedWidgetCategories`, from S08's sections (#517); and `sensorHealth`, at ride
@@ -622,10 +478,7 @@ struct ActiveRideFeature {
         case bellTapped
         case autoEndTriggered
         case autoPauseTriggered
-        case heartRateUpdated(Int)
-        case hrPairingChanged(Bool)
-        case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
-        case healthKitHeartRateUpdated(Int)
+        case heartRate(HeartRateFeature.Action)
         case cadence(CadenceFeature.Action)
         case elapsedTick
         case radarTargetsUpdated([RadarTarget])
@@ -657,8 +510,6 @@ struct ActiveRideFeature {
         case altimeterEnded
         /// A resumed ride's elevation before the kill, from its saved track (#387).
         case elevationSeeded(ElevationTracker.Seed)
-        /// A resumed ride's seconds at each bpm before the kill, from its saved track (#393).
-        case heartRateSeeded([Int: Int])
         /// A resumed ride's map before the kill, from its saved track (#503).
         case trackSegmentsSeeded([[Coordinate]])
         /// A resumed ride's chart watermarks and W2's average line before the kill, from its saved track.
@@ -675,6 +526,14 @@ struct ActiveRideFeature {
         case caloriesRebuilt([CaloriePoint])
         /// Handled by `LiveActivityFeature` (#308).
         case liveActivity(LiveActivityAction)
+        case delegate(Delegate)
+
+        @CasePathable
+        enum Delegate: Equatable {
+            /// The rider confirmed Finish. `AppFeature` tears the ride down and runs the save
+            /// (#725).
+            case finished(RideEnd)
+        }
 
         @CasePathable
         enum FinishAlert: Equatable {
@@ -687,6 +546,9 @@ struct ActiveRideFeature {
     var body: some ReducerOf<Self> {
         Scope(state: \.speed, action: \.speed) {
             SpeedFeature()
+        }
+        Scope(state: \.heartRate, action: \.heartRate) {
+            HeartRateFeature()
         }
         Scope(state: \.cadence, action: \.cadence) {
             CadenceFeature()
@@ -737,6 +599,7 @@ struct ActiveRideFeature {
                 state.lastRecordablePositionAt = startedAt
                 return .merge(
                     .send(.speed(.startListening)),
+                    .send(.heartRate(.startListening)),
                     .send(.cadence(.startListening)),
                     .send(.calibration(.startListening)),
                     .send(.sensorHealth(.startListening)),
@@ -753,17 +616,6 @@ struct ActiveRideFeature {
                             await send(.elapsedTick)
                         }
                     },
-                    .run { [bleHRClient] send in
-                        await bleHRClient.startScanning()
-                        for await bpm in bleHRClient.heartRate() {
-                            await send(.heartRateUpdated(bpm))
-                        }
-                    },
-                    .run { [bleHRClient] send in
-                        for await paired in bleHRClient.pairingStatus() {
-                            await send(.hrPairingChanged(paired))
-                        }
-                    },
                     .run { [healthKitClient, date] send in
                         async let restingBPM = try? healthKitClient.fetchRestingHeartRate()
                         async let dob = try? healthKitClient.fetchDateOfBirth()
@@ -771,7 +623,10 @@ struct ActiveRideFeature {
                         async let bodyMass = Self.readBodyMass(healthKitClient)
                         async let sex = try? healthKitClient.fetchBiologicalSex()
                         let maxBPM = RiderProfile.estimatedMaxBPM(fromDateOfBirth: await dob, on: date.now)
-                        await send(.healthProfileFetched(restingBPM: await restingBPM, maxBPM: maxBPM, zoneCeilingsBPM: await zoneCeilings))
+                        // One read for both: date of birth feeds HR max and W23's rider alike.
+                        await send(.heartRate(.healthProfileFetched(
+                            restingBPM: await restingBPM, maxBPM: maxBPM, zoneCeilingsBPM: await zoneCeilings
+                        )))
                         // Built as the ride's Health workout builds it, so W23 ends on its value (#465).
                         let (kilograms, isReadFailed) = await bodyMass
                         if isReadFailed { await send(.bodyMassReadFailed) }
@@ -779,14 +634,13 @@ struct ActiveRideFeature {
                             kilograms: kilograms, dateOfBirth: await dob, sex: await sex, on: startedAt
                         )))
                     },
-                    .run { [healthKitClient] send in
-                        for await bpm in healthKitClient.heartRateStream() {
-                            await send(.healthKitHeartRateUpdated(bpm))
-                        }
-                    },
-                    .run { [variaRadarClient] send in
+                    .run { [variaRadarClient, date] send in
                         await variaRadarClient.startScanning()
+                        // An empty road still sends ~8 frames a second; most needn't reach
+                        // the store (#775). Timed by `date`, the clock `processTick` uses.
+                        var throttle = RadarFrameThrottle()
                         for await targets in variaRadarClient.radarTargets() {
+                            guard throttle.shouldSend(targets, at: date.now) else { continue }
                             await send(.radarTargetsUpdated(targets))
                         }
                     },
@@ -798,7 +652,10 @@ struct ActiveRideFeature {
                     .run { [locationClient, permissionsClient] send in
                         let status = await permissionsClient.request(.locationWhenInUse)
                         await send(.locationAuthorizationResult(status))
-                        guard status.isGranted else { return }
+                        // The request ignores cancellation, and since #742 every waiter gets the
+                        // answer: a ride that ended while this one waited must not start and then
+                        // `stopUpdates()`, which finishes every stream, a later ride's included.
+                        guard status.isGranted, !Task.isCancelled else { return }
                         for await update in locationClient.startUpdates() {
                             await send(.locationUpdated(update))
                         }
@@ -839,9 +696,13 @@ struct ActiveRideFeature {
                 state.isAddWidgetPresented = true
                 return .none
             case .emptyCellTapped(let pageID, let cell):
-                // The sheet adds to the page the rider is on, so the tap must be from that page.
-                let page = state.dashboardLayout.pages[state.visibleDashboardPage]
-                guard state.isEditingDashboard, page.id == pageID, page.emptyCells.contains(cell) else { return .none }
+                // The sheet adds to the rider's page, so the tapped page becomes it. Two-up (#747)
+                // the spread's second page is on screen too.
+                guard state.isEditingDashboard,
+                      let index = state.dashboardLayout.pages.firstIndex(where: { $0.id == pageID }),
+                      state.dashboardLayout.pages[index].emptyCells.contains(cell)
+                else { return .none }
+                state.dashboardPage = index
                 state.addWidgetCell = cell
                 state.isAddWidgetPresented = true
                 return .none
@@ -940,126 +801,31 @@ struct ActiveRideFeature {
                 }
             case .finishAlert(.presented(.confirmFinish)):
                 state.recordingState = .ended
-                let rideId = state.rideId
-                let endedAt = date.now
-                let finalSummary = makeRideSummaryUpdate(from: state)
-                let liveFinish = liveFinishStats(from: state)
-                // Not routed through `.send(.trackRecorder(.stopRecording))`: AppFeature
-                // nils `activeRide` on this exact same action (AppFeature.swift:195), and
-                // a `.send`-effect resolves in a later action-processing cycle — by then
-                // `activeRide` is already nil and the `ifLet` errors on a child action with
-                // no child state. State is mutated directly (safe — applied synchronously,
-                // before AppFeature's own case runs) and the flush is inline, mirroring how
-                // `persistenceClient` is already called directly elsewhere in this reducer
-                // rather than through a child action.
+                let rideEnd = RideEnd(
+                    rideId: state.rideId,
+                    endedAt: date.now,
+                    summary: makeRideSummaryUpdate(from: state),
+                    finishInputs: finishInputs(from: state)
+                )
+                // State is mutated here, synchronously, rather than through child actions:
+                // `AppFeature` tears the ride down on the delegate below, so an action sent to
+                // the ride after it would find none.
                 state.trackRecorder.isRecording = false
-                // Here rather than in an effect for the same reason: by the time one ran,
-                // `activeRide` would be nil. Written before AppFeature presents S10, which
-                // reads it (#391).
-                let healthReports = state.sensorHealth.log.reports(rideId: rideId)
+                // Written before AppFeature presents S10, which reads it (#391).
+                let healthReports = state.sensorHealth.log.reports(rideId: rideEnd.rideId)
                 state.$preferences.withLock { $0.sensorHealth.merge(healthReports) { _, new in new } }
                 return .merge(
                     // A checkpoint queued or in flight from the same tick that just
-                    // finished the ride must not land after this write and stomp the
-                    // final aggregates with a stale, smaller snapshot.
+                    // finished the ride must not land after the save's final write and stomp
+                    // its aggregates with a stale, smaller snapshot.
                     .cancel(id: CancelID.rideCheckpoint),
-                    // Sequential, not merged: GPXExporter reads track points back from
-                    // persistence, so the flush must land first; the final SwiftData
-                    // write includes whatever URL export produced, so it must come
-                    // last. A failed export degrades to a nil gpxFileURL rather than
-                    // leaving the ride stuck out of `.ended`.
-                    .run { [rideDataBuffer, persistenceClient, rideEndIntentClient] _ in
-                        // Recorded before any of the writes below, in storage a SwiftData
-                        // failure cannot reach: if `finalizeRide` fails, this is the only
-                        // durable trace that the rider ended this ride (#188). With its totals,
-                        // which the row's last checkpoint can trail (#607).
-                        rideEndIntentClient.save(
-                            PendingRideEnd(rideId: rideId, endedAt: endedAt, gpxFileURL: nil, summary: finalSummary)
-                        )
-
-                        // Retried once. The flush waits for a checkpoint's still in flight, so a
-                        // batch that one put back is written here too. What still won't write is
-                        // left out of the GPX export below (it re-reads from persistence), and
-                        // S10 tells the rider, as it does for points evicted mid-ride (#345).
-                        for attempt in 1...2 {
-                            do {
-                                try await rideDataBuffer.flush(to: persistenceClient.flushTrackPoints)
-                                break
-                            } catch where attempt == 2 {
-                                logger.error("flushTrackPoints failed twice at ride end for \(rideId, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                                // Dropped, not left for the next ride's buffer.
-                                await rideDataBuffer.discardUnwritten()
-                            } catch {
-                                continue
-                            }
-                        }
-                        if let lost = await rideDataBuffer.takeLost() {
-                            logger.error("Ride \(rideId, privacy: .public) ends without its track from \(lost.lowerBound, privacy: .public) to \(lost.upperBound, privacy: .public)")
-                            @Shared(.unsavedTrack) var unsavedTrack
-                            $unsavedTrack.withLock { $0[rideId] = lost }
-                        }
-
-                        var gpxURL: URL?
-                        do {
-                            var export = try await GPXExporter.fetchInputs(rideId: rideId)
-                            export.ride.title = await Self.titleForExport(rideId, export, persistenceClient: persistenceClient)
-                            gpxURL = try GPXExporter.generate(export)
-                            // Recorded before the finalize below, so a file that was
-                            // written successfully isn't orphaned on disk if only the
-                            // row pointing at it fails to save.
-                            rideEndIntentClient.save(
-                                PendingRideEnd(rideId: rideId, endedAt: endedAt, gpxFileURL: gpxURL, summary: finalSummary)
-                            )
-                        } catch {
-                            // Degrades to a nil gpxFileURL rather than leaving the ride
-                            // stuck out of `.ended`. Logged rather than swallowed — a
-                            // ride with no exportable file is otherwise invisible.
-                            logger.error("GPX export failed at ride end for \(rideId, privacy: .public): \(error.localizedDescription, privacy: .public) — ride will end with no gpxFileURL")
-                        }
-
-                        var summary = finalSummary
-                        summary.finish = liveFinish?()
-                        // Read now, not at Finish: S10 is already open, and a rider who closes it
-                        // before this lands has just saved their Apple Health choice (#631).
-                        @SharedReader(.appPreferences) var preferences
-                        let owesHealthWorkout = preferences.isSyncChosen(.appleHealth)
-                        do {
-                            try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, owesHealthWorkout)
-                            // Only now is the ride durably over. Clearing earlier would
-                            // discard the one record that survives this write failing. Only
-                            // this ride's: a leftover's whose close-out failed stays (#583).
-                            rideEndIntentClient.clear(rideId)
-                        } catch {
-                            // Logged inside RidePersistenceActor. The marker deliberately
-                            // stays: AppFeature closes the ride out at next launch rather
-                            // than resuming a ride the rider already ended (#188).
-                            return
-                        }
-
-                        // The finish stats (#460): a ride whose live state didn't cover all of it
-                        // was just left owed them, and a launch that resumed this ride skipped the
-                        // launch backfill. Not the Apple Health workout: S10's Sync To decides
-                        // that, and closing it writes it (#631).
-                        await RideFinishStats.backfill()
-                        // The map thumbnail (#177) is captured by `RidesFeature.rideFinished`,
-                        // which waits for the finalize above to land and refreshes the list after
-                        // it (#248).
-                    },
-                    .run { [bleHRClient, variaRadarClient, bleCSCClient, locationClient, audioClient] _ in
-                        async let hr: Void = bleHRClient.disconnect()
-                        async let radar: Void = variaRadarClient.disconnect()
-                        // Speed and cadence are started by their child features, but end here
-                        // with the others: left connected, a sleeping sensor sets off the
-                        // reconnect ladder in the background (#417). The paired assignments
-                        // survive, so the next ride's scan reconnects them.
-                        async let csc: Void = bleCSCClient.disconnect()
-                        async let loc: Void = locationClient.stopUpdates()
-                        // Or the engine holds the app awake in the background (`AudioClient.stop`).
-                        async let audio: Void = audioClient.stop()
-                        _ = await (hr, radar, csc, loc, audio)
-                    }
+                    // The save, and letting go of the sensors, are `AppFeature`'s effects, not
+                    // the ride's: the ride's are cancelled as it is torn down (#725).
+                    .send(.delegate(.finished(rideEnd)))
                 )
             case .finishAlert:
+                return .none
+            case .delegate:
                 return .none
             case .autoEndTriggered:
                 // Held while a widget's detail sheet is up (#700): the sheet is the widget's own,
@@ -1078,64 +844,7 @@ struct ActiveRideFeature {
                 // to auto-resume (#175 review).
                 state.isAutoPaused = true
                 return pause(&state)
-            case .heartRateUpdated(let bpm):
-                // Everything the strap says during its post-connect warm-up is its own
-                // averaging window refilling rather than the rider (#221) — dropped
-                // here, before it can reach either the display or the ride average.
-                if let warmUpEndsAt = state.hrWarmUpEndsAt {
-                    guard date.now >= warmUpEndsAt else { return .none }
-                    state.hrWarmUpEndsAt = nil
-                }
-                if bpm > 0 {
-                    applyHeartRateReading(bpm, from: .bleHR, to: &state)
-                } else {
-                    markStrapSilent(in: &state)
-                }
-                return .none
-            case .hrPairingChanged(let paired):
-                state.isHRPaired = paired
-                guard !paired else {
-                    state.hrWarmUpEndsAt = date.now + Self.hrWarmUpWindow
-                    return .none
-                }
-                // A disconnect is unambiguous, so it blanks immediately rather than
-                // riding out `hrHoldWindow` — that hold exists for a strap that is still
-                // there and momentarily not reading, which this is not (#221).
-                state.heldHR = nil
-                state.hrWarmUpEndsAt = nil
-                // BLE is gone — promote whatever HealthKit shadow value is already on
-                // hand immediately (#161). There is no grace window to wait out here:
-                // unlike `BLECSCClient.connectionState()`, `bleHRClient.pairingStatus()`
-                // has no `.reconnecting` substate — `false` is already the fully
-                // committed "strap is gone now" signal.
-                expireStaleHealthKitSample(in: &state)
-                if let sample = state.healthKitHRSample {
-                    applyHeartRateReading(sample.bpm, from: .appleWatch, to: &state)
-                } else {
-                    state.heartRateBPM = 0
-                    state.hrZone = 0
-                    state.heartRateProvenance = .none
-                }
-                return .none
-            case .healthProfileFetched(let restingBPM, let maxBPM, let zoneCeilingsBPM):
-                state.healthRestingBPM = restingBPM
-                state.healthMaxBPM = maxBPM
-                state.healthZoneCeilingsBPM = zoneCeilingsBPM
-                return .none
-            case .healthKitHeartRateUpdated(let bpm):
-                // A HealthKit sample can never legitimately be ≤0 bpm; guarding at
-                // ingestion (rather than wherever `healthKitHRSample` is later read)
-                // keeps every downstream reader — the disconnect fallback above included
-                // — from having to re-derive "0 isn't a real reading" on its own.
-                guard bpm > 0 else { return .none }
-                state.healthKitHRSample = HealthKitHRSample(bpm: bpm, receivedAt: date.now)
-                // BLE has priority (PRD §8.4); while paired, this is a silent shadow
-                // update that doesn't touch the displayed reading — mirrors
-                // SpeedFeature.gpsSpeedReceived's identical BLE-vs-GPS guard.
-                guard !state.isHRPaired else { return .none }
-                applyHeartRateReading(bpm, from: .appleWatch, to: &state)
-                return .none
-            case .cadence:
+            case .heartRate, .cadence:
                 return .none
             case .elapsedTick:
                 // The SwiftData checkpoint below piggybacks on this guard for its own
@@ -1143,25 +852,11 @@ struct ActiveRideFeature {
                 // reason (e.g. a new sensor check) changes how often, or whether,
                 // rides get checkpointed. See the comment at the checkpoint site.
                 guard state.recordingState == .active else { return .none }
-                // A HealthKit-derived reading can go stale while it's the one on
-                // screen, with no disconnect event to catch it — piggyback the check
-                // on this once-a-second tick rather than adding a second timer (#161).
-                expireStaleHealthKitSample(in: &state)
-                if state.healthKitHRSample == nil,
-                   !state.isHRPaired || state.heartRateProvenance == .appleWatch {
-                    // Either nothing is paired and the shadow it was living on has aged
-                    // out (#161), or a paired-but-silent strap was being covered by a
-                    // HealthKit sample that has now aged out too (#221). Both leave the
-                    // displayed number with no source behind it.
-                    state.heartRateBPM = 0
-                    state.hrZone = 0
-                    state.heartRateProvenance = .none
-                }
-                // Ordered hold-then-cover: while the hold is alive the strap's own last
-                // reading is the freshest thing available, and only once it expires is a
-                // HealthKit sample the best on offer (#221).
-                expireHeldHR(in: &state)
-                coverSilentStrapWithHealthKit(in: &state)
+                var effects: [Effect<Action>] = []
+                // Heart rate's 1 Hz sweep (stale samples, the hold, the HealthKit cover), called on its
+                // state rather than sent: a sent action would land after this second's track point below,
+                // which would then record a reading the sweep should have cleared (#221, #726, #752).
+                state.heartRate.tick(at: date.now)
                 state.elapsedSeconds += 1
                 // One threshold governs all three: a second spent below it adds no distance,
                 // counts toward auto-pause, and stays out of Avg speed. Integrating the noise
@@ -1202,8 +897,6 @@ struct ActiveRideFeature {
                     )
                 }
 
-                var effects: [Effect<Action>] = []
-
                 // #170: one TrackPointDTO recorded per elapsed second, skipped
                 // silently if GPS hasn't locked yet (rare — ride start already
                 // requires a GPS lock, PRD §8.8), or for the timer's catch-up tick (#582).
@@ -1213,12 +906,8 @@ struct ActiveRideFeature {
                         state.lastRecordablePositionAt = date.now
                         state.lastTrustedCoordinate = Coordinate(latitude: point.latitude, longitude: point.longitude)
                     }
-                    // Claim the HealthKit sample this point just carried, so the next
-                    // tick records absence rather than the same reading again (#221).
-                    if point.heartRateSource == .appleWatch {
-                        state.recordedHealthKitSampleAt = state.healthKitHRSample?.receivedAt
-                    }
-                    state.hrSecondsTally.add(point)
+                    // Inline, as the tick above: the next tick's point must see this one's claim.
+                    state.heartRate.trackPointRecorded(point)
                     state.calorieTrack.append(point)
                     effects.append(.send(.trackRecorder(.timerTick(point))))
                 }
@@ -1421,9 +1110,6 @@ struct ActiveRideFeature {
             case .elevationSeeded(let seed):
                 state.elevation.seed(seed)
                 return .none
-            case .heartRateSeeded(let secondsByBPM):
-                state.hrSecondsTally.add(secondsByBPM: secondsByBPM)
-                return .none
             case .trackSegmentsSeeded(let savedSegments):
                 // In front: any fix that reached the map while the fetch ran came after them.
                 state.trackSegments = savedSegments + state.trackSegments
@@ -1433,7 +1119,7 @@ struct ActiveRideFeature {
                 state.speed.speedSamples = seed.speed + state.speed.speedSamples
                 state.averageSpeedSamples = seed.averageSpeed + state.averageSpeedSamples
                 state.cadence.cadenceSamples = seed.cadence + state.cadence.cadenceSamples
-                state.hrSamples = seed.heartRate + state.hrSamples
+                state.heartRate.hrSamples = seed.heartRate + state.heartRate.hrSamples
                 state.altitudeSamples = seed.altitude + state.altitudeSamples
                 return .none
             case .energyRiderFetched(let rider):
@@ -1581,16 +1267,29 @@ struct ActiveRideFeature {
                 .send(.calibration(.suspensionChanged(isSuspended)))
             }
         }
-        // Recording state changes from five places too; the cadence tally and the link-loss count
-        // only need to know whether it is `.active`, so it is forwarded on the transition.
+        // Recording state changes from five places too; the heart-rate and cadence tallies and the
+        // link-loss count only need to know whether it is `.active`, so it is forwarded on the transition.
         .onChange(of: \.recordingState) { _, recordingState in
             Reduce { state, _ in
+                state.heartRate.isRecording = recordingState == .active
                 state.cadence.isRecording = recordingState == .active
                 state.sensorHealth.isRecording = recordingState == .active
                 return .none
             }
         }
         .ifLet(\.$finishAlert, action: \.finishAlert)
+        // The charts' inputs, once a second rather than on every reading (#776). After the ride's own
+        // `Reduce`, so this second's altitude sample is in; and on every tick, paused or not, since the
+        // sensors keep reading through a pause and the charts keep moving with them.
+        Reduce { state, action in
+            switch action {
+            case .elapsedTick, .watermarksSeeded:
+                state.refreshWatermarks()
+            default:
+                break
+            }
+            return .none
+        }
         // Last, so it reads each tick's values once the ride has applied them (#308).
         LiveActivityFeature()
     }
@@ -1652,87 +1351,6 @@ struct ActiveRideFeature {
         return true
     }
 
-    /// Applies a resolved bpm reading — from either source — to the displayed state.
-    /// Through the profile's own facade rather than unpacking it into maxHR/restingHR
-    /// here — M5's HealthKit terms then thread through one place instead of every call
-    /// site that re-assembles the pair. Factored out (#161) so BLE, HealthKit, and the
-    /// disconnect fallback can never derive the zone differently by accident.
-    private func applyHeartRateReading(
-        _ bpm: Int,
-        from provenance: SensorSource,
-        to state: inout State
-    ) {
-        state.heartRateBPM = bpm
-        state.heartRateProvenance = bpm > 0 ? provenance : .none
-        // A living rider is never at 0 bpm, so a zero is the sensor saying "no reading",
-        // not a measurement — but Karvonen classifies it as zone 1 (< 60% HRR), which
-        // left W4 showing "—" while W12 showed "Z1" and both widgets tinted themselves
-        // zone-1 green (#221). Zone 0 is the "no zone" sentinel both widgets already
-        // render as "—", and is what the unpair path has always set.
-        state.hrZone = bpm > 0
-            ? state.riderProfile.zone(
-                forBPM: bpm,
-                healthResting: state.healthRestingBPM,
-                healthMax: state.healthMaxBPM,
-                healthZoneCeilings: state.healthZoneCeilingsBPM
-              ).rawValue
-            : 0
-        guard bpm > 0 else { return }
-        state.heldHR = HeldHeartRate(bpm: bpm, zone: state.hrZone, heldSince: date.now)
-        state.hrSamples.append(HeartRateSample(time: date.now, bpm: bpm))
-        let cutoff = date.now.addingTimeInterval(-CadenceFeature.historyWindow)
-        state.hrSamples.removeAll { $0.time < cutoff }
-        // Only recorded time feeds the ride's average and max (#379): a café stop with the
-        // strap still on shows the rider's heart rate, but must not pull Avg HR toward resting.
-        guard state.recordingState == .active else { return }
-        state.hrSampleCount += 1
-        state.hrSampleSum += Double(bpm)
-        state.maxHeartRateBPM = max(state.maxHeartRateBPM, bpm)
-    }
-
-    /// Drops the held reading once it has aged past `hrHoldWindow` (#221), so the
-    /// dashboard falls to "—" rather than showing a stale number indefinitely.
-    ///
-    /// Swept on `.elapsedTick` rather than answered in `displayHeartRateBPM`, for the
-    /// same reason `expireStaleHealthKitSample` is: state can't reach `@Dependency(\.date)`,
-    /// and a 1 Hz sweep is exactly the resolution a 5-second window needs.
-    private func expireHeldHR(in state: inout State) {
-        guard let held = state.heldHR,
-              date.now.timeIntervalSince(held.heldSince) >= Self.hrHoldWindow
-        else { return }
-        state.heldHR = nil
-    }
-
-    /// Records that the strap sent a contact-loss zero (#221).
-    ///
-    /// A zero is not a reading, so it does not go through `applyHeartRateReading` — it
-    /// clears the live value (leaving `heldHR` to carry the display, and leaving
-    /// `makeTrackPoint` nothing to record for this second) without touching a HealthKit
-    /// reading that has already been promoted to cover this same silence. Without that
-    /// last guard the strap's 1 Hz zeros would knock the cover down every second and
-    /// `coverSilentStrapWithHealthKit` would re-promote — re-counting one sample into
-    /// the ride average once per second.
-    private func markStrapSilent(in state: inout State) {
-        guard state.heartRateProvenance != .appleWatch else { return }
-        state.heartRateBPM = 0
-        state.hrZone = 0
-        state.heartRateProvenance = .none
-    }
-
-    /// Promotes the HealthKit shadow sample when nothing else has a reading to show
-    /// (#221) — including while a strap is still *paired* but sending contact-loss
-    /// zeros, which is the case #161's disconnect-only fallback could never reach.
-    ///
-    /// Ordered strictly after the BLE hold: a two-second-old strap reading beats a
-    /// HealthKit sample that may be minutes old (`healthKitHRStalenessWindow`), so this
-    /// only fires once the hold has expired. Idempotent by construction — it promotes
-    /// only into an empty display, and its own promotion fills that display.
-    private func coverSilentStrapWithHealthKit(in state: inout State) {
-        guard state.heartRateBPM == 0, state.heldHR == nil else { return }
-        guard let sample = state.healthKitHRSample else { return }
-        applyHeartRateReading(sample.bpm, from: .appleWatch, to: &state)
-    }
-
     /// Snapshot of the current running aggregates, written to the persisted Ride
     /// both at the 30s checkpoint and at ride end (#171). Gated on sample *count*,
     /// not "value > 0" — a genuine 0 bpm/rpm max would otherwise be misreported as
@@ -1750,8 +1368,8 @@ struct ActiveRideFeature {
             distanceMeters: state.distanceMeters,
             averageSpeedMPS: state.averageSpeedMPS,
             maxSpeedMPS: state.maxSpeedMPS,
-            averageHeartRateBPM: state.hrSampleCount > 0 ? state.averageHeartRateBPM : nil,
-            maxHeartRateBPM: state.hrSampleCount > 0 ? state.maxHeartRateBPM : nil,
+            averageHeartRateBPM: state.heartRate.hrSampleCount > 0 ? state.heartRate.averageHeartRateBPM : nil,
+            maxHeartRateBPM: state.heartRate.hrSampleCount > 0 ? state.heartRate.maxHeartRateBPM : nil,
             averageCadenceRPM: state.cadence.pedalingSampleCount > 0
                 ? state.cadence.averageCadenceRPM : nil,
             maxCadenceRPM: state.cadence.pedalingSampleCount > 0
@@ -1760,7 +1378,7 @@ struct ActiveRideFeature {
             isAutoPaused: state.isAutoPaused,
             zeroSpeedSeconds: state.zeroSpeedSeconds,
             speedSampleCount: state.speedSampleCount,
-            hrSampleCount: state.hrSampleCount,
+            hrSampleCount: state.heartRate.hrSampleCount,
             cadenceSampleCount: state.cadence.pedalingSampleCount,
             cadenceSecondsByRPM: state.cadence.secondsByRPM,
             cadenceCoastingSeconds: state.cadence.coastingSeconds,
@@ -1782,26 +1400,23 @@ struct ActiveRideFeature {
         }
     }
 
-    /// S15's stats as the dashboard has them at the finish (#460), deferred to the effect since the
+    /// What S15's stats at the finish are worked out from (#460), handed to the save since the
     /// energy estimate runs over the whole track. Nil when the live state doesn't cover all of the
     /// ride — a resume whose saved track hasn't come back or couldn't be read, or Health's rider
     /// read still out or failed — which would store a partial ride: `finalizeRide` leaves it owed
     /// instead.
-    private func liveFinishStats(from state: State) -> (@Sendable () -> RideFinishStats)? {
+    private func finishInputs(from state: State) -> RideEnd.FinishInputs? {
         guard !state.isSavedTrackPending, !state.isSavedTrackMissing,
               state.energyRider != .loading, !state.isBodyMassReadFailed else { return nil }
-        let elevation = state.elevation
-        let track = state.calorieTrack
-        let calories = state.calories
-        let seconds = state.elapsedSeconds
-        let movingSeconds = state.speedSampleCount
-        let distance = state.distanceMeters
-        let rider = state.energyRider.rider
-        return {
-            RideFinishStats(elevation: elevation, calorieTrack: track, calories: calories,
-                            elapsedSeconds: seconds, movingSeconds: movingSeconds,
-                            distanceMeters: distance, rider: rider)
-        }
+        return RideEnd.FinishInputs(
+            elevation: state.elevation,
+            calorieTrack: state.calorieTrack,
+            calories: state.calories,
+            elapsedSeconds: state.elapsedSeconds,
+            movingSeconds: state.speedSampleCount,
+            distanceMeters: state.distanceMeters,
+            rider: state.energyRider.rider
+        )
     }
 
     /// A hard radar unpair or reconnect timeout is data loss, not a
@@ -1836,7 +1451,7 @@ struct ActiveRideFeature {
             }
             let secondsByBPM = RideDetailSeries.secondsByBPM(points)
             if !secondsByBPM.isEmpty {
-                await send(.heartRateSeeded(secondsByBPM))
+                await send(.heartRate(.seeded(secondsByBPM)))
             }
             if let watermarks = WatermarkSeed(savedTrack: points, resumedAt: resumedAt) {
                 await send(.watermarksSeeded(watermarks))
@@ -1917,8 +1532,8 @@ struct ActiveRideFeature {
             //
             // `heartRateBPM`, not `displayHeartRateBPM`: a held value is a display
             // affordance, and repeating it once a second would fabricate measurements.
-            heartRateBPM: state.isHeartRateRecordable ? state.heartRateBPM : nil,
-            heartRateSource: state.isHeartRateRecordable ? state.heartRateProvenance : .none,
+            heartRateBPM: state.heartRate.isHeartRateRecordable ? state.heartRate.heartRateBPM : nil,
+            heartRateSource: state.heartRate.isHeartRateRecordable ? state.heartRate.heartRateProvenance : .none,
             cadenceRPM: state.cadence.cadenceRPM,
             powerWatts: nil,
             segmentIndex: state.trackSegmentIndex,
@@ -2025,17 +1640,6 @@ struct ActiveRideFeature {
         state.elevation.restart()
     }
 
-    /// Drops a HealthKit shadow sample once it's aged past `healthKitHRStalenessWindow`
-    /// (#161), so `hrSource` never keeps reporting `.healthKit` for a reading no longer
-    /// safe to call live. Called both continuously (`.elapsedTick`) and at the moment
-    /// of promotion (`.hrPairingChanged` disconnect) so the two paths can't disagree.
-    private func expireStaleHealthKitSample(in state: inout State) {
-        guard let sample = state.healthKitHRSample,
-              date.now.timeIntervalSince(sample.receivedAt) >= Self.healthKitHRStalenessWindow
-        else { return }
-        state.healthKitHRSample = nil
-    }
-
     /// Whether the latest fix has the rider moving: fresh, trustworthy, and at `movingSpeedMPS`
     /// or above (#623). Moving speed, not any speed: a stationary phone's GPS reads a few cm/s
     /// of noise (#262), and the threshold auto-resume uses keeps that noise out. Trustworthy in
@@ -2068,37 +1672,6 @@ struct ActiveRideFeature {
             && state.gpsMovingVetoSeconds < Self.maxGPSMovingVetoSeconds
             && state.preferences.isAutoPauseEnabled
     }
-
-    /// The name the ride-end export carries. An untitled ride gets S10's default name first,
-    /// stored before the file is written, so the file carries it (#286). Before this, every
-    /// export went out unnamed, and S10 then renamed nearly every ride to its default on dismiss.
-    ///
-    /// Returns the stored title, so the file and the row always agree. If saving the default
-    /// fails, the ride stays untitled; S10 then names it on dismiss, and that rename rewrites the file.
-    ///
-    /// The calendar is resolved here, not on the reducer, so it is read only when a name is
-    /// actually made.
-    private static func titleForExport(
-        _ rideId: UUID,
-        _ inputs: GPXExporter.Inputs,
-        persistenceClient: PersistenceClient
-    ) async -> String {
-        guard inputs.ride.title.isEmpty else { return inputs.ride.title }
-        @Dependency(\.calendar) var calendar
-        let title = RideTitle.defaultTitle(
-            routeName: inputs.ride.routeName,
-            startedAt: inputs.ride.startedAt,
-            segments: RideMapThumbnail.drawableSegments(inputs.trackPoints),
-            calendar: calendar
-        )
-        do {
-            try await persistenceClient.renameRide(rideId, title)
-            return title
-        } catch {
-            logger.error("Naming ride \(rideId, privacy: .public) at ride end failed: \(error.localizedDescription, privacy: .public) — its GPX goes out unnamed")
-            return ""
-        }
-    }
 }
 
 extension ActiveRideFeature.State {
@@ -2125,6 +1698,7 @@ extension ActiveRideFeature.State {
         // Faithfully restores active vs. manually paused — "resume recording from
         // it" (#175), not silently un-pausing a ride the rider had stopped.
         recordingState = summary.recordingState == .paused ? .paused : .active
+        heartRate.isRecording = recordingState == .active
         cadence.isRecording = recordingState == .active
         sensorHealth.isRecording = recordingState == .active
         // Only meaningful alongside `.paused` (`.pauseTapped`/`.resumeTapped`
@@ -2170,10 +1744,10 @@ extension ActiveRideFeature.State {
         // distance is restored above.
         speedSampleCount = summary.speedSampleCount
         if let avgHR = summary.averageHeartRateBPM, summary.hrSampleCount > 0 {
-            hrSampleCount = summary.hrSampleCount
-            hrSampleSum = Double(avgHR) * Double(summary.hrSampleCount)
+            heartRate.hrSampleCount = summary.hrSampleCount
+            heartRate.hrSampleSum = Double(avgHR) * Double(summary.hrSampleCount)
         }
-        maxHeartRateBPM = summary.maxHeartRateBPM ?? 0
+        heartRate.maxHeartRateBPM = summary.maxHeartRateBPM ?? 0
         if let avgCadence = summary.averageCadenceRPM, summary.cadenceSampleCount > 0 {
             cadence.pedalingSampleCount = summary.cadenceSampleCount
             cadence.cadenceSum = Double(avgCadence) * Double(summary.cadenceSampleCount)

@@ -2,13 +2,17 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// One route drawn on a map: its polyline, direction-of-travel arrows, and flags at the ends.
+/// One route drawn on a map: its polyline (`RoutePolyline`), direction-of-travel arrows, and flags at
+/// the ends.
 ///
 /// A `MapContent` rather than a `View`, so both screens drop it straight into their own
 /// `Map { }` — S19 inside a `ForEach` over every saved route, S20 (#195) once for the route
 /// being viewed. UX.md §S20 asks for the start flag, the checkered finish flag and the
 /// direction of travel; #194 puts the same treatment on S19 so a route reads the same way
 /// wherever the rider meets it.
+///
+/// The flags, like the arrows, draw only when the map is zoomed in (#715): zoomed out, every
+/// saved route's pair of flags piles up into noise.
 ///
 /// Everything that could be *wrong* — where the arrows go, which way they point — lives in
 /// `RouteDirectionMarkers` as pure arithmetic, because a live `Map` cannot be pixel-snapshot
@@ -40,19 +44,24 @@ struct RouteMapContent: MapContent {
     /// reads as one smudged marker rather than as "you end where you began".
     static let loopClosureMeters = 25.0
 
+    /// Whether the map, at `metersPerPoint`, is zoomed in far enough to draw the flags. Nil, before
+    /// the map has reported a camera, means no flags, as it means no arrows.
+    ///
+    /// The arrows' cutoff on purpose (#715): route detail, flags and arrows alike, comes in at one
+    /// zoom on every map, so there is one threshold to tune rather than two.
+    static func drawsFlags(atMetersPerPoint metersPerPoint: Double?) -> Bool {
+        metersPerPoint.map(RouteDirectionMarkers.drawsArrows(atMetersPerPoint:)) ?? false
+    }
+
+    /// The line, without the scale: a pinch re-runs this body at every scale step, and the line's own
+    /// body is skipped when these inputs are unchanged (#777).
+    var polyline: RoutePolyline {
+        RoutePolyline(coordinates: coordinates, strokeWidth: strokeWidth, coloring: coloring, coloredRuns: coloredRuns)
+    }
+
     @MapContentBuilder
     var body: some MapContent {
-        if coloredRuns.isEmpty {
-            if coordinates.count > 1 {
-                MapPolyline(coordinates: coordinates.map(\.coordinate2D))
-                    .stroke(Color.cyPrimary, lineWidth: strokeWidth)
-            }
-        } else {
-            ForEach(Array(coloredRuns.enumerated()), id: \.offset) { _, run in
-                MapPolyline(coordinates: run.coordinates.map(\.coordinate2D))
-                    .stroke(coloring.color(band: run.band), lineWidth: strokeWidth)
-            }
-        }
+        polyline
 
         RouteDirectionArrows(
             placements: arrows.placements,
@@ -61,19 +70,21 @@ struct RouteMapContent: MapContent {
             tint: .cyPrimary
         )
 
-        if let start = coordinates.first {
-            Marker(startTitle, systemImage: "flag.fill", coordinate: start.coordinate2D)
-                .tint(Color.cyPrimary)
-        }
+        if Self.drawsFlags(atMetersPerPoint: metersPerPoint) {
+            if let start = coordinates.first {
+                Marker(startTitle, systemImage: "flag.fill", coordinate: start.coordinate2D)
+                    .tint(Color.cyPrimary)
+            }
 
-        if let finish = coordinates.last, !isLoop {
-            // Checkered rather than tinted blue: UX.md §S20 asks for a blue checkered flag,
-            // but there is no blue in `colors.md` that means "finish" — `info` means info
-            // badges — and inventing a hex here would be exactly what the colour-token rule
-            // forbids. The checkered pattern is what carries the meaning, so it is drawn in
-            // the foreground token and reads against map tiles in both schemes.
-            Marker(finishTitle, systemImage: "flag.checkered", coordinate: finish.coordinate2D)
-                .tint(Color.cyTextPrimary)
+            if let finish = coordinates.last, !isLoop {
+                // Checkered rather than tinted blue: UX.md §S20 asks for a blue checkered flag,
+                // but there is no blue in `colors.md` that means "finish" — `info` means info
+                // badges — and inventing a hex here would be exactly what the colour-token rule
+                // forbids. The checkered pattern is what carries the meaning, so it is drawn in
+                // the foreground token and reads against map tiles in both schemes.
+                Marker(finishTitle, systemImage: "flag.checkered", coordinate: finish.coordinate2D)
+                    .tint(Color.cyTextPrimary)
+            }
         }
     }
 

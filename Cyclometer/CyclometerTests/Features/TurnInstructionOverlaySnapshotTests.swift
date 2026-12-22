@@ -5,6 +5,7 @@ import SwiftUI
 
 /// #197 review — the centred turn overlay (Sketch "Sxx - Route overlay"), over a stand-in for the
 /// dashboard so that the card's translucency has something to show through it.
+@MainActor
 final class TurnInstructionOverlaySnapshotTests: XCTestCase {
 
     private let canvas: SwiftUISnapshotLayout = .fixed(width: 402, height: 300)

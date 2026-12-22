@@ -25,13 +25,16 @@ struct RouteDetailFeatureTests {
         summary: RouteSummary,
         persistenceClient: PersistenceClient,
         weatherClient: WeatherClient = .testValue,
-        networkStatus: NetworkStatusClient = .testValue
+        networkStatus: NetworkStatusClient = .testValue,
+        coordinates: [RouteCoordinate] = []
     ) -> TestStoreOf<RouteDetailFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
-            TestStore(initialState: RouteDetailFeature.State(summary: summary)) {
+            var state = RouteDetailFeature.State(summary: summary)
+            state.coordinates = coordinates
+            return TestStore(initialState: state) {
                 RouteDetailFeature()
             } withDependencies: {
                 $0.persistenceClient = persistenceClient
@@ -312,6 +315,123 @@ struct RouteDetailFeatureTests {
         #expect(store.state.windExposure == nil, "no wind, no shares (#570)")
     }
 
+    // MARK: Weather paragraph (#651)
+
+    private static func narrator(asked: LockIsolated<[WeatherNarrativeInput]>) -> WeatherNarrativeClient {
+        WeatherNarrativeClient(isAvailable: { true }, narrate: { input in
+            asked.withValue { $0.append(input) }
+            return "Paragraph \(asked.value.count)."
+        })
+    }
+
+    @Test("Once the wind lands, the paragraph is written from the strip's hours and the shares, about a ride to come")
+    func weatherNarrativeWritten() async throws {
+        let route = Self.withElevation
+        let detail = Self.detail(route)
+        let asked = LockIsolated<[WeatherNarrativeInput]>([])
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: detail]))
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: asked)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        let exposure = try #require(store.state.windExposure)
+        let hours = store.state.forecastHours(at: WeatherReading.fixtureNow)
+        #expect(!hours.isEmpty)
+        let expected = try #require(WeatherNarrativeInput(
+            summary: RideWeatherSummary(samples: hours.compactMap(RideWeatherSample.init), exposure: exposure),
+            tense: .forecast
+        ))
+        #expect(asked.value == [expected])
+        #expect(store.state.weatherNarrative == "Paragraph 1.")
+    }
+
+    @Test("Each appearance writes a new paragraph for its own forecast")
+    func weatherNarrativePerAppearance() async {
+        let route = Self.withElevation
+        let asked = LockIsolated<[WeatherNarrativeInput]>([])
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: Self.detail(route)]))
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: asked)
+        store.exhaustivity = .off
+
+        for _ in 0..<2 {
+            await store.send(.task)
+            await store.finish()
+            await store.skipReceivedActions()
+        }
+
+        #expect(asked.value.count == 2)
+        #expect(store.state.weatherNarrative == "Paragraph 2.")
+    }
+
+    @Test("A return whose forecast fails clears the last appearance's paragraph")
+    func failedRefetchClearsWeatherNarrative() async {
+        let route = Self.withElevation
+        let isOnline = LockIsolated(true)
+        var weather = WeatherClient.testValue
+        weather.forecast = { _ in
+            guard isOnline.value else { throw WeatherClientError.unavailable }
+            return WeatherForecast(current: .fixture, hourly: WeatherReading.fixtureHourly)
+        }
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: Self.detail(route)]),
+                              weatherClient: weather)
+        store.dependencies.weatherNarrativeClient = Self.narrator(asked: LockIsolated([]))
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+        #expect(store.state.weatherNarrative != nil)
+
+        isOnline.setValue(false)
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(store.state.weatherNarrative == nil)
+    }
+
+    @Test("A return's forecast takes the last appearance's paragraph with it, even when no new one is written")
+    func refetchClearsLastWeatherNarrative() async {
+        let route = Self.withElevation
+        let isAvailable = LockIsolated(true)
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: Self.detail(route)]))
+        store.dependencies.weatherNarrativeClient = WeatherNarrativeClient(
+            isAvailable: { isAvailable.value }, narrate: { _ in "Paragraph." }
+        )
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+        #expect(store.state.weatherNarrative == "Paragraph.")
+
+        // The model can stop being ready between appearances (Apple Intelligence off, or updating).
+        isAvailable.setValue(false)
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(store.state.windExposure != nil)
+        #expect(store.state.weatherNarrative == nil)
+    }
+
+    @Test("Without Apple Intelligence S20 has no paragraph")
+    func weatherNarrativeUnavailable() async {
+        let route = Self.withElevation
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: Self.detail(route)]))
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(store.state.windExposure != nil)
+        #expect(store.state.weatherNarrative == nil)
+    }
+
     /// A failed read leaves the screen on what it already shows, Previous Rides included.
     @Test("A return whose rides read fails keeps the rides already shown, and still samples the wind")
     func failedRidesRefetchKeepsRides() async {
@@ -420,5 +540,36 @@ struct RouteDetailFeatureTests {
 
         await store.send(.useRouteButtonTapped)
         await store.receive(\.delegate.useRoute, RouteReference(id: route.id, name: route.name))
+    }
+
+    // MARK: Directions to Start (#736)
+
+    @Test("Directions opens the maps app at the route's first point, changing nothing on S20")
+    func directionsOpensTheStart() async throws {
+        let route = Self.withElevation
+        let coordinates = Self.detail(route).coordinates
+        let start = try #require(coordinates.first)
+        let store = makeStore(summary: route, persistenceClient: .mock(), coordinates: coordinates)
+        let opened = LockIsolated<[URL]>([])
+        store.dependencies.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
+
+        await store.send(.directionsToStartTapped)
+        await store.finish()
+        #expect(opened.value == [RouteDetailFeature.directionsURL(to: start)])
+    }
+
+    @Test("With no polyline there is no start, and nothing opens")
+    func directionsWithoutGeometryOpensNothing() async {
+        let store = makeStore(summary: Self.withElevation, persistenceClient: .mock())
+        store.dependencies.openURL = OpenURLEffect { _ in Issue.record("opened a URL"); return true }
+
+        await store.send(.directionsToStartTapped)
+    }
+
+    @Test("The directions URL names the start as its destination, to six decimal places")
+    func directionsURLFormat() throws {
+        let start = RouteCoordinate(latitude: 46.877_212_34, longitude: -96.789_8, elevationMeters: 274)
+        let url = try #require(RouteDetailFeature.directionsURL(to: start))
+        #expect(url.absoluteString == "https://maps.apple.com/directions?destination=46.877212,-96.789800")
     }
 }

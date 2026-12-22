@@ -167,6 +167,8 @@ struct ActiveRideCaloriesTests {
     func pauseHoldsTheEstimate() async {
         let now = LockIsolated(Self.fixedNow)
         let store = makeStore(now: now)
+        // Off, so the fixes ridden while paused don't resume the ride (on by default since #748).
+        store.state.$preferences.withLock { $0.isResumeWhenMovingEnabled = false }
 
         await store.send(.energyRiderFetched(Self.rider))
         await store.send(.trackRecorder(.startRecording))
