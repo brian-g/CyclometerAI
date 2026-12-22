@@ -7,7 +7,8 @@ import WidgetKit
 /// Dynamic Island" and "S22 - Expanded Dynamic Island"): compact is the status mark and the speed,
 /// minimal the status mark, expanded the Lock Screen's row with distance's unit beside it. The
 /// island is always black, so its views take the dark scheme whatever the phone's appearance. The
-/// Apple Watch Smart Stack and CarPlay get `RideSmallActivityView`, the `.small` family (#712).
+/// Apple Watch Smart Stack and CarPlay get `RideSmallActivityView`, the `.small` family (#712), dark
+/// whatever the phone's appearance (#783).
 struct RideLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RideActivityAttributes.self) { context in
@@ -70,13 +71,21 @@ private struct RideActivityContent: View {
 /// draw: it lives on the Lock Screen's own rounded shape, so this view draws none.
 private struct LockScreenCard<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.activityFamily) private var activityFamily
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
+    /// The `.small` family is always dark, as the island is. The card is resolved here, on the
+    /// phone, but the Watch resolves the text's colors in its own dark scheme: with the phone in
+    /// light, the Watch drew white text on a light grey card (#783).
+    private var scheme: ColorScheme { activityFamily == .small ? .dark : colorScheme }
+
     var body: some View {
-        content.activityBackgroundTint(
-            RideLockScreenView.card(colorScheme: colorScheme, isLuminanceReduced: isLuminanceReduced)
-        )
+        content
+            .environment(\.colorScheme, scheme)
+            .activityBackgroundTint(
+                RideLockScreenView.card(colorScheme: scheme, isLuminanceReduced: isLuminanceReduced)
+            )
     }
 }
 
