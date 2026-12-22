@@ -5116,3 +5116,16 @@ The Varia sends ~8 frames a second even with an empty road, and each one ran `.r
 - `/code-review`: fixed a clock set back holding empty frames (negative gap now counts as time passed). Declined: the
   throttle confirms a pass ~0.1–0.4 s later, which slightly widens the existing window in which a newly picked-up car
   reuses a departed car's slot and the two merge into one pass. The cause is slot reuse in `VariaRadarClient`.
+
+---
+
+## #783 — Watch Live Activity draws a light grey card
+
+- [x] Cause: `LockScreenCard` resolves `cyBgPrimary` into a fixed tint in the **phone's** scheme; the Watch resolves the
+  text's asset colors in its own dark scheme. Phone in light → white text on a light grey card (Brian's photos).
+- [x] Fix: the `.small` family (Watch Smart Stack, CarPlay) takes the dark scheme for both the tint and the content, as
+  the island does. Lock Screen (`.medium`) unchanged.
+- [x] Build passes.
+- [x] Brian: checked on the Watch ("works good").
+- [x] Live Activity suites (small, Lock Screen, island, contrast): 35 passed, 0 failed.
+- Snapshot tests unaffected: `RideSmallActivitySnapshotTests` already draw the tile dark on black.
