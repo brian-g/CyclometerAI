@@ -64,6 +64,8 @@ struct SettingsFeature {
         /// Settings → Debug (Monetization.md §7). Debug builds only; a snapshot turns it off, so
         /// a reference never shows what a rider never sees.
         var isDebugMenuShown = Self.isDebugBuild
+        /// Settings → Debug → Show Paywall (#788): the sheet as a trigger would open it.
+        @Presents var debugPaywall: PaywallFeature.State?
 
         static var isDebugBuild: Bool {
             #if DEBUG
@@ -301,6 +303,8 @@ struct SettingsFeature {
         /// Settings → Debug: today becomes this trial day, past 28 being expired; nil resets the
         /// trial, so the next ride starts it.
         case debugTrialDaySet(Int?)
+        case debugPaywallTapped(GatedFeature)
+        case debugPaywall(PresentationAction<PaywallFeature.Action>)
         case delegate(Delegate)
 
         @CasePathable
@@ -335,6 +339,10 @@ struct SettingsFeature {
             case .debugTrialDaySet(let day):
                 guard state.isDebugMenuShown else { return .none }
                 return .run { [entitlements] _ in await entitlements.debugSetTrialDay(day) }
+            case .debugPaywallTapped(let feature):
+                guard state.isDebugMenuShown else { return .none }
+                state.debugPaywall = PaywallFeature.State(feature: feature)
+                return .none
             case .healthProfileFetched(let restingBPM, let maxBPM, let zoneCeilingsBPM):
                 state.healthRestingBPM = restingBPM
                 state.healthMaxBPM = maxBPM
@@ -504,11 +512,14 @@ struct SettingsFeature {
                         logger.error("Strava disconnect: \(error.localizedDescription, privacy: .public)")
                     }
                 }
-            case .deviceManagement, .path, .delegate:
+            case .deviceManagement, .path, .debugPaywall, .delegate:
                 return .none
             }
         }
         .forEach(\.path, action: \.path)
+        .ifLet(\.$debugPaywall, action: \.debugPaywall) {
+            PaywallFeature()
+        }
     }
 
     /// What Settings can push (#629). `Equatable` in extensions below, as TCA asks.

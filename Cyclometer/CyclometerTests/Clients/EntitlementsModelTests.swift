@@ -17,6 +17,8 @@ struct EntitlementsModelTests {
         let start: LockIsolated<Date?>
         let unlocked: LockIsolated<Bool>
         let purchaseResult: LockIsolated<PurchaseResult>
+        /// Nil: the App Store can't be reached.
+        let price: LockIsolated<String?>
         let changes: AsyncStream<Void>
         let change: AsyncStream<Void>.Continuation
         let model: EntitlementsModel
@@ -31,11 +33,13 @@ struct EntitlementsModelTests {
             let start = LockIsolated(storedStart)
             let unlocked = LockIsolated(false)
             let purchaseResult = LockIsolated(PurchaseResult.unlocked)
+            let price = LockIsolated<String?>("$9.99")
             let (changes, change) = AsyncStream<Void>.makeStream()
             self.now = now
             self.start = start
             self.unlocked = unlocked
             self.purchaseResult = purchaseResult
+            self.price = price
             self.changes = changes
             self.change = change
             model = EntitlementsModel(sources: .init(
@@ -45,6 +49,10 @@ struct EntitlementsModelTests {
                     return purchaseResult.value
                 },
                 restore: { unlocked.setValue(true) },
+                displayPrice: {
+                    guard let price = price.value else { throw EntitlementsError.productUnavailable }
+                    return price
+                },
                 originalPurchaseDate: { originalPurchaseDate },
                 hasRideHistory: { hasRideHistory },
                 trialStart: .inMemory(start),
@@ -110,6 +118,16 @@ struct EntitlementsModelTests {
         fixture.purchaseResult.setValue(.pending)
         #expect(try await fixture.model.purchase() == .pending)
         #expect(await fixture.model.state() == .free)
+    }
+
+    @Test("The price is the App Store's; no App Store, no price")
+    func displayPrice() async throws {
+        let fixture = Fixture()
+        #expect(try await fixture.model.displayPrice() == "$9.99")
+        fixture.price.setValue(nil)
+        await #expect(throws: EntitlementsError.productUnavailable) {
+            try await fixture.model.displayPrice()
+        }
     }
 
     @Test("A ride that started inside the trial has full access, even once it has run out")
