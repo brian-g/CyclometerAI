@@ -29,6 +29,9 @@ actor EntitlementsModel {
     private let sources: Sources
     private var subscribers: [UUID: AsyncStream<EntitlementState>.Continuation] = [:]
     private var published: EntitlementState?
+    /// Counts the reads `publish` starts. Each awaits StoreKit, so they can finish out of order: a
+    /// read that finishes after a later one began is stale, and dropped for the later one's.
+    private var reads = 0
     /// The fallback is decided once, before anything reads or writes a start (§3).
     private var fallback: Task<Void, Never>?
     private var listener: Task<Void, Never>?
@@ -104,12 +107,13 @@ actor EntitlementsModel {
 
     // MARK: - Private
 
+    /// What the other subscribers last heard, then anything that has moved since, through `publish`:
+    /// a read of its own could finish after a newer one and overwrite it.
     private func subscribe(_ id: UUID, _ continuation: AsyncStream<EntitlementState>.Continuation) async {
-        let current = await state()
         guard !Task.isCancelled else { return }
-        published = current
         subscribers[id] = continuation
-        continuation.yield(current)
+        if let published { continuation.yield(published) }
+        await publish()
     }
 
     private func unsubscribe(_ id: UUID) {
@@ -118,8 +122,10 @@ actor EntitlementsModel {
 
     /// Sends the state to every subscriber when it differs from the last one sent.
     private func publish() async {
+        reads += 1
+        let read = reads
         let current = await state()
-        guard current != published else { return }
+        guard read == reads, current != published else { return }
         published = current
         for continuation in subscribers.values { continuation.yield(current) }
     }

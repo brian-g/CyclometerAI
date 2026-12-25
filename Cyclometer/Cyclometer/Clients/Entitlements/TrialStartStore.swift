@@ -93,8 +93,12 @@ extension TrialStartStore.Slot {
                 }
                 return
             }
+            // Whole seconds, rounded down so the start never moves to a later day. A fractional
+            // `timeIntervalSince1970` often reads back as a slightly different `Date` (it keeps its
+            // time from 2001), and `mirrored` would then rewrite a side on every read.
+            let seconds = date.timeIntervalSince1970.rounded(.down)
             let attributes: [String: Any] = [
-                kSecValueData as String: Data(String(date.timeIntervalSince1970).utf8),
+                kSecValueData as String: Data(String(seconds).utf8),
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
             ]
             var status = SecItemUpdate(keychainQuery as CFDictionary, attributes as CFDictionary)
