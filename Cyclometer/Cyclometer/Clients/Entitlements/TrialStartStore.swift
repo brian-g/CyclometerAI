@@ -1,0 +1,118 @@
+import ComposableArchitecture
+import Foundation
+import os
+import Security
+
+// Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
+private let logger = Logger.cyclometer(.purchases)
+
+/// Where the trial's start date lives (Monetization.md §3 "Persistence"): iCloud key-value storage
+/// and an iCloud-synchronized Keychain item, so neither a reinstall nor a new iPhone on the same
+/// Apple ID starts the trial again.
+///
+/// Each is a fallback for the other: KVS can be off with iCloud Drive, and a Keychain read fails
+/// before the first unlock since boot. A read takes the earlier of the two and copies it to a side
+/// that's missing it or holds a later date, so the trial only ever moves back to its true start.
+struct TrialStartStore: Sendable {
+    var read: @Sendable () -> Date?
+    /// Writes both sides. Nil clears them: Settings → Debug's Reset.
+    var write: @Sendable (Date?) -> Void
+
+    /// One place a date can be kept.
+    struct Slot: Sendable {
+        var read: @Sendable () -> Date?
+        var write: @Sendable (Date?) -> Void
+    }
+
+    static func mirrored(_ slots: Slot...) -> TrialStartStore {
+        TrialStartStore(
+            read: {
+                let dates = slots.map { $0.read() }
+                guard let earliest = dates.compactMap(\.self).min() else { return nil }
+                for (slot, date) in zip(slots, dates) where date != earliest {
+                    slot.write(earliest)
+                }
+                return earliest
+            },
+            write: { date in
+                for slot in slots { slot.write(date) }
+            }
+        )
+    }
+
+    static var live: TrialStartStore { .mirrored(.keyValueStore, .keychain) }
+
+    /// A store held in memory. `date` lets a test seed or inspect it.
+    static func inMemory(_ date: LockIsolated<Date?> = LockIsolated(nil)) -> TrialStartStore {
+        TrialStartStore(read: { date.value }, write: { date.setValue($0) })
+    }
+}
+
+extension TrialStartStore.Slot {
+    static func inMemory(_ date: LockIsolated<Date?> = LockIsolated(nil)) -> Self {
+        Self(read: { date.value }, write: { date.setValue($0) })
+    }
+
+    private static let key = "xyz.acmeapps.ride.trialStart"
+
+    static let keyValueStore = Self(
+        read: { NSUbiquitousKeyValueStore.default.object(forKey: key) as? Date },
+        write: { date in
+            let store = NSUbiquitousKeyValueStore.default
+            if let date { store.set(date, forKey: key) } else { store.removeObject(forKey: key) }
+            store.synchronize()
+        }
+    )
+
+    /// Synchronizable, so iCloud Keychain carries it to the rider's other devices, and
+    /// after-first-unlock rather than this-device-only, which a synchronizable item can't be.
+    /// Its own service, apart from `KeychainClient`'s OAuth items, which must never leave the phone.
+    static let keychain = Self(
+        read: {
+            var query = keychainQuery
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            guard status == errSecSuccess else {
+                if status != errSecItemNotFound {
+                    logger.error("trial start keychain read failed: \(status, privacy: .public)")
+                }
+                return nil
+            }
+            guard let data = result as? Data,
+                  let seconds = Double(String(decoding: data, as: UTF8.self))
+            else { return nil }
+            return Date(timeIntervalSince1970: seconds)
+        },
+        write: { date in
+            guard let date else {
+                let status = SecItemDelete(keychainQuery as CFDictionary)
+                if status != errSecSuccess, status != errSecItemNotFound {
+                    logger.error("trial start keychain delete failed: \(status, privacy: .public)")
+                }
+                return
+            }
+            let attributes: [String: Any] = [
+                kSecValueData as String: Data(String(date.timeIntervalSince1970).utf8),
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            ]
+            var status = SecItemUpdate(keychainQuery as CFDictionary, attributes as CFDictionary)
+            if status == errSecItemNotFound {
+                status = SecItemAdd(keychainQuery.merging(attributes) { $1 } as CFDictionary, nil)
+            }
+            if status != errSecSuccess {
+                logger.error("trial start keychain write failed: \(status, privacy: .public)")
+            }
+        }
+    )
+
+    private static var keychainQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "xyz.acmeapps.ride.trial",
+            kSecAttrAccount as String: "trialStart",
+            kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
+        ]
+    }
+}

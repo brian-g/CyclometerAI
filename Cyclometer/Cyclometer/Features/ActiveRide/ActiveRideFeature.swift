@@ -122,6 +122,11 @@ struct ActiveRideFeature {
         /// A resumed ride reads it back from its `Ride` (`State(resuming:)`, #197), so a ride
         /// killed mid-route comes back still navigating.
         var route: RouteReference? = nil
+        /// Every feature, for this ride (Monetization.md §3 "Mid-ride expiry"): the trial or the
+        /// unlock at the ride's start. `AppFeature` sets it and only ever raises it mid-ride, so a
+        /// trial running out or a refund waits for the next ride. In-ride gates read this, never
+        /// `EntitlementsClient`.
+        var hasFullAccess = true
         var recordingState: RideRecordingState = .idle
         var elapsedSeconds: Int = 0
         /// The ride's heart rate (#726): W4, W12 and the Heart Rate sheet read it.

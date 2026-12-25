@@ -5129,3 +5129,39 @@ The Varia sends ~8 frames a second even with an empty road, and each one ran `.r
 - [x] Brian: checked on the Watch ("works good").
 - [x] Live Activity suites (small, Lock Screen, island, contrast): 35 passed, 0 failed.
 - Snapshot tests unaffected: `RideSmallActivitySnapshotTests` already draw the tile dark on black.
+
+---
+
+## #787 — EntitlementsClient: trial clock, StoreKit unlock, mock clients
+
+Branch `feat/787-entitlements-client` from `feat/monetization-main`; PR targets `feat/monetization-main`.
+
+### Plan
+
+- [x] `Clients/Entitlements/EntitlementsClient.swift`: the §7 client (`state`, `updates`, `purchase`, `restore`,
+      `recordFirstRide`) + `EntitlementState`, `Limits`, `GatedFeature`; mocks `.trial(days:)`, `.free`, `.unlocked`;
+      `hasFullAccess` (trial or unlocked) is what gates read
+- [x] `TrialClock` (pure): 28 calendar days, day 1 = the first ride's day; day 28 → `.trial(daysRemaining: 1)`,
+      day 29 → `.free`; the AppTransaction fallback rule as a pure function
+- [x] `TrialStartStore`: iCloud KVS + synchronizable Keychain item (own service, not `KeychainClient`'s
+      this-device-only OAuth items); read = earliest of the two, write both, heal a missing side
+- [x] Live client: StoreKit 2 `currentEntitlements` / `Transaction.updates` for `xyz.acmeapps.ride.lifetime`
+      (verified, not revoked, family-shared counts); unlock wins; `updates` also fires on a KVS external change and
+      at the day change. Built from injectable parts so tests run without StoreKit
+- [x] `Lifetime.storekit` + scheme StoreKit configuration; `com.apple.developer.ubiquity-kvstore-identifier`
+- [x] Ride history for the fallback: reuses `PersistenceClient.fetchRides` (no new query)
+- [x] `AppFeature`: holds `entitlement`, one `updates` subscription; `recordFirstRide` on a fresh ride's start
+- [x] `ActiveRideFeature.State.hasFullAccess`: set at ride start, upgrade-only (an unlock mid-ride applies, an
+      expiry or refund waits for the next ride); a resumed ride is evaluated at its `startedAt`
+- [x] Settings → Debug (`#if DEBUG`): Set trial day / Expire trial / Reset
+- [x] Tests: §8's trial/unlock/refund/restore lines, mid-ride expiry, fallback (routes: see Review)
+- [x] Brian: ran on device ("good", 2026-12-25)
+- [x] Full `CyclometerTests`: 4,065 passed, 1 failed (`RideDashboardSnapshotTests/testRideDashboardRiding` dark, on a parallel clone; passes alone: glass flake, #666), 9 skipped, 12 expected failures
+
+### Review
+
+- New suites: `TrialClockTests`, `TrialStartStoreTests`, `EntitlementsModelTests`, `AppEntitlementTests`: 55 passed.
+- Client API adds two closures beyond §7: `fullAccessAtRideStart` (resumed rides) and `debugSetTrialDay`.
+- Not covered by tests: the live StoreKit / KVS / Keychain glue (`Sources.live`, `TrialStartStore.Slot.keyValueStore/.keychain`).
+  The device run covers them.
+- Routes have no gate to test yet: `GatedFeature` has no routes case and nothing in Routes reads the client.

@@ -1066,6 +1066,8 @@ Cyclometer/
 │   │                                      // StravaCachePolicy, StravaRouteCache, EncodedPolyline (#634);
 │   │                                      // StravaPermission (#669); StravaRouteLink (#678)
 │   ├── SharedRouteInbox/                  // SharedRouteInbox (App Group defaults), SharedRouteInboxClient (#678)
+│   ├── Entitlements/                      // EntitlementsClient, EntitlementsModel (actor, StoreKit 2),
+│   │                                      // TrialClock, TrialStartStore (KVS + iCloud Keychain) (#787)
 │   ├── Persistence/                       // PersistenceClient, Ride/RoutePersistenceActor,
 │   │                                      // SwiftDataStack, CoreDataStack, RideDataBuffer,
 │   │                                      // TrackPointMO, CyclometerTimeSeries.xcdatamodeld
