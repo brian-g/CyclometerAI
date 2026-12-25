@@ -1,0 +1,173 @@
+import Testing
+import Foundation
+import ComposableArchitecture
+@testable import Cyclometer
+
+/// The live `EntitlementsClient`'s logic over fake sources (Monetization.md §3, §7, §8). StoreKit is
+/// a flag here: what the model does with it is the point, not StoreKit itself.
+@Suite("EntitlementsModel")
+struct EntitlementsModelTests {
+    static let calendar = TrialClockTests.calendar
+    static func date(_ month: Int, _ day: Int, _ hour: Int = 12) -> Date {
+        TrialClockTests.date(month, day, hour)
+    }
+
+    struct Fixture {
+        let now: LockIsolated<Date>
+        let start: LockIsolated<Date?>
+        let unlocked: LockIsolated<Bool>
+        let purchaseResult: LockIsolated<PurchaseResult>
+        let changes: AsyncStream<Void>
+        let change: AsyncStream<Void>.Continuation
+        let model: EntitlementsModel
+
+        init(
+            now: Date = EntitlementsModelTests.date(3, 1),
+            storedStart: Date? = nil,
+            originalPurchaseDate: Date? = nil,
+            hasRideHistory: Bool = false
+        ) {
+            let now = LockIsolated(now)
+            let start = LockIsolated(storedStart)
+            let unlocked = LockIsolated(false)
+            let purchaseResult = LockIsolated(PurchaseResult.unlocked)
+            let (changes, change) = AsyncStream<Void>.makeStream()
+            self.now = now
+            self.start = start
+            self.unlocked = unlocked
+            self.purchaseResult = purchaseResult
+            self.changes = changes
+            self.change = change
+            model = EntitlementsModel(sources: .init(
+                isUnlocked: { unlocked.value },
+                purchase: {
+                    if purchaseResult.value == .unlocked { unlocked.setValue(true) }
+                    return purchaseResult.value
+                },
+                restore: { unlocked.setValue(true) },
+                originalPurchaseDate: { originalPurchaseDate },
+                hasRideHistory: { hasRideHistory },
+                trialStart: .inMemory(start),
+                changes: { changes },
+                now: { now.value },
+                calendar: EntitlementsModelTests.calendar
+            ))
+        }
+    }
+
+    @Test("The trial starts on the first recorded ride, not at install")
+    func trialStartsOnFirstRide() async {
+        let fixture = Fixture()
+        // Installed and left for 40 days: still the whole trial.
+        fixture.now.setValue(Self.date(4, 10))
+        #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+
+        await fixture.model.recordFirstRide(Self.date(4, 10, 7))
+        #expect(fixture.start.value == Self.date(4, 10, 7))
+        #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+
+        // A later ride doesn't move it.
+        await fixture.model.recordFirstRide(Self.date(4, 12))
+        #expect(fixture.start.value == Self.date(4, 10, 7))
+    }
+
+    @Test("A start already stored, as after a reinstall, is the one used")
+    func storedStartSurvivesReinstall() async {
+        let fixture = Fixture(now: Self.date(3, 15), storedStart: Self.date(3, 1))
+        #expect(await fixture.model.state() == .trial(daysRemaining: 14))
+        await fixture.model.recordFirstRide(Self.date(3, 15))
+        #expect(fixture.start.value == Self.date(3, 1))
+    }
+
+    @Test("Day 28 is the trial; day 29 is Free")
+    func day28And29() async {
+        let fixture = Fixture(now: Self.date(3, 28, 23), storedStart: Self.date(3, 1, 8))
+        #expect(await fixture.model.state() == .trial(daysRemaining: 1))
+        fixture.now.setValue(Self.date(3, 29, 0))
+        #expect(await fixture.model.state() == .free)
+    }
+
+    @Test("An unlock bought during the trial wins; restore unlocks; a refund drops back to Free")
+    func unlockRestoreRefund() async throws {
+        let fixture = Fixture(now: Self.date(3, 10), storedStart: Self.date(3, 1))
+        #expect(try await fixture.model.purchase() == .unlocked)
+        #expect(await fixture.model.state() == .unlocked)
+
+        // Refunded after the trial ran out: StoreKit stops listing it.
+        fixture.unlocked.setValue(false)
+        fixture.now.setValue(Self.date(5, 1))
+        #expect(await fixture.model.state() == .free)
+
+        try await fixture.model.restore()
+        #expect(await fixture.model.state() == .unlocked)
+    }
+
+    @Test("A cancelled or pending purchase unlocks nothing")
+    func cancelledAndPending() async throws {
+        let fixture = Fixture(now: Self.date(5, 1), storedStart: Self.date(3, 1))
+        fixture.purchaseResult.setValue(.cancelled)
+        #expect(try await fixture.model.purchase() == .cancelled)
+        fixture.purchaseResult.setValue(.pending)
+        #expect(try await fixture.model.purchase() == .pending)
+        #expect(await fixture.model.state() == .free)
+    }
+
+    @Test("A ride that started inside the trial has full access, even once it has run out")
+    func fullAccessAtRideStart() async {
+        let fixture = Fixture(now: Self.date(3, 29, 1), storedStart: Self.date(3, 1))
+        #expect(await fixture.model.state() == .free)
+        #expect(await fixture.model.fullAccess(atRideStart: Self.date(3, 28, 22)))
+        #expect(await !fixture.model.fullAccess(atRideStart: Self.date(3, 29, 0)))
+        fixture.unlocked.setValue(true)
+        #expect(await fixture.model.fullAccess(atRideStart: Self.date(3, 29, 0)))
+    }
+
+    @Test("No stored start, an old install and rides: expired, and the date is kept")
+    func fallbackExpires() async {
+        let fixture = Fixture(
+            now: Self.date(6, 1), originalPurchaseDate: Self.date(3, 1), hasRideHistory: true
+        )
+        #expect(await fixture.model.state() == .free)
+        #expect(fixture.start.value == Self.date(3, 1))
+        // The next ride can't start a fresh trial over it.
+        await fixture.model.recordFirstRide(Self.date(6, 1))
+        #expect(await fixture.model.state() == .free)
+    }
+
+    @Test("An old install that has never ridden still gets the whole trial")
+    func fallbackSkippedWithoutRides() async {
+        let fixture = Fixture(now: Self.date(6, 1), originalPurchaseDate: Self.date(3, 1))
+        await fixture.model.recordFirstRide(Self.date(6, 1))
+        #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+    }
+
+    @Test("updates sends the state, then each change, once")
+    func updates() async throws {
+        let fixture = Fixture(now: Self.date(3, 28, 23), storedStart: Self.date(3, 1))
+        await fixture.model.listen()
+        var updates = fixture.model.updates().makeAsyncIterator()
+        #expect(await updates.next() == .trial(daysRemaining: 1))
+
+        // A change that moves nothing sends nothing; the day turning does.
+        fixture.change.yield()
+        fixture.now.setValue(Self.date(3, 29, 0))
+        fixture.change.yield()
+        #expect(await updates.next() == .free)
+
+        // A purchase reaches subscribers without waiting on StoreKit's own update.
+        _ = try await fixture.model.purchase()
+        #expect(await updates.next() == .unlocked)
+    }
+
+    @Test("Debug: set a day, expire, reset")
+    func debugTrialDay() async {
+        let fixture = Fixture(now: Self.date(3, 20))
+        await fixture.model.debugSetTrialDay(19)
+        #expect(await fixture.model.state() == .trial(daysRemaining: 10))
+        await fixture.model.debugSetTrialDay(29)
+        #expect(await fixture.model.state() == .free)
+        await fixture.model.debugSetTrialDay(nil)
+        #expect(fixture.start.value == nil)
+        #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+    }
+}

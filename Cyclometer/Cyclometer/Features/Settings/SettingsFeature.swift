@@ -22,6 +22,7 @@ struct SettingsFeature {
     @Dependency(\.screenClient) var screenClient
     @Dependency(\.stravaAuth) var stravaAuth
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.entitlements) var entitlements
 
     private enum CancelID { case dimPreview }
 
@@ -58,6 +59,19 @@ struct SettingsFeature {
         /// Settings' navigation stack: S12.1, pushed from the Accounts row (#629). Reducer state, so
         /// Disconnect can pop it.
         var path = StackState<Path.State>()
+        /// The trial and the unlock, kept current by `AppFeature` (Monetization.md §7).
+        var entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
+        /// Settings → Debug (Monetization.md §7). Debug builds only; a snapshot turns it off, so
+        /// a reference never shows what a rider never sees.
+        var isDebugMenuShown = Self.isDebugBuild
+
+        static var isDebugBuild: Bool {
+            #if DEBUG
+            true
+            #else
+            false
+            #endif
+        }
 
         /// A sensor prompt is up (#691). A presentation from outside the tab waits rather than close
         /// it: cancelling is what releases a sensor part-way through pairing, and that runs only
@@ -284,6 +298,9 @@ struct SettingsFeature {
         case maxOverrideCommitted
         case deviceManagement(DeviceManagementFeature.Action)
         case path(StackActionOf<Path>)
+        /// Settings → Debug: today becomes this trial day, past 28 being expired; nil resets the
+        /// trial, so the next ride starts it.
+        case debugTrialDaySet(Int?)
         case delegate(Delegate)
 
         @CasePathable
@@ -315,6 +332,9 @@ struct SettingsFeature {
             case .appBecameActive:
                 state.isSystemLiveActivityEnabled = liveActivityClient.isEnabled()
                 return .none
+            case .debugTrialDaySet(let day):
+                guard state.isDebugMenuShown else { return .none }
+                return .run { [entitlements] _ in await entitlements.debugSetTrialDay(day) }
             case .healthProfileFetched(let restingBPM, let maxBPM, let zoneCeilingsBPM):
                 state.healthRestingBPM = restingBPM
                 state.healthMaxBPM = maxBPM

@@ -12,6 +12,9 @@ struct SettingsView: View {
             ZonesSection(store: store)
             AccountsSection(store: store)
             AboutSection()
+            if store.isDebugMenuShown {
+                DebugSection(store: store)
+            }
         }
         .navigationTitle("Settings")
         .task { await store.send(.task).finish() }
@@ -341,6 +344,50 @@ private struct AboutSection: View {
     }
 }
 
+/// Settings → Debug (Monetization.md §7), debug builds only: moves the trial so its states can be
+/// seen without waiting 28 days. Verbatim text, so none of it reaches the String Catalog.
+private struct DebugSection: View {
+    let store: StoreOf<SettingsFeature>
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: entitlementDescription)
+            } label: {
+                Text(verbatim: "Entitlement")
+            }
+            Menu {
+                ForEach(1...TrialClock.length, id: \.self) { day in
+                    Button { store.send(.debugTrialDaySet(day)) } label: { Text(verbatim: "Day \(day)") }
+                }
+            } label: {
+                Text(verbatim: "Set Trial Day")
+            }
+            Button { store.send(.debugTrialDaySet(TrialClock.length + 1)) } label: {
+                Text(verbatim: "Expire Trial")
+            }
+            Button(role: .destructive) { store.send(.debugTrialDaySet(nil)) } label: {
+                Text(verbatim: "Reset Trial")
+            }
+        } header: {
+            Text(verbatim: "Debug")
+        } footer: {
+            Text(verbatim: "Reset clears the trial start in iCloud, for every device on this Apple ID. The next ride starts a new trial.")
+        }
+    }
+
+    private var entitlementDescription: String {
+        switch store.entitlement {
+        case .trial(let daysRemaining):
+            "Trial day \(TrialClock.length - daysRemaining + 1), \(daysRemaining) left"
+        case .free:
+            "Free"
+        case .unlocked:
+            "Unlocked"
+        }
+    }
+}
+
 // MARK: - Previews
 
 // HealthKit and ActivityKit are stubbed: neither has a `previewValue`, and `.task` reads both.
@@ -354,9 +401,11 @@ private func previewStore(
     customCircumferenceDraft: String? = nil,
     restingOverrideDraft: String? = nil,
     maxOverrideDraft: String? = nil,
-    isStravaDisconnected: Bool = false
+    isStravaDisconnected: Bool = false,
+    entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
 ) -> StoreOf<SettingsFeature> {
     var state = SettingsFeature.State()
+    state.entitlement = entitlement
     state.isSystemLiveActivityEnabled = isSystemLiveActivityEnabled
     state.$preferences.withLock {
         $0.isAutoDimEnabled = isAutoDimEnabled
@@ -389,6 +438,10 @@ private func previewStore(
 
 #Preview("Default") {
     SettingsNavigationStack(store: previewStore(isSystemLiveActivityEnabled: true))
+}
+
+#Preview("Trial expired") {
+    SettingsNavigationStack(store: previewStore(entitlement: .free))
 }
 
 #Preview("Live Activities off in iOS") {

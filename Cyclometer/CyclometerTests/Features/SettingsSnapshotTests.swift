@@ -111,6 +111,8 @@ final class SettingsSnapshotTests: XCTestCase {
             state.customCircumferenceDraft = customCircumferenceDraft
             state.restingOverrideDraft = restingOverrideDraft
             state.maxOverrideDraft = maxOverrideDraft
+            // Debug builds only: no rider sees it, so no reference does either.
+            state.isDebugMenuShown = false
             var liveActivityClient = LiveActivityClient.testValue
             liveActivityClient.isEnabled = { isSystemLiveActivityEnabled }
             return Store(initialState: state) {

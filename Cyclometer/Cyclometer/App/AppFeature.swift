@@ -30,6 +30,7 @@ struct AppFeature {
     @Dependency(\.healthKitClient) var healthKitClient
     @Dependency(\.stravaAuth) var stravaAuth
     @Dependency(\.sharedRouteInbox) var sharedRouteInbox
+    @Dependency(\.entitlements) var entitlements
 
     /// How long a route shared to Acme Ride waits for the app (#678). Later than this, the rider
     /// has moved on, and the app opens where they left it.
@@ -55,6 +56,9 @@ struct AppFeature {
         var settings: SettingsFeature.State = SettingsFeature.State()
         /// Strava uploads, which outlive S10 (#630).
         var syncQueue: SyncQueueFeature.State = SyncQueueFeature.State()
+        /// The trial and the Lifetime Unlock (Monetization.md §7), from `EntitlementsClient.updates`.
+        /// A trial with every day left until the first answer, so nothing locks at launch.
+        var entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
         /// A route shared from Strava, waiting on S12.1's connect (#678). Dropped when the rider
         /// leaves S12.1 or changes tab without connecting.
         var pendingSharedStravaRouteID: String? = nil
@@ -183,6 +187,10 @@ struct AppFeature {
         case resumableRideCheckFinished(foundResumableRide: Bool)
         case storeReset(PresentationAction<StoreReset>)
         case storeResetFinished(Result<PersistentStoreReset, PersistenceFailure>)
+        case entitlementChanged(EntitlementState)
+        /// What a ride has, decided at its start (Monetization.md §3): sent only when it differs
+        /// from the guess the ride started with.
+        case rideAccessResolved(rideId: UUID, hasFullAccess: Bool)
 
         enum StoreReset: Equatable {
             case confirm
@@ -245,6 +253,11 @@ struct AppFeature {
                 // concerns (unlike the three sequential calls inside the first
                 // effect, which must run in a fixed order relative to each other).
                 return .merge(
+                    .run { [entitlements] send in
+                        for await entitlement in entitlements.updates() {
+                            await send(.entitlementChanged(entitlement))
+                        }
+                    },
                     .run { [
                         bleCSCClient, variaRadarClient, bleHRClient,
                         assignments = state.preferences.cscAssignments,
@@ -357,6 +370,7 @@ struct AppFeature {
                 // The sheet has already written the ride's `Ride` row, route included (#196, #344).
                 Self.presentActiveRide(ActiveRideFeature.State(rideId: rideId, route: route), in: &state)
                 state.startSheet = nil
+                let startedAt = date.now
                 // Start the ride's long-running effects (1 Hz timer, HR, radar,
                 // location) here so they live for the whole ride — bound to
                 // `activeRide` via `.ifLet` and torn down only when the ride
@@ -372,10 +386,32 @@ struct AppFeature {
                     Self.handOffToRide(
                         releasingStartSheetScan: true, bleCSCClient, variaRadarClient, bleHRClient
                     ),
-                    .send(.activeRide(.task))
+                    .send(.activeRide(.task)),
+                    // The first ride starts the trial (Monetization.md §3), so it's recorded before
+                    // the ride's access is decided.
+                    .run { [entitlements, guess = state.entitlement.hasFullAccess] send in
+                        await entitlements.recordFirstRide(startedAt)
+                        await Self.resolveRideAccess(
+                            rideId: rideId, startedAt: startedAt, guess: guess, entitlements, send
+                        )
+                    }
                 )
 
             case .startSheet:
+                return .none
+
+            case .entitlementChanged(let entitlement):
+                state.entitlement = entitlement
+                state.settings.entitlement = entitlement
+                // A ride only gains features mid-ride (Monetization.md §3): an unlock bought from a
+                // lock applies at once, and an expiry or a refund waits for the next ride.
+                if entitlement.hasFullAccess { state.activeRide?.hasFullAccess = true }
+                return .none
+
+            case let .rideAccessResolved(rideId, hasFullAccess):
+                guard state.activeRide?.rideId == rideId else { return .none }
+                let isUnlocked = state.entitlement == .unlocked
+                state.activeRide?.hasFullAccess = hasFullAccess || isUnlocked
                 return .none
 
             case .dashboardDismissed:
@@ -697,7 +733,16 @@ struct AppFeature {
                         releasingStartSheetScan: releasingStartSheetScan,
                         bleCSCClient, variaRadarClient, bleHRClient
                     ),
-                    .send(.activeRide(.task))
+                    .send(.activeRide(.task)),
+                    // Decided at the ride's own start, not now: a trial that ran out while the app
+                    // was gone doesn't take a feature from the ride it was on (Monetization.md §3).
+                    .run { [entitlements, persistenceClient, guess = state.entitlement.hasFullAccess] send in
+                        guard let startedAt = try? await persistenceClient.fetchRide(summary.rideId).startedAt
+                        else { return }
+                        await Self.resolveRideAccess(
+                            rideId: summary.rideId, startedAt: startedAt, guess: guess, entitlements, send
+                        )
+                    }
                 )
 
             case .resumableRideCheckFinished(let foundResumableRide):
@@ -980,9 +1025,28 @@ struct AppFeature {
     /// "present the ride dashboard" only has to be made once.
     private static func presentActiveRide(_ activeRide: ActiveRideFeature.State, in state: inout State) {
         state.activeRide = activeRide
+        // A guess from the last known state, so the dashboard draws at once; `resolveRideAccess`
+        // corrects it when the ride's start says otherwise.
+        let hasFullAccess = state.entitlement.hasFullAccess
+        state.activeRide?.hasFullAccess = hasFullAccess
         state.isDashboardPresented = true
         state.selectedTab = .rides
         dropPendingSharedRoute(&state)
+    }
+
+    /// Decides what a ride has from its start (Monetization.md §3), and sends it when it differs from
+    /// the guess `presentActiveRide` made: the guess is wrong only when a ride starts before the
+    /// launch's first entitlement answer, or resumes after the trial ran out.
+    private static func resolveRideAccess(
+        rideId: UUID,
+        startedAt: Date,
+        guess: Bool,
+        _ entitlements: EntitlementsClient,
+        _ send: Send<Action>
+    ) async {
+        let hasFullAccess = await entitlements.fullAccessAtRideStart(startedAt)
+        guard hasFullAccess != guess else { return }
+        await send(.rideAccessResolved(rideId: rideId, hasFullAccess: hasFullAccess))
     }
 
     /// Opens the minimized dashboard for an intent, or for a Finish alert raised with it down, as

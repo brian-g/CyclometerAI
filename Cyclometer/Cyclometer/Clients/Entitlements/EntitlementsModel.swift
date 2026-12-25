@@ -1,0 +1,242 @@
+import ComposableArchitecture
+import Foundation
+import os
+import StoreKit
+
+// Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
+private let logger = Logger.cyclometer(.purchases)
+
+/// The live `EntitlementsClient`'s logic (Monetization.md §3, §7), over sources a test replaces:
+/// StoreKit, the trial's stored start, the app's purchase date and the ride history.
+actor EntitlementsModel {
+    struct Sources: Sendable {
+        /// A verified, unrevoked Lifetime Unlock, bought or family-shared.
+        var isUnlocked: @Sendable () async -> Bool
+        var purchase: @Sendable () async throws -> PurchaseResult
+        var restore: @Sendable () async throws -> Void
+        /// The app's original purchase date, in production only: sandbox and Xcode builds report a
+        /// fixed 2013 date, which would expire every tester and developer with rides on the spot.
+        var originalPurchaseDate: @Sendable () async -> Date?
+        var hasRideHistory: @Sendable () async -> Bool
+        var trialStart: TrialStartStore
+        /// Something the state may have moved with: a transaction, another device writing the
+        /// trial start, or the calendar day turning.
+        var changes: @Sendable () -> AsyncStream<Void>
+        var now: @Sendable () -> Date
+        var calendar: Calendar
+    }
+
+    private let sources: Sources
+    private var subscribers: [UUID: AsyncStream<EntitlementState>.Continuation] = [:]
+    private var published: EntitlementState?
+    /// Counts the reads `publish` starts. Each awaits StoreKit, so they can finish out of order: a
+    /// read that finishes after a later one began is stale, and dropped for the later one's.
+    private var reads = 0
+    /// The fallback is decided once, before anything reads or writes a start (§3).
+    private var fallback: Task<Void, Never>?
+    private var listener: Task<Void, Never>?
+
+    init(sources: Sources) {
+        self.sources = sources
+    }
+
+    /// The app's one model. Created on first use, which is `AppFeature.task` at launch, so
+    /// `Transaction.updates` is heard from launch on, as StoreKit asks.
+    static let live: EntitlementsModel = {
+        let model = EntitlementsModel(sources: .live)
+        Task { await model.listen() }
+        return model
+    }()
+
+    func listen() {
+        guard listener == nil else { return }
+        let changes = sources.changes()
+        listener = Task { [weak self] in
+            for await _ in changes { await self?.publish() }
+        }
+    }
+
+    func state() async -> EntitlementState {
+        if await sources.isUnlocked() { return .unlocked }
+        return TrialClock.state(start: await trialStart(), now: sources.now(), calendar: sources.calendar)
+    }
+
+    func fullAccess(atRideStart startedAt: Date) async -> Bool {
+        if await sources.isUnlocked() { return true }
+        return TrialClock.state(start: await trialStart(), now: startedAt, calendar: sources.calendar)
+            .hasFullAccess
+    }
+
+    func recordFirstRide(_ date: Date) async {
+        guard await trialStart() == nil else { return }
+        logger.info("trial started by the first ride")
+        sources.trialStart.write(date)
+        await publish()
+    }
+
+    func purchase() async throws -> PurchaseResult {
+        let result = try await sources.purchase()
+        logger.info("purchase: \(String(describing: result), privacy: .public)")
+        await publish()
+        return result
+    }
+
+    func restore() async throws {
+        try await sources.restore()
+        await publish()
+    }
+
+    func debugSetTrialDay(_ day: Int?) async {
+        await settleFallback()
+        sources.trialStart.write(day.map {
+            TrialClock.start(onDay: $0, now: sources.now(), calendar: sources.calendar)
+        })
+        await publish()
+    }
+
+    nonisolated func updates() -> AsyncStream<EntitlementState> {
+        AsyncStream { continuation in
+            let id = UUID()
+            let subscription = Task { await self.subscribe(id, continuation) }
+            continuation.onTermination = { _ in
+                subscription.cancel()
+                Task { await self.unsubscribe(id) }
+            }
+        }
+    }
+
+    // MARK: - Private
+
+    /// What the other subscribers last heard, then anything that has moved since, through `publish`:
+    /// a read of its own could finish after a newer one and overwrite it.
+    private func subscribe(_ id: UUID, _ continuation: AsyncStream<EntitlementState>.Continuation) async {
+        guard !Task.isCancelled else { return }
+        subscribers[id] = continuation
+        if let published { continuation.yield(published) }
+        await publish()
+    }
+
+    private func unsubscribe(_ id: UUID) {
+        subscribers[id] = nil
+    }
+
+    /// Sends the state to every subscriber when it differs from the last one sent.
+    private func publish() async {
+        reads += 1
+        let read = reads
+        let current = await state()
+        guard read == reads, current != published else { return }
+        published = current
+        for continuation in subscribers.values { continuation.yield(current) }
+    }
+
+    private func trialStart() async -> Date? {
+        await settleFallback()
+        return sources.trialStart.read()
+    }
+
+    private func settleFallback() async {
+        if fallback == nil {
+            fallback = Task { await self.adoptFallbackIfNeeded() }
+        }
+        await fallback?.value
+    }
+
+    /// §3 "Fallback": no stored start, an install more than 28 days old, and rides already on the
+    /// phone. The date is written, so the next ride can't start a fresh trial over it.
+    private func adoptFallbackIfNeeded() async {
+        guard sources.trialStart.read() == nil else { return }
+        guard let start = TrialClock.fallbackStart(
+            originalPurchaseDate: await sources.originalPurchaseDate(),
+            hasRideHistory: await sources.hasRideHistory(),
+            now: sources.now(),
+            calendar: sources.calendar
+        ), sources.trialStart.read() == nil else { return }
+        logger.info("no stored trial start; adopting the app's purchase date")
+        sources.trialStart.write(start)
+    }
+}
+
+// MARK: - Live sources
+
+extension EntitlementsModel.Sources {
+    static var live: Self {
+        @Dependency(\.persistenceClient) var persistenceClient
+        NSUbiquitousKeyValueStore.default.synchronize()
+        return Self(
+            isUnlocked: {
+                for await result in Transaction.currentEntitlements(for: EntitlementsClient.productID) {
+                    if case .verified(let transaction) = result, transaction.revocationDate == nil {
+                        return true
+                    }
+                }
+                return false
+            },
+            purchase: {
+                guard let product = try await Product.products(for: [EntitlementsClient.productID]).first
+                else { throw EntitlementsError.productUnavailable }
+                switch try await product.purchase() {
+                case .success(let verification):
+                    // An unverified transaction throws: it unlocks nothing.
+                    let transaction = try verification.payloadValue
+                    await transaction.finish()
+                    return .unlocked
+                case .pending:
+                    return .pending
+                case .userCancelled:
+                    return .cancelled
+                @unknown default:
+                    return .cancelled
+                }
+            },
+            restore: { try await AppStore.sync() },
+            originalPurchaseDate: {
+                guard case .verified(let appTransaction)? = try? await AppTransaction.shared,
+                      appTransaction.environment == .production
+                else { return nil }
+                return appTransaction.originalPurchaseDate
+            },
+            hasRideHistory: {
+                (try? await persistenceClient.fetchRides().isEmpty == false) ?? false
+            },
+            trialStart: .live,
+            changes: liveChanges,
+            now: { Date() },
+            calendar: .autoupdatingCurrent
+        )
+    }
+
+    /// Transactions (each finished once heard), KVS changes from iCloud, and the day turning.
+    private static func liveChanges() -> AsyncStream<Void> {
+        AsyncStream { continuation in
+            let transactions = Task {
+                for await result in Transaction.updates {
+                    if case .verified(let transaction) = result { await transaction.finish() }
+                    continuation.yield()
+                }
+            }
+            // Only the default store posts the KVS change: the app uses no other.
+            let names: [Notification.Name] = [
+                NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+                .NSCalendarDayChanged,
+                .NSSystemTimeZoneDidChange,
+            ]
+            let notifications = names.map { name in
+                Task {
+                    for await _ in NotificationCenter.default.notifications(named: name) {
+                        continuation.yield()
+                    }
+                }
+            }
+            continuation.onTermination = { _ in
+                transactions.cancel()
+                notifications.forEach { $0.cancel() }
+            }
+        }
+    }
+}
+
+enum EntitlementsError: Error, Equatable {
+    /// StoreKit doesn't know the Lifetime Unlock: no network, or the product isn't live yet.
+    case productUnavailable
+}
