@@ -159,6 +159,31 @@ struct EntitlementsModelTests {
         #expect(await fixture.model.state() == .trial(daysRemaining: 28))
     }
 
+    @Test("A first ride saved while the App Store is slow to give the purchase date isn't history")
+    func fallbackIgnoresARideSavedMeanwhile() async {
+        let hasRides = LockIsolated(false)
+        let start = LockIsolated<Date?>(nil)
+        let model = EntitlementsModel(sources: .init(
+            isUnlocked: { false },
+            purchase: { .cancelled },
+            restore: {},
+            displayPrice: { "$9.99" },
+            // An old install; the rider's first ride is saved while this is still answering.
+            originalPurchaseDate: {
+                hasRides.setValue(true)
+                return Self.date(3, 1)
+            },
+            hasRideHistory: { hasRides.value },
+            trialStart: .inMemory(start),
+            changes: { AsyncStream { $0.finish() } },
+            now: { Self.date(6, 1) },
+            calendar: Self.calendar
+        ))
+        await model.recordFirstRide(Self.date(6, 1))
+        #expect(start.value == Self.date(6, 1))
+        #expect(await model.state() == .trial(daysRemaining: 28))
+    }
+
     @Test("updates sends the state, then each change, once")
     func updates() async throws {
         let fixture = Fixture(now: Self.date(3, 28, 23), storedStart: Self.date(3, 1))

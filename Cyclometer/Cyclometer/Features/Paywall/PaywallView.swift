@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The paywall sheet (UX.md §S23, #788): what the tap unlocks, everything else included, and the
 /// one purchase. The button and its small print sit pinned under the list, so they stay in reach
-/// at any text size.
+/// at any text size. A bar, not an inset: the list scrolls under it at large sizes, and only a bar
+/// gets the scroll edge effect that keeps the rows from showing through the small print.
 struct PaywallView: View {
     @Bindable var store: StoreOf<PaywallFeature>
 
@@ -18,7 +19,7 @@ struct PaywallView: View {
                 .padding(.vertical, Spacing.lg)
                 .frame(maxWidth: .infinity)
             }
-            .safeAreaInset(edge: .bottom) { purchase }
+            .safeAreaBar(edge: .bottom) { purchase }
             .sheetCloseButton()
             .alert($store.scope(state: \.alert, action: \.alert))
         }

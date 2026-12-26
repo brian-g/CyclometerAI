@@ -153,9 +153,13 @@ actor EntitlementsModel {
     /// phone. The date is written, so the next ride can't start a fresh trial over it.
     private func adoptFallbackIfNeeded() async {
         guard sources.trialStart.read() == nil else { return }
+        // History first: it's local and answers at launch, while the purchase date can wait on the
+        // App Store. Read after it, a first ride saved meanwhile would count as history, and an old
+        // install would adopt its purchase date over that ride's own trial.
+        let hasRideHistory = await sources.hasRideHistory()
         guard let start = TrialClock.fallbackStart(
             originalPurchaseDate: await sources.originalPurchaseDate(),
-            hasRideHistory: await sources.hasRideHistory(),
+            hasRideHistory: hasRideHistory,
             now: sources.now(),
             calendar: sources.calendar
         ), sources.trialStart.read() == nil else { return }
@@ -180,17 +184,23 @@ extension EntitlementsModel.Sources {
                 return false
             },
             purchase: {
-                switch try await lifetimeProduct().purchase() {
-                case .success(let verification):
-                    // An unverified transaction throws: it unlocks nothing.
-                    let transaction = try verification.payloadValue
-                    await transaction.finish()
-                    return .unlocked
-                case .pending:
-                    return .pending
-                case .userCancelled:
-                    return .cancelled
-                @unknown default:
+                // Should a sign-in the rider cancels throw instead of returning `.userCancelled`, it's
+                // still a cancel, never the paywall's failure alert. Restore maps it the same way.
+                do {
+                    switch try await lifetimeProduct().purchase() {
+                    case .success(let verification):
+                        // An unverified transaction throws: it unlocks nothing.
+                        let transaction = try verification.payloadValue
+                        await transaction.finish()
+                        return .unlocked
+                    case .pending:
+                        return .pending
+                    case .userCancelled:
+                        return .cancelled
+                    @unknown default:
+                        return .cancelled
+                    }
+                } catch StoreKitError.userCancelled {
                     return .cancelled
                 }
             },
