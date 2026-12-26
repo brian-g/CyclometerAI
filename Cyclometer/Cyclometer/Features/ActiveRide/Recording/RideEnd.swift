@@ -21,6 +21,8 @@ struct RideEnd: Equatable, Sendable {
     /// What the finish stats are worked out from, nil when the live ride didn't cover all of
     /// it: `RideFinishStats.backfill` stores them after the finalize instead (#460).
     let finishInputs: FinishInputs?
+    /// What the ride had (Monetization.md §3): its Health workout is owed with it, deferred without.
+    let hasFullAccess: Bool
 
     /// `RideFinishStats.init(elevation:…)`'s arguments, worked out inside the save rather than
     /// on the main actor at the Finish.
@@ -111,8 +113,8 @@ struct RideEnd: Equatable, Sendable {
         // before this lands has just saved their Apple Health choice (#631).
         @SharedReader(.appPreferences) var preferences
         // Deferred instead of owed while Free (#793).
-        let healthWorkout = await RideHealthWorkout.status(
-            rideId: rideId, isChosen: preferences.isSyncChosen(.appleHealth)
+        let healthWorkout = RideHealthWorkout.status(
+            isChosen: preferences.isSyncChosen(.appleHealth), hasFullAccess: end.hasFullAccess
         )
         do {
             try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, healthWorkout)

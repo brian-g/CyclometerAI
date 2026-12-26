@@ -140,7 +140,8 @@ actor RidePersistenceActor {
                         startedAt: ride.startedAt,
                         endedAt: endedAt,
                         distanceMeters: ride.distanceMeters,
-                        movingSeconds: ride.durationSeconds
+                        movingSeconds: ride.durationSeconds,
+                        activeKilocalories: ride.activeKilocalories
                     )
                 }
             }

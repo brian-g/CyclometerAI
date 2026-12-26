@@ -42,4 +42,6 @@ struct OwedHealthWorkout: Sendable, Equatable {
     var distanceMeters: Double
     /// `Ride.durationSeconds`, which excludes paused time — the energy estimate's moving time.
     var movingSeconds: TimeInterval
+    /// `Ride.activeKilocalories`, stored at the finish. Nil when it had no estimate, or not yet.
+    var activeKilocalories: Double? = nil
 }

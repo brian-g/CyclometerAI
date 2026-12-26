@@ -33,19 +33,24 @@ enum RideHealthWorkout {
 
     /// Whether a finished ride's workout is owed or, finished while Free, deferred until the rider
     /// unlocks (#793, Monetization.md §4). `isChosen` is the rider's Apple Health choice in S10's
-    /// Sync To (#631).
-    ///
-    /// Asked of the client rather than read from app state, which holds a guess until the launch's
-    /// first answer. A ride that began in the trial and outlived it is owed: it finishes with what
+    /// Sync To (#631), and `hasFullAccess` the ride's own, as S10 locks by: a ride finishes with what
     /// it started with (§3 "Mid-ride expiry").
+    static func status(isChosen: Bool, hasFullAccess: Bool) -> HealthWorkoutStatus {
+        guard isChosen else { return .none }
+        return hasFullAccess ? .owed : .deferred
+    }
+
+    /// The same for a ride closed out at launch, whose access went with the ride: asked of the client,
+    /// since the app's state holds a guess until its first answer. Never on the way to a Finish's
+    /// save, as the client can wait on the App Store.
     static func status(rideId: UUID, isChosen: Bool) async -> HealthWorkoutStatus {
         @Dependency(\.entitlements) var entitlements
         @Dependency(\.persistenceClient) var persistenceClient
         guard isChosen else { return .none }
-        if await entitlements.state().hasFullAccess { return .owed }
+        if await entitlements.state().hasFullAccess { return status(isChosen: isChosen, hasFullAccess: true) }
         // Unreadable, it waits for the rider rather than being written while Free.
         guard let startedAt = try? await persistenceClient.fetchRide(rideId).startedAt else { return .deferred }
-        return await entitlements.fullAccessAtRideStart(startedAt) ? .owed : .deferred
+        return status(isChosen: isChosen, hasFullAccess: await entitlements.fullAccessAtRideStart(startedAt))
     }
 
     private static func backfillNow() async -> Int {
@@ -150,7 +155,9 @@ enum RideHealthWorkout {
             endedAt: ride.endedAt,
             distanceMeters: ride.distanceMeters,
             trackPoints: trackPoints,
-            activeEnergyKilocalories: energy?.kilocalories,
+            // The finish's figure when the ride has one, as S15 shows it: a deferred ride can be
+            // written months later, at another body weight (#793).
+            activeEnergyKilocalories: ride.activeKilocalories ?? energy?.kilocalories,
             heartRateZoneStartsBPM: await zoneStarts(for: ride, dateOfBirth: await dateOfBirth)
         ))
         try await settle(ride.rideId)

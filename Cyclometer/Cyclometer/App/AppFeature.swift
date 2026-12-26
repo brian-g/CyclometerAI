@@ -70,13 +70,14 @@ struct AppFeature {
         /// from its own S10 is still deferred until then, and mustn't be counted.
         var closingSummaryIDs: Set<UUID> = []
 
-        /// The alert can show: a root alert can't over another presentation. A paywall is waited
-        /// for rather than closed, which would cancel the purchase it is finishing.
+        /// The alert can show: a root alert can't over another presentation. A tab's is waited for,
+        /// never closed: the offer isn't something the rider asked for, and closing a paywall would
+        /// cancel the purchase it is finishing. A ride being deleted would still be counted.
         var canOfferHealthBackfill: Bool {
             hasCheckedForResumableRide && !isRideOrSummaryUp && startSheet == nil
-                && closingSummaryIDs.isEmpty
+                && closingSummaryIDs.isEmpty && rides.deletingRideIds.isEmpty
                 && onboarding == nil && storeReset == nil && healthBackfill == nil
-                && settings.debugPaywall == nil && !hasUnfinishedTabPresentation
+                && !hasUnfinishedTabPresentation && !hasTabPresentation
         }
 
         /// A route shared from Strava, waiting on S12.1's connect (#678). Dropped when the rider
@@ -119,6 +120,13 @@ struct AppFeature {
         var hasUnfinishedTabPresentation: Bool {
             rides.hasUnfinishedPresentation || routes.hasUnfinishedPresentation
                 || settings.hasUnfinishedPresentation
+        }
+
+        /// Anything `closeTabPresentations` would close is up. Asked of it, so the two can't differ.
+        var hasTabPresentation: Bool {
+            var closed = self
+            closed.closeTabPresentations()
+            return closed.rides != rides || closed.routes != routes || closed.settings != settings
         }
 
         /// Closes every sheet, alert and picker the tabs have up. The Start Sheet and the
@@ -463,7 +471,6 @@ struct AppFeature {
                     state.isHealthBackfillOfferDue = true
                     return .none
                 }
-                state.closeTabPresentations()
                 state.healthBackfill = .offerHealthBackfill(rideCount: count)
                 return .none
 
@@ -692,7 +699,10 @@ struct AppFeature {
                     notes: summary.notesToSave,
                     // Locked, it keeps the remembered choice, as the finalize did: the ride is
                     // deferred, to offer once unlocked (#793).
-                    sendsToHealth: choices[.appleHealth] ?? summary.preferences.isSyncChosen(.appleHealth),
+                    healthWorkout: RideHealthWorkout.status(
+                        isChosen: choices[.appleHealth] ?? summary.preferences.isSyncChosen(.appleHealth),
+                        hasFullAccess: summary.hasFullAccess
+                    ),
                     sendsToStrava: choices[.service(.strava)] ?? false
                 )
                 // Remembered for the next ride at once, before the ride's finalize can land and
@@ -720,6 +730,8 @@ struct AppFeature {
                 // being deleted. Deleted through the Rides tab, which drops its row at once (#452).
                 guard let id = state.rideSummary?.rideId else { return .none }
                 state.rideSummary = nil
+                // Now, not when the action below lands: the Health offer (#793) would count the ride.
+                state.rides.deletingRideIds.insert(id)
                 return .merge(.send(.rides(.deleteRecordedRide(id))), Self.releaseHeldSharedRoute(&state))
 
             case .rideSummary:
@@ -1217,8 +1229,7 @@ struct AppFeature {
         // up — must not replace the sheet, losing its route, or take a scan the one dismissal
         // cannot release.
         //
-        // Nor over S10, a pending S10, onboarding, the store reset's alert (#206) or the Health
-        // backfill's (#793). No button
+        // Nor over S10, a pending S10, onboarding or the store reset's alert (#206). No button
         // reaches the sheet then, but Start Ride's intent can (#525): a sheet at S10's level never
         // shows over another presentation there, leaving `startSheet` set with nothing on screen and
         // the scan held. S10 isn't dismissed for it either, since its Finish Ride is what sends the
@@ -1227,11 +1238,17 @@ struct AppFeature {
         // A tab's own sheet, alert or picker is closed instead, for the same reason: the sheet
         // can't show over it (#691). Not one holding the rider's unfinished work, which is refused
         // like S10. No button reaches the sheet with any of them up, so this only acts for an intent.
+        // The Health offer (#793) gives way too, and is asked again after: refused for, an offer
+        // set over something the store can't see, such as a share sheet, would block every start.
         guard state.activeRide == nil, state.startSheet == nil,
               state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil,
-              state.storeReset == nil, state.healthBackfill == nil, !state.hasUnfinishedTabPresentation
+              state.storeReset == nil, !state.hasUnfinishedTabPresentation
         else { return .none }
         state.closeTabPresentations()
+        if state.healthBackfill != nil {
+            state.healthBackfill = nil
+            state.isHealthBackfillOfferDue = true
+        }
         state.startSheet = StartSheetFeature.State(route: route)
         return .run { [bleCSCClient, variaRadarClient, bleHRClient] _ in
             await bleCSCClient.beginPairingScan()
@@ -1417,7 +1434,7 @@ struct AppFeature {
     struct SummaryClose: Equatable, Sendable {
         let title: String?
         let notes: String?
-        let sendsToHealth: Bool
+        let healthWorkout: HealthWorkoutStatus
         let sendsToStrava: Bool
     }
 
@@ -1439,10 +1456,7 @@ struct AppFeature {
                 await send(.syncQueue(.enqueue(rideId: id)))
             }
             do {
-                // Deferred instead of owed while Free (#793).
-                try await persistenceClient.setHealthWorkoutStatus(
-                    id, await RideHealthWorkout.status(rideId: id, isChosen: close.sendsToHealth)
-                )
+                try await persistenceClient.setHealthWorkoutStatus(id, close.healthWorkout)
                 await send(.summaryHealthChoiceSaved(id))
             } catch {
                 // Logged in RidePersistenceActor. The ride stays as its finalize left it,

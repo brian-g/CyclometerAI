@@ -147,7 +147,8 @@ struct HealthBackfillOfferTests {
     }
 
     enum Obstacle: CaseIterable {
-        case launch, ride, pendingSummary, summary, closingSummary, startSheet, onboarding
+        case launch, ride, pendingSummary, summary, closingSummary, deletingRide, startSheet, onboarding
+        case routesAlert, routesFilter, filePicker
     }
 
     @Test("it waits for whatever else is up", arguments: Obstacle.allCases)
@@ -159,12 +160,53 @@ struct HealthBackfillOfferTests {
             case .pendingSummary: $0.pendingRideSummary = RideSummaryFeature.State(rideId: UUID(9))
             case .summary: $0.rideSummary = RideSummaryFeature.State(rideId: UUID(9))
             case .closingSummary: $0.closingSummaryIDs = [UUID(9)]
+            case .deletingRide: $0.rides.deletingRideIds = [UUID(9)]
+            case .routesAlert: $0.routes.alert = AlertState { TextState("Duplicate Route") }
+            case .routesFilter: $0.routes.isFilterSheetPresented = true
+            case .filePicker: $0.routes.isImporterPresented = true
             case .startSheet: $0.startSheet = StartSheetFeature.State(route: nil)
             case .onboarding: $0.onboarding = OnboardingFeature.State(step: .welcome)
             }
         }
+        let routes = store.state.routes
         await store.send(.entitlementChanged(.unlocked))
         #expect(store.state.isHealthBackfillOfferDue)
+        #expect(store.state.healthBackfill == nil)
+        // Waited for, never closed: an import's alert holds the route it would save.
+        #expect(store.state.routes == routes)
+    }
+
+    @Test("Start Ride takes the offer's place, and it's asked again after")
+    func startRideReplacesOffer() async {
+        let store = makeStore(Rides(deferred: 1))
+        await store.send(.entitlementChanged(.unlocked))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill != nil)
+
+        await store.send(.startRideButtonTapped)
+        #expect(store.state.startSheet != nil)
+        #expect(store.state.healthBackfill == nil)
+        #expect(store.state.isHealthBackfillOfferDue)
+
+        await store.send(.startSheet(.dismiss))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill != nil)
+    }
+
+    @Test("a ride deleted from its S10 is gone before the rides are counted")
+    func deletedFromSummary() async {
+        let rides = Rides(deferred: 1)
+        let store = makeStore(rides) {
+            $0.rideSummary = RideSummaryFeature.State(rideId: UUID(9))
+            $0.isHealthBackfillOfferDue = true
+            $0.entitlement = .unlocked
+        }
+        store.dependencies.persistenceClient.deleteRide = { [deferred = rides.deferred] _ in deferred.setValue(0) }
+
+        await store.send(.rideSummary(.presented(.delegate(.deleteRide))))
+        #expect(store.state.isHealthBackfillOfferDue)
+        await store.receive(\.rides.deleteFinished)
+        await store.receive(\.healthBackfillCounted)
         #expect(store.state.healthBackfill == nil)
     }
 

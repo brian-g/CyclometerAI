@@ -330,6 +330,21 @@ struct RideHealthWorkoutTests {
         #expect(await status(ranOutMidRide) == .owed)
     }
 
+    @Test("a workout written long after the finish carries the calories the ride stored, not today's weight's")
+    func storedCaloriesAreWritten() async throws {
+        let written = LockIsolated<RideWorkout?>(nil)
+        try await withDependencies {
+            $0.persistenceClient = .mock()
+            $0.healthKitClient = .mock(bodyMassKilograms: 60, onSaveWorkout: { written.setValue($0) })
+        } operation: {
+            try await RideHealthWorkout.write(OwedHealthWorkout(
+                rideId: UUID(), startedAt: Self.start, endedAt: Self.start.addingTimeInterval(1_800),
+                distanceMeters: 9_000, movingSeconds: 1_700, activeKilocalories: 321
+            ))
+        }
+        #expect(written.value?.activeEnergyKilocalories == 321)
+    }
+
     @Test("while Free, a ride that can't be read is deferred, never written")
     func unreadableRideIsDeferred() async {
         let status = await withDependencies {

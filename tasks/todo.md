@@ -5225,3 +5225,7 @@ Branch `feat/793-health-deferral` → PR into `feat/monetization-main`.
 - A ride begun in the trial that runs out mid-ride is owed, not deferred, and its S10 stays unlocked.
 - Known limit: with Workouts sharing off in Health, added rides stay owed until it's allowed, as before (#277).
 - Still in #667: S15's capsules and S14's Sync swipe.
+- `/code-review` fixes: the offer waits for a tab's sheet or alert instead of closing it, and for a delete in flight;
+  Start Ride replaces it; the ride's own access decides owed or deferred, so a Finish's save never waits on
+  StoreKit; a workout written later carries the calories stored at the finish.
+- After the fixes: 4,135 passed, 1 failed (`testRideDashboardBanner`: glass flake, #666; its suite passes alone).
