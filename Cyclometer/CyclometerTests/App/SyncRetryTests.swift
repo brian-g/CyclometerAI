@@ -108,4 +108,41 @@ struct SyncRetryTests {
         await store.finish()
         #expect(owed.value == [true])
     }
+
+    // MARK: - While Free (#667)
+
+    @Test("While Free nothing is queued and the account stays; the unlock uploads without reconnecting")
+    func unlockUploadsWithoutReconnecting() async {
+        let uploads = LockIsolated(0), clock = TestClock()
+        let store = makeStore({ $0.rides.rides = [Self.ride] }, uploads: uploads, clock: clock)
+        store.exhaustivity = .off
+
+        await store.send(.entitlementChanged(.free))
+        await store.send(.rides(.syncSwiped(Self.rideId)))
+        #expect(store.state.rides.paywall?.feature == .services)
+        #expect(uploads.value == 0)
+        #expect(store.state.preferences.stravaAccount == RideDetailSyncedToTests.account())
+
+        await store.send(.rides(.paywall(.dismiss)))
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(await tapTwice(store, clock: clock, uploads: uploads, .rides(.syncSwiped(Self.rideId))) == 1)
+    }
+
+    @Test("An upload queued before the trial ended finishes sending while Free")
+    func queuedUploadFinishesWhileFree() async {
+        let uploads = LockIsolated(0), clock = TestClock()
+        let pending = RideSyncRecord(service: .strava, status: .pending, errorMessage: SyncReason.offline)
+        let store = makeStore(uploads: uploads, clock: clock, persistenceClient: .mock(
+            rideExportMetadata: [Self.rideId: RideExportMetadata(title: "Gnarly", startedAt: Self.ride.startedAt)],
+            ridesOwedSync: [OwedSync(rideId: Self.rideId, record: pending)],
+            syncRecords: [Self.rideId: [pending]]
+        ))
+        store.exhaustivity = .off
+        await store.send(.entitlementChanged(.free))
+        await store.send(.syncQueue(.resume))
+        await store.receive(\.syncQueue.owedFetched)
+        await clock.advance(by: .seconds(1))
+        await store.finish()
+        #expect(uploads.value == 1)
+    }
 }

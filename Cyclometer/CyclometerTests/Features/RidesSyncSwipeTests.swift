@@ -13,7 +13,8 @@ struct RidesSyncSwipeTests {
                         distanceMeters: 10_000, durationSeconds: 1_800, stravaSyncStatus: status)
     }
 
-    private func makeStore(connected: Bool = true, rides: [RideListSummary]) -> TestStoreOf<RidesFeature> {
+    private func makeStore(connected: Bool = true, initialEntitlement: EntitlementState = .unlocked,
+                           rides: [RideListSummary]) -> TestStoreOf<RidesFeature> {
         let storage = FileStorage.inMemory
         let memory = InMemoryStorage()
         return withDependencies {
@@ -22,6 +23,8 @@ struct RidesSyncSwipeTests {
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.connectedServices = connected ? [RideDetailSyncedToTests.account()] : [] }
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             return TestStore(initialState: RidesFeature.State(rides: rides)) {
                 RidesFeature()
             } withDependencies: {
@@ -83,5 +86,15 @@ struct RidesSyncSwipeTests {
         await store.receive(.delegate(.uploadToStrava(rideId: ride.id)))
         await store.send(.detail(.presented(.delegate(.addToAppleHealth(rideId: ride.id)))))
         await store.receive(.delegate(.addToAppleHealth(rideId: ride.id)))
+    }
+
+    @Test("While Free the swipe is still offered, and opens the paywall instead of sending (#667)")
+    func freeSwipeOpensPaywall() async {
+        let failed = Self.ride(.failed)
+        let store = makeStore(initialEntitlement: .free, rides: [failed])
+        #expect(store.state.offersSync(failed))
+        await store.send(.syncSwiped(failed.id)) {
+            $0.paywall = PaywallFeature.State(feature: .services)
+        }
     }
 }

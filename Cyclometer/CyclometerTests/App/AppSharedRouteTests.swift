@@ -38,6 +38,7 @@ struct AppSharedRouteTests {
         onboarded: Bool = true,
         inbox: SharedRoute?,
         takes: LockIsolated<Int> = LockIsolated(0),
+        entitlements: EntitlementsClient = .testValue,
         _ configure: (inout AppFeature.State) -> Void = { _ in }
     ) -> (TestStoreOf<AppFeature>, connect: () -> Void) {
         let storage = FileStorage.inMemory
@@ -68,6 +69,7 @@ struct AppSharedRouteTests {
                 $0.mapSnapshotClient = .testValue
                 $0.persistenceClient = .mock(stravaRoutes: [Self.cached])
                 $0.strava = .mock()
+                $0.entitlements = entitlements
                 $0.sharedRouteInbox.take = {
                     takes.withValue { $0 += 1 }
                     return waiting.withValue { route in defer { route = nil }; return route }
@@ -144,7 +146,7 @@ struct AppSharedRouteTests {
     func notConnectedConnectsFirst() async throws {
         let (store, connect) = makeStore(connected: false, inbox: Self.shared(ago: 60))
 
-        await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: true)) {
             $0.selectedTab = .settings
             $0.pendingSharedStravaRouteID = Self.routeID
         }
@@ -171,7 +173,7 @@ struct AppSharedRouteTests {
     func connectMissingPermissionWaitsForTheAlert() async throws {
         let (store, connect) = makeStore(connected: false, inbox: nil)
 
-        await store.send(.sharedRouteReceived(Self.shared(ago: 60)))
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: true))
         let id = try #require(store.state.settings.path.ids.last)
 
         connect()
@@ -197,7 +199,7 @@ struct AppSharedRouteTests {
             $0.activeRide = ActiveRideFeature.State(rideId: UUID(), recordingState: .active)
         }
 
-        await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: true)) {
             $0.heldSharedStravaRouteID = Self.routeID
         }
         #expect(store.state.selectedTab == .rides)
@@ -211,7 +213,7 @@ struct AppSharedRouteTests {
         store.dependencies.healthKitClient.deleteWorkout = { _ in }
 
         // Older than the inbox's ten minutes by the time S10 closes: a ride can take hours.
-        await store.send(.sharedRouteReceived(Self.shared(ago: 60))) {
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: true)) {
             $0.heldSharedStravaRouteID = Self.routeID
         }
         #expect(store.state.selectedTab == .rides)
@@ -231,7 +233,7 @@ struct AppSharedRouteTests {
     func leavingS121DropsTheRoute() async throws {
         let (store, connect) = makeStore(connected: false, inbox: nil)
 
-        await store.send(.sharedRouteReceived(Self.shared(ago: 60)))
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: true))
         let id = try #require(store.state.settings.path.ids.last)
         await store.send(.settings(.path(.popFrom(id: id)))) {
             $0.pendingSharedStravaRouteID = nil
@@ -247,12 +249,77 @@ struct AppSharedRouteTests {
     func changingTabDropsTheRoute() async {
         let (store, _) = makeStore(connected: false, inbox: nil)
 
-        await store.send(.sharedRouteReceived(Self.shared(ago: 60)))
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: true))
         await store.send(.tabSelected(.rides)) {
             $0.selectedTab = .rides
             $0.pendingSharedStravaRouteID = nil
         }
         #expect(store.state.settings.path.count == 1, "S12.1 stays on the Settings stack")
         #expect(store.state.settings.path.last?.stravaAccount?.connectReason == nil)
+    }
+
+    // MARK: - While Free (#667)
+
+    /// The launch's first `.active` can beat the first entitlement answer, with `entitlement` still
+    /// its trial guess: the client's own answer decides.
+    @Test("While Free a shared route opens the paywall on the Routes tab, a cold launch included", arguments: [
+        EntitlementState.free, .trial(daysRemaining: TrialClock.length),
+    ])
+    func freeOpensThePaywall(known: EntitlementState) async {
+        let (store, _) = makeStore(connected: true, inbox: Self.shared(ago: 60), entitlements: .free) {
+            $0.entitlement = known
+        }
+        await store.send(.scenePhaseChanged(.active))
+        await store.receive(\.sharedRouteReceived) {
+            $0.selectedTab = .routes
+            $0.routes.paywall = PaywallFeature.State(feature: .services)
+            $0.routes.sharedStravaRouteIDAwaitingUnlock = Self.routeID
+        }
+        await store.finish()
+        #expect(store.state.routes.detail == nil)
+    }
+
+    @Test("Unlocking from that paywall opens the route, even before the app hears of the unlock")
+    func unlockOpensTheRoute() async {
+        let current = LockIsolated(EntitlementState.free)
+        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .mock(.free, current: current)) {
+            $0.entitlement = .free
+        }
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
+        #expect(store.state.routes.paywall != nil)
+        current.setValue(.unlocked)
+        await store.send(.routes(.paywall(.dismiss))) {
+            $0.routes.paywall = nil
+            $0.routes.sharedStravaRouteIDAwaitingUnlock = nil
+        }
+        await store.receive(\.sharedRoutePaywallClosed)
+        await store.receive(\.routes.strava.openSharedRoute)
+        await store.receive(\.routes.strava.delegate.open)
+        #expect(store.state.routes.detail?.summary.stravaRouteID == Self.routeID)
+        await store.finish()
+    }
+
+    @Test("Closing that paywall without unlocking drops the route")
+    func closingThePaywallDropsTheRoute() async {
+        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) { $0.entitlement = .free }
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
+        await store.send(.routes(.paywall(.dismiss)))
+        await store.receive(\.sharedRoutePaywallClosed)
+        await store.finish()
+        #expect(store.state.routes.detail == nil)
+        #expect(store.state.routes.source == .local)
+        #expect(store.state.routes.sharedStravaRouteIDAwaitingUnlock == nil)
+    }
+
+    @Test("Under the Start Sheet, which the paywall can't open over, the route is dropped")
+    func startSheetDropsTheRoute() async {
+        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) {
+            $0.entitlement = .free
+            $0.startSheet = StartSheetFeature.State()
+        }
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
+        #expect(store.state.routes.paywall == nil)
+        #expect(store.state.startSheet != nil)
+        #expect(store.state.selectedTab == .rides)
     }
 }

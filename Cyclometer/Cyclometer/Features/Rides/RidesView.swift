@@ -26,6 +26,9 @@ struct RidesView: View {
         }
         .navigationTitle("Rides")
         .task { store.send(.task) }
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
     }
 
     private var rideList: some View {

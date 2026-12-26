@@ -16,6 +16,9 @@ struct AppEntitlementTests {
             $0.entitlement = .free
             $0.settings.entitlement = .free
         }
+        // Read by the screens no parent hands it to (#667).
+        #expect(store.state.rides.entitlement == .free)
+        #expect(store.state.routes.entitlement == .free)
     }
 
     @Test("The trial running out mid-ride doesn't take a feature from the ride")

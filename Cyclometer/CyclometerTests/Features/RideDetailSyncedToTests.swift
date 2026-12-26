@@ -34,6 +34,7 @@ struct RideDetailSyncedToTests {
         stats: RideStats? = Self.stats(),
         account: ConnectedService? = Self.account(),
         healthPresence: HealthWorkoutPresence? = HealthWorkoutPresence.absent,
+        initialEntitlement: EntitlementState = .unlocked,
         configure: (inout RideDetailFeature.State) -> Void = { _ in },
         dependencies: (inout DependencyValues) -> Void = { _ in }
     ) -> TestStoreOf<RideDetailFeature> {
@@ -43,6 +44,8 @@ struct RideDetailSyncedToTests {
             $0.defaultFileStorage = storage
             $0.defaultInMemoryStorage = memory
         } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             var state = RideDetailFeature.State(summary: Self.summary)
             state.$preferences.withLock { $0.connectedServices = account.map { [$0] } ?? [] }
             state.stats = stats
@@ -280,5 +283,60 @@ struct RideDetailSyncedToTests {
         #expect(asked.value.first?.0 == Self.summary.id)
         #expect(asked.value.first?.1 == Self.summary.startedAt)
         #expect(asked.value.first?.2 == stats.endedAt)
+    }
+
+    // MARK: - While Free (#667)
+
+    @Test("While Free the unsent capsules lock; a sent one doesn't")
+    func freeLocksUnsent() {
+        #expect(makeStore(initialEntitlement: .free).state.syncedTo?.capsules == [
+            Capsule(destination: .appleHealth, isSent: false, isLocked: true),
+            Capsule(destination: .service(.strava), isSent: false, isLocked: true),
+        ])
+        let sent = makeStore(stats: Self.stats(strava: Self.synced), healthPresence: .ours, initialEntitlement: .free)
+        #expect(sent.state.syncedTo?.capsules == [
+            Capsule(destination: .appleHealth, isSent: true), Capsule(destination: .service(.strava), isSent: true),
+        ])
+    }
+
+    /// Exhaustive: no delegate follows, and the ride isn't marked owed a workout.
+    @Test("While Free a locked capsule opens its own paywall and sends nothing", arguments: [
+        (SyncDestination.appleHealth, GatedFeature.appleHealth), (.service(.strava), .services),
+    ])
+    func lockedOpensPaywall(_ destination: SyncDestination, _ feature: GatedFeature) async {
+        let store = makeStore(initialEntitlement: .free)
+        await store.send(.syncedToTapped(destination)) {
+            $0.destination = .paywall(PaywallFeature.State(feature: feature))
+        }
+        #expect(store.state.stats?.isHealthWorkoutOwed == false)
+    }
+
+    @Test("While Free, Retry opens the paywall and sends nothing")
+    func freeRetryOpensPaywall() async {
+        let store = makeStore(stats: Self.stats(strava: Self.failed), initialEntitlement: .free)
+        await store.send(.syncRetryTapped) {
+            $0.destination = .paywall(PaywallFeature.State(feature: .services))
+        }
+    }
+
+    @Test("While Free a filled Apple Health capsule still opens Health")
+    func freeSentStillOpens() async {
+        let opened = LockIsolated<[URL]>([])
+        let store = makeStore(healthPresence: .ours, initialEntitlement: .free, dependencies: {
+            $0.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
+        })
+        await store.send(.syncedToTapped(.appleHealth))
+        await store.finish()
+        #expect(opened.value == [RideDetailFeature.healthAppURL])
+    }
+
+    @Test("The Route row links to a Strava route only with full access, and to a saved one always")
+    func stravaRouteLink() throws {
+        let strava = RouteSummary.cachedStrava(try GPXRouteImporter.route(from: StravaRoutesFeatureTests.gpx),
+                                               stravaRouteID: "1", fetchedAt: .distantPast)
+        let saved = RouteSummary.previewRoutes[0]
+        #expect(makeStore(configure: { $0.route = strava }).state.linkedRoute == strava)
+        #expect(makeStore(initialEntitlement: .free, configure: { $0.route = strava }).state.linkedRoute == nil)
+        #expect(makeStore(initialEntitlement: .free, configure: { $0.route = saved }).state.linkedRoute == saved)
     }
 }

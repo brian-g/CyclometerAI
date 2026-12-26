@@ -181,7 +181,10 @@ struct AppFeature {
         /// picker, or Strava's sign-in redirect from the Strava app (`CFBundleURLTypes`).
         case urlOpened(URL)
         /// What the share extension left in `SharedRouteInbox`, taken as the app became active (#678).
-        case sharedRouteReceived(SharedRoute)
+        /// `hasFullAccess` is read with the route: at a cold launch, `entitlement` is still a guess.
+        case sharedRouteReceived(SharedRoute, hasFullAccess: Bool)
+        /// The paywall a shared route opened has closed (#667): the route opens if it unlocked.
+        case sharedRoutePaywallClosed(stravaRouteID: String, hasFullAccess: Bool)
         case startRideButtonTapped
         case startSheet(PresentationAction<StartSheetFeature.Action>)
         case rideSummary(PresentationAction<RideSummaryFeature.Action>)
@@ -373,7 +376,7 @@ struct AppFeature {
                 // in-place open is scoped exactly like a picked file.
                 return .send(.routes(.fileSelected(url)))
 
-            case .sharedRouteReceived(let route):
+            case let .sharedRouteReceived(route, hasFullAccess):
                 // Dropped over onboarding (UX.md §S19). The stored flag, not `onboarding`: the launch's
                 // first `.active` can arrive before `.task` presents onboarding.
                 guard state.preferences.hasCompletedOnboarding, state.onboarding == nil,
@@ -384,7 +387,23 @@ struct AppFeature {
                     state.heldSharedStravaRouteID = route.stravaRouteID
                     return .none
                 }
-                return Self.receiveSharedRoute(route.stravaRouteID, in: &state)
+                return Self.receiveSharedRoute(
+                    route.stravaRouteID, hasFullAccess: hasFullAccess && state.entitlement.hasFullAccess, in: &state
+                )
+
+            case .routes(.paywall(.dismiss)):
+                guard let stravaRouteID = state.routes.sharedStravaRouteIDAwaitingUnlock else { return .none }
+                state.routes.sharedStravaRouteIDAwaitingUnlock = nil
+                // Asked, not read from `entitlement`: the unlock can close the paywall before its
+                // `entitlementChanged` lands.
+                return .run { [entitlements] send in
+                    let hasFullAccess = await entitlements.state().hasFullAccess
+                    await send(.sharedRoutePaywallClosed(stravaRouteID: stravaRouteID, hasFullAccess: hasFullAccess))
+                }
+
+            case let .sharedRoutePaywallClosed(stravaRouteID, hasFullAccess):
+                guard hasFullAccess, !state.isRideOrSummaryUp else { return .none }
+                return Self.receiveSharedRoute(stravaRouteID, hasFullAccess: true, in: &state)
 
             case .startRideButtonTapped:
                 return presentStartSheet(&state)
@@ -441,6 +460,8 @@ struct AppFeature {
             case .entitlementChanged(let entitlement):
                 state.entitlement = entitlement
                 state.settings.entitlement = entitlement
+                @Shared(.entitlement) var sharedEntitlement
+                $sharedEntitlement.withLock { $0 = entitlement }
                 // A ride only gains features mid-ride (Monetization.md §3): an unlock bought from a
                 // lock applies at once, and an expiry or a refund waits for the next ride.
                 // S10's the same, so its Sync To unlocks under the paywall that sold it.
@@ -1355,15 +1376,29 @@ struct AppFeature {
 
     /// The route the share extension left, if any (#678).
     private func takeSharedRoute() -> Effect<Action> {
-        .run { [sharedRouteInbox] send in
+        .run { [sharedRouteInbox, entitlements] send in
             guard let route = sharedRouteInbox.take() else { return }
-            await send(.sharedRouteReceived(route))
+            await send(.sharedRouteReceived(route, hasFullAccess: entitlements.state().hasFullAccess))
         }
     }
 
     /// A shared route the app can show now (#678): its S20, or S12.1 first when Strava isn't
-    /// connected, with a reason; S12.1's connect then opens the route.
-    private static func receiveSharedRoute(_ stravaRouteID: String, in state: inout State) -> Effect<Action> {
+    /// connected, with a reason; S12.1's connect then opens the route. While Free, the paywall on
+    /// the Routes tab instead (#667), which opens the route if it unlocks.
+    private static func receiveSharedRoute(
+        _ stravaRouteID: String, hasFullAccess: Bool, in state: inout State
+    ) -> Effect<Action> {
+        guard hasFullAccess else {
+            // The Start Sheet, or a sheet holding the rider's unfinished work, is in the paywall's
+            // way. The route is dropped rather than close either.
+            guard state.startSheet == nil, !state.hasUnfinishedTabPresentation else { return .none }
+            dropPendingSharedRoute(&state)
+            state.closeTabPresentations()
+            state.selectedTab = .routes
+            state.routes.sharedStravaRouteIDAwaitingUnlock = stravaRouteID
+            state.routes.paywall = PaywallFeature.State(feature: .services)
+            return .none
+        }
         guard state.preferences.stravaAccount != nil else {
             state.pendingSharedStravaRouteID = stravaRouteID
             state.selectedTab = .settings
@@ -1379,7 +1414,7 @@ struct AppFeature {
     private static func releaseHeldSharedRoute(_ state: inout State) -> Effect<Action> {
         guard let stravaRouteID = state.heldSharedStravaRouteID else { return .none }
         state.heldSharedStravaRouteID = nil
-        return receiveSharedRoute(stravaRouteID, in: &state)
+        return receiveSharedRoute(stravaRouteID, hasFullAccess: state.entitlement.hasFullAccess, in: &state)
     }
 
     /// S20 for a shared Strava route (#678), from the Routes tab's Strava list, so Back lands

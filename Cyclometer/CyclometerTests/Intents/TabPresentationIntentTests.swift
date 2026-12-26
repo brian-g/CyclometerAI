@@ -29,7 +29,7 @@ struct TabPresentationIntentTests {
         case routeMapSheet, routeAlert, routeAlertInDetail, rideMapSheetOnRoutes, rideMapSheet, ridePasses,
              rideEditUnchanged,
              rideSegments, importer, filterSheet, routesAlert, stravaFilterSheet, stravaAlert, accountAlert,
-             debugPaywall
+             debugPaywall, ridePaywall, ridesPaywall, routesPaywall, accountPaywall
 
         var testDescription: String { rawValue }
 
@@ -92,6 +92,19 @@ struct TabPresentationIntentTests {
             case .debugPaywall:
                 // Settings → Debug → Show Paywall (#788).
                 state.settings.debugPaywall = PaywallFeature.State(feature: .radar)
+            // While Free (#667): S15's capsules, S14's swipe, a shared Strava route, S12.1's Connect.
+            case .ridePaywall:
+                rideDetail.destination = .paywall(PaywallFeature.State(feature: .appleHealth))
+                state.rides.detail = rideDetail
+            case .ridesPaywall:
+                state.rides.paywall = PaywallFeature.State(feature: .services)
+            case .routesPaywall:
+                state.routes.paywall = PaywallFeature.State(feature: .services)
+                state.routes.sharedStravaRouteIDAwaitingUnlock = "1"
+            case .accountPaywall:
+                var account = AccountsFeature.State()
+                account.paywall = PaywallFeature.State(feature: .services)
+                state.settings.path.append(.stravaAccount(account))
             }
         }
 
@@ -106,7 +119,7 @@ struct TabPresentationIntentTests {
             switch self {
             case .routeMapSheet: return routeDetails.contains { $0.mapSheet != nil }
             case .routeAlert, .routeAlertInDetail: return routeDetails.contains { $0.alert != nil }
-            case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged:
+            case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged, .ridePaywall:
                 return rideDetails.contains { $0.destination != nil }
             case .rideSegments: return rideDetails.contains { $0.segments.isSheetPresented }
             case .importer: return state.routes.isImporterPresented
@@ -117,6 +130,11 @@ struct TabPresentationIntentTests {
             case .accountAlert:
                 return state.settings.path.contains { $0.stravaAccount?.alert != nil }
             case .debugPaywall: return state.settings.debugPaywall != nil
+            case .ridesPaywall: return state.rides.paywall != nil
+            case .routesPaywall:
+                return state.routes.paywall != nil || state.routes.sharedStravaRouteIDAwaitingUnlock != nil
+            case .accountPaywall:
+                return state.settings.path.contains { $0.stravaAccount?.paywall != nil }
             }
         }
     }

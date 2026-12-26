@@ -110,6 +110,9 @@ struct RoutesView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
         .alert($store.scope(state: \.alert, action: \.alert))
         // Not awaited, unlike the repo's usual `.finish()`. Awaiting ties every effect the read
         // sets off to this view's lifetime — TCA appends the tasks of actions an effect sends to

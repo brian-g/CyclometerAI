@@ -3,7 +3,7 @@ import SwiftUI
 /// S15's Synced To row (#632, UX §S15), as Design.sketch — S15 - Ride Detail (Alternative) draws it:
 /// "Synced To" with one capsule per destination, filled once the ride is sent or on its way. A
 /// failed upload or a deleted activity says so on a line under the capsules; a failure has Retry.
-/// No progress: S12.1 shows that.
+/// While Free, a destination the ride wasn't sent to is locked (#667). No progress: S12.1 shows that.
 ///
 /// The last row of the card that starts with Strava Segments (#633); `RideDetailList` builds the card.
 struct SyncedToRow: View {
@@ -41,7 +41,7 @@ struct SyncedToRow: View {
 
     private var capsules: some View {
         ForEach(syncedTo.capsules) { capsule in
-            SyncToCapsule(destination: capsule.destination, isFilled: capsule.isSent, size: .compact, hint: capsule.hint) {
+            SyncToCapsule(destination: capsule.destination, isFilled: capsule.isSent, isLocked: capsule.isLocked, size: .compact, hint: capsule.hint) {
                 tap(capsule.destination)
             }
         }
@@ -136,6 +136,11 @@ private func syncedToPreview(_ syncedTo: RideDetailFeature.SyncedTo) -> some Vie
     syncedToPreview(.init(capsules: [.init(destination: .appleHealth, isSent: true),
                                      .init(destination: .service(.strava), isSent: false)],
                           status: .deletedOnStrava))
+}
+
+#Preview("Never sent, Free") {
+    syncedToPreview(.init(capsules: [.init(destination: .appleHealth, isSent: false, isLocked: true),
+                                     .init(destination: .service(.strava), isSent: false, isLocked: true)], status: nil))
 }
 
 #Preview("Health only — dark") {
