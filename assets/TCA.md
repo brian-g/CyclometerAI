@@ -80,6 +80,7 @@ ride-end markers), so a test that never stubs a client still runs.
 | `\.keychain` | `KeychainClient` | Keychain items, `AfterFirstUnlockThisDeviceOnly` (§4.15) |
 | `\.stravaAuth` | `StravaAuthClient` | Strava sign-in, tokens, refresh, disconnect (§4.15) |
 | `\.strava` | `StravaClient` | Every Strava API call (§4.15) |
+| `\.entitlements` | `EntitlementsClient` | Trial, Lifetime Unlock, purchase, restore and its App Store price (Monetization.md §7, #787, #788) |
 
 TCA's built-ins (`\.continuousClock`, `\.date`, `\.uuid`, `\.openURL`, …) are used as they come. Rider settings and
 the rider profile are not clients: they are JSON documents read through `@Shared(.appPreferences)` and
@@ -104,7 +105,8 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 │   └── path: RouteDetailFeature       (S20, StackState)
 ├── SettingsFeature                    (S12)
 │   ├── DeviceManagementFeature        (S11)
-│   └── path: AccountsFeature          (S12.1, StackState)
+│   ├── path: AccountsFeature          (S12.1, StackState)
+│   └── debugPaywall: PaywallFeature   (@Presents — Settings → Debug, debug builds)
 ├── StartSheetFeature                  (@Presents — S05.1)
 │   └── path: RoutePickerFeature       (S05.2, pushed on the sheet's own stack)
 ├── ActiveRideFeature                  (optional — S05 dashboard; accessory is a view, not a feature)
@@ -117,6 +119,10 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 │   └── NavigationFeature              (route, turn alerts)
 └── RideSummaryFeature                 (@Presents — S10, post-ride)
 ```
+
+`PaywallFeature` (S23, #788) has no one parent: each gate presents it with `@Presents` from its own
+trigger (#790–#793, #667). It needs no delegate, since `AppFeature`'s entitlement subscription
+carries an unlock everywhere.
 
 Radar and location are not child features: `ActiveRideFeature` consumes their clients
 (`variaRadarClient`, `locationClient`) directly. The per-sensor specs in §4 describe that state and
@@ -1054,6 +1060,7 @@ Cyclometer/
 │   │                                      // (#561, also scoped by RideWeatherFeature),
 │   │                                      // StravaRoutesFeature/View (S19's Strava tab, #634),
 │   │                                      // RouteLibrary+Load, ShareExtension/ShareRouteView (#678)
+│   ├── Paywall/                           // PaywallFeature/View, GatedFeature+Paywall (S23, #788)
 │   ├── Settings/                          // SettingsFeature/View, DeviceManagement*, Accounts* (S12.1)
 │   └── Onboarding/                        // Onboarding*, Welcome*, SensorPairing*
 │

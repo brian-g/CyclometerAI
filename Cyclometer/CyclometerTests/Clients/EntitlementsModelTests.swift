@@ -17,6 +17,8 @@ struct EntitlementsModelTests {
         let start: LockIsolated<Date?>
         let unlocked: LockIsolated<Bool>
         let purchaseResult: LockIsolated<PurchaseResult>
+        /// Nil: the App Store can't be reached.
+        let price: LockIsolated<String?>
         let changes: AsyncStream<Void>
         let change: AsyncStream<Void>.Continuation
         let model: EntitlementsModel
@@ -31,11 +33,13 @@ struct EntitlementsModelTests {
             let start = LockIsolated(storedStart)
             let unlocked = LockIsolated(false)
             let purchaseResult = LockIsolated(PurchaseResult.unlocked)
+            let price = LockIsolated<String?>("$9.99")
             let (changes, change) = AsyncStream<Void>.makeStream()
             self.now = now
             self.start = start
             self.unlocked = unlocked
             self.purchaseResult = purchaseResult
+            self.price = price
             self.changes = changes
             self.change = change
             model = EntitlementsModel(sources: .init(
@@ -45,6 +49,10 @@ struct EntitlementsModelTests {
                     return purchaseResult.value
                 },
                 restore: { unlocked.setValue(true) },
+                displayPrice: {
+                    guard let price = price.value else { throw EntitlementsError.productUnavailable }
+                    return price
+                },
                 originalPurchaseDate: { originalPurchaseDate },
                 hasRideHistory: { hasRideHistory },
                 trialStart: .inMemory(start),
@@ -112,6 +120,16 @@ struct EntitlementsModelTests {
         #expect(await fixture.model.state() == .free)
     }
 
+    @Test("The price is the App Store's; no App Store, no price")
+    func displayPrice() async throws {
+        let fixture = Fixture()
+        #expect(try await fixture.model.displayPrice() == "$9.99")
+        fixture.price.setValue(nil)
+        await #expect(throws: EntitlementsError.productUnavailable) {
+            try await fixture.model.displayPrice()
+        }
+    }
+
     @Test("A ride that started inside the trial has full access, even once it has run out")
     func fullAccessAtRideStart() async {
         let fixture = Fixture(now: Self.date(3, 29, 1), storedStart: Self.date(3, 1))
@@ -139,6 +157,31 @@ struct EntitlementsModelTests {
         let fixture = Fixture(now: Self.date(6, 1), originalPurchaseDate: Self.date(3, 1))
         await fixture.model.recordFirstRide(Self.date(6, 1))
         #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+    }
+
+    @Test("A first ride saved while the App Store is slow to give the purchase date isn't history")
+    func fallbackIgnoresARideSavedMeanwhile() async {
+        let hasRides = LockIsolated(false)
+        let start = LockIsolated<Date?>(nil)
+        let model = EntitlementsModel(sources: .init(
+            isUnlocked: { false },
+            purchase: { .cancelled },
+            restore: {},
+            displayPrice: { "$9.99" },
+            // An old install; the rider's first ride is saved while this is still answering.
+            originalPurchaseDate: {
+                hasRides.setValue(true)
+                return Self.date(3, 1)
+            },
+            hasRideHistory: { hasRides.value },
+            trialStart: .inMemory(start),
+            changes: { AsyncStream { $0.finish() } },
+            now: { Self.date(6, 1) },
+            calendar: Self.calendar
+        ))
+        await model.recordFirstRide(Self.date(6, 1))
+        #expect(start.value == Self.date(6, 1))
+        #expect(await model.state() == .trial(daysRemaining: 28))
     }
 
     @Test("updates sends the state, then each change, once")

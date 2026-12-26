@@ -4,7 +4,7 @@ import ComposableArchitecture
 /// S12. Each section reads the store itself; the numeric fields are `NumericEntryRow`s, which own
 /// their focus and commit on blur (#439). The zones are summary rows, each pushing its editor (#714).
 struct SettingsView: View {
-    let store: StoreOf<SettingsFeature>
+    @Bindable var store: StoreOf<SettingsFeature>
 
     var body: some View {
         Form {
@@ -17,6 +17,9 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .sheet(item: $store.scope(state: \.debugPaywall, action: \.debugPaywall)) { paywall in
+            PaywallView(store: paywall)
+        }
         .task { await store.send(.task).finish() }
         // A dim preview the slider never ended gives the rider's brightness back (#471).
         .onDisappear { store.send(.dimPreviewEnded) }
@@ -368,6 +371,15 @@ private struct DebugSection: View {
             }
             Button(role: .destructive) { store.send(.debugTrialDaySet(nil)) } label: {
                 Text(verbatim: "Reset Trial")
+            }
+            Menu {
+                ForEach(GatedFeature.allCases, id: \.self) { feature in
+                    Button { store.send(.debugPaywallTapped(feature)) } label: {
+                        Text(verbatim: feature.paywallHeadline)
+                    }
+                }
+            } label: {
+                Text(verbatim: "Show Paywall")
             }
         } header: {
             Text(verbatim: "Debug")

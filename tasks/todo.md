@@ -5165,3 +5165,34 @@ Branch `feat/787-entitlements-client` from `feat/monetization-main`; PR targets 
 - Not covered by tests: the live StoreKit / KVS / Keychain glue (`Sources.live`, `TrialStartStore.Slot.keyValueStore/.keychain`).
   The device run covers them.
 - Routes have no gate to test yet: `GatedFeature` has no routes case and nothing in Routes reads the client.
+
+---
+
+## #788 — Paywall sheet (2026-12-25)
+
+Branch `feat/788-paywall-sheet` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `EntitlementsClient.displayPrice` (StoreKit `Product.displayPrice`; never hard-coded); `restore` maps a
+      cancelled sign-in to `CancellationError`
+- [x] `GatedFeature+Paywall`: §5 headline per case, the "also included" rows (all cases minus the trigger)
+- [x] `PaywallFeature`: price load + retry; purchase (unlocked → dismiss, cancelled → stay, pending → note,
+      throw → alert); restore (unlocked → dismiss, nothing found / failed → alert, cancelled → silent); an update to
+      `.unlocked` dismisses
+- [x] `PaywallView`: hero + list, CTA pinned at the bottom, `.sheetCloseButton()`; previews
+- [x] Settings → Debug → Show Paywall (debug builds only)
+- [x] UX.md S23, TCA.md §4/§8, Monetization.md §7
+- [x] Brian runs it on the sim ("looks good", 2026-12-25); AR glasses row dropped at his ask
+- [x] Product name on the paywall is "Acme Ride", not §5's "Cyclometer" (Brian, 2026-12-25)
+- [x] Tests: `PaywallFeatureTests`, `GatedFeaturePaywallTests`, `EntitlementsModelTests` (price), snapshot (radar)
+- [x] Full `CyclometerTests`: 4,090 passed, 2 failed (`RideDashboardSnapshotTests` Riding and PausedSensorMissing: glass flake, #666; both pass alone)
+
+### Review
+
+- New suites: `PaywallFeatureTests` (12), `GatedFeaturePaywallTests` (14 cases), `PaywallSheetSnapshotTests` (light + dark,
+  recorded alone on the test simulator); `EntitlementsModelTests` gains the price test.
+- Beyond the issue: `EntitlementsClient.displayPrice` (no price read existed); a cancelled restore sign-in is silent;
+  Settings → Debug → Show Paywall; product name "Acme Ride" not "Cyclometer"; AR glasses not listed (no AR support yet).
+- Undoing a test purchase: Xcode → Debug → StoreKit → Manage Transactions → Refund or Delete. No in-app control.
+- Not covered by tests: the live `displayPrice` / `restore` StoreKit glue (`Sources.live`); Brian's sim run covers them.

@@ -47,7 +47,12 @@ struct EntitlementsClient: Sendable {
     /// another device on the same Apple ID starting the trial.
     var updates: @Sendable () -> AsyncStream<EntitlementState>
     var purchase: @Sendable () async throws -> PurchaseResult
+    /// Asks the App Store for the rider's transactions. A sign-in the rider cancels throws
+    /// `CancellationError`; finding nothing doesn't throw, so read `state` after.
     var restore: @Sendable () async throws -> Void
+    /// The Lifetime Unlock's localized price ("$9.99", "9,99 €"), for the paywall (§5). Never
+    /// hard-coded: it throws when the App Store can't be reached.
+    var displayPrice: @Sendable () async throws -> String
     /// Starts the trial at the first recorded ride (§3). Every later call does nothing.
     var recordFirstRide: @Sendable (Date) async -> Void
     /// Whether a ride that started at this date has every feature (§3 "Mid-ride expiry"). The
@@ -72,6 +77,7 @@ extension EntitlementsClient: DependencyKey {
             updates: { AsyncStream { $0.finish() } },
             purchase: unimplemented("EntitlementsClient.purchase", placeholder: .cancelled),
             restore: unimplemented("EntitlementsClient.restore"),
+            displayPrice: unimplemented("EntitlementsClient.displayPrice", placeholder: ""),
             recordFirstRide: { _ in },
             fullAccessAtRideStart: { _ in true },
             debugSetTrialDay: { _ in }
@@ -88,7 +94,8 @@ extension EntitlementsClient: DependencyKey {
     /// unlocks it; `current` lets a test change the state and see it reach `updates`.
     static func mock(
         _ initial: EntitlementState,
-        current: LockIsolated<EntitlementState>? = nil
+        current: LockIsolated<EntitlementState>? = nil,
+        price: String = "$9.99"
     ) -> EntitlementsClient {
         let current = current ?? LockIsolated(initial)
         let subscribers = LockIsolated<[UUID: AsyncStream<EntitlementState>.Continuation]>([:])
@@ -111,6 +118,7 @@ extension EntitlementsClient: DependencyKey {
                 return .unlocked
             },
             restore: { set(.unlocked) },
+            displayPrice: { price },
             recordFirstRide: { _ in },
             fullAccessAtRideStart: { _ in current.value.hasFullAccess },
             debugSetTrialDay: { day in
@@ -127,6 +135,7 @@ extension EntitlementsClient: DependencyKey {
             updates: { model.updates() },
             purchase: { try await model.purchase() },
             restore: { try await model.restore() },
+            displayPrice: { try await model.displayPrice() },
             recordFirstRide: { await model.recordFirstRide($0) },
             fullAccessAtRideStart: { await model.fullAccess(atRideStart: $0) },
             debugSetTrialDay: { await model.debugSetTrialDay($0) }

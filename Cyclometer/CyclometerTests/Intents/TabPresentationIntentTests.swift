@@ -28,7 +28,8 @@ struct TabPresentationIntentTests {
     enum Closable: String, CaseIterable, CustomTestStringConvertible {
         case routeMapSheet, routeAlert, routeAlertInDetail, rideMapSheetOnRoutes, rideMapSheet, ridePasses,
              rideEditUnchanged,
-             rideSegments, importer, filterSheet, routesAlert, stravaFilterSheet, stravaAlert, accountAlert
+             rideSegments, importer, filterSheet, routesAlert, stravaFilterSheet, stravaAlert, accountAlert,
+             debugPaywall
 
         var testDescription: String { rawValue }
 
@@ -88,6 +89,9 @@ struct TabPresentationIntentTests {
                 var account = AccountsFeature.State()
                 account.alert = Self.alert()
                 state.settings.path.append(.stravaAccount(account))
+            case .debugPaywall:
+                // Settings → Debug → Show Paywall (#788).
+                state.settings.debugPaywall = PaywallFeature.State(feature: .radar)
             }
         }
 
@@ -112,6 +116,7 @@ struct TabPresentationIntentTests {
             case .stravaAlert: return state.routes.strava.alert != nil
             case .accountAlert:
                 return state.settings.path.contains { $0.stravaAccount?.alert != nil }
+            case .debugPaywall: return state.settings.debugPaywall != nil
             }
         }
     }
