@@ -159,7 +159,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
+            $0.closingSummaryIDs = [Self.rideId]
         }
+        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
         await store.finish()
         #expect(replaced.value == 0)
     }
@@ -190,7 +192,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
+            $0.closingSummaryIDs = [Self.rideId]
         }
+        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
         await store.finish()
         #expect(renamed.value == 0)
     }
@@ -210,7 +214,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
+            $0.closingSummaryIDs = [Self.rideId]
         }
+        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
         await store.finish()
 
         #expect(notes.value.map(\.0) == [Self.rideId])
@@ -248,7 +254,7 @@ struct RideSummaryPresentationTests {
             state,
             persistenceClient: .mock(
                 onRenameRide: { _, _ in renamed.withValue { $0 += 1 } },
-                onSetHealthWorkoutOwed: { _, _ in owedSet.withValue { $0 += 1 } },
+                onSetHealthWorkoutStatus: { _, _ in owedSet.withValue { $0 += 1 } },
                 onDeleteRide: { id in deleted.withValue { $0.append("ride \(id)") } }
             ),
             healthKitClient: .mock(onDeleteWorkout: { id in deleted.withValue { $0.append("workout \(id)") } })
@@ -288,7 +294,7 @@ struct RideSummaryPresentationTests {
             presenting(title: "Morning Loop", persistedTitle: "Morning Loop"),
             persistenceClient: .mock(
                 ridesOwedHealthWorkout: [Self.owedRide],
-                onSetHealthWorkoutOwed: { id, isOwed in owed.withValue { $0.append((id, isOwed)) } }
+                onSetHealthWorkoutStatus: { id, status in owed.withValue { $0.append((id, status == .owed)) } }
             ),
             healthKitClient: .mock(onSaveWorkout: { workout in written.withValue { $0.append(workout.rideId) } })
         )
@@ -315,7 +321,7 @@ struct RideSummaryPresentationTests {
         }
         let store = makeStore(
             state,
-            persistenceClient: .mock(onSetHealthWorkoutOwed: { _, isOwed in owed.withValue { $0.append(isOwed) } }),
+            persistenceClient: .mock(onSetHealthWorkoutStatus: { _, status in owed.withValue { $0.append(status == .owed) } }),
             healthKitClient: .mock(onSaveWorkout: { _ in written.withValue { $0 += 1 } })
         )
         store.exhaustivity = .off
@@ -335,7 +341,7 @@ struct RideSummaryPresentationTests {
         let owed = LockIsolated<[Bool]>([])
         let store = makeStore(
             presenting(title: "Morning Loop", persistedTitle: "Morning Loop"),
-            persistenceClient: .mock(onSetHealthWorkoutOwed: { _, isOwed in owed.withValue { $0.append(isOwed) } })
+            persistenceClient: .mock(onSetHealthWorkoutStatus: { _, status in owed.withValue { $0.append(status == .owed) } })
         )
         store.exhaustivity = .off
 
@@ -435,6 +441,82 @@ struct RideSummaryPresentationTests {
         #expect(store.state.preferences.syncDestinationDefaults == [.appleHealth: true, .service(.strava): true])
     }
 
+    // MARK: While Free (#793)
+
+    @Test("a Free ride's S10 closes with nothing sent: the ride is deferred by the remembered choice, which stands", arguments: [true, false])
+    func closeWhileFree(isHealthChosen: Bool) async {
+        let statuses = LockIsolated<[HealthWorkoutStatus]>([])
+        let written = LockIsolated(0)
+        let defaults: [SyncDestination: Bool] = [.appleHealth: isHealthChosen, .service(.strava): true]
+        var state: AppFeature.State {
+            var state = presenting(title: "Morning Loop", persistedTitle: "Morning Loop")
+            state.entitlement = .free
+            state.rideSummary?.hasFullAccess = false
+            return state
+        }
+        let store = makeStore(
+            state,
+            seed: {
+                $0.syncDestinationDefaults = defaults
+                $0.connectedServices = [ConnectedService(
+                    serviceType: .strava, keychainIdentifier: "strava", athleteID: "1",
+                    grantedScopes: [StravaConfig.uploadScope], connectedAt: Date(timeIntervalSince1970: 0)
+                )]
+            },
+            persistenceClient: .mock(
+                onSetHealthWorkoutStatus: { _, status in statuses.withValue { $0.append(status) } },
+                onSaveSyncRecord: { _, _ in Issue.record("a Free ride was queued for Strava") }
+            ),
+            healthKitClient: .mock(onSaveWorkout: { _ in written.withValue { $0 += 1 } })
+        )
+        store.dependencies.entitlements = .free
+        store.exhaustivity = .off
+
+        await store.send(.rideSummary(.dismiss))
+        #expect(store.state.closingSummaryIDs == [Self.rideId])
+        await store.receive(\.summaryHealthChoiceSaved)
+        await store.finish()
+
+        #expect(statuses.value == [isHealthChosen ? .deferred : .none])
+        #expect(written.value == 0)
+        #expect(store.state.closingSummaryIDs.isEmpty)
+        #expect(store.state.syncQueue.inFlight.isEmpty)
+        #expect(store.state.preferences.syncDestinationDefaults == defaults)
+    }
+
+    @Test("S10 locks by what the ride had: a trial that ran out mid-ride leaves it unlocked", arguments: [true, false])
+    func summaryTakesTheRidesAccess(rideHasFullAccess: Bool) async {
+        let store = makeStore(persistenceClient: .mock())
+        store.exhaustivity = .off
+        await store.send(.startRideButtonTapped)
+        await store.send(.startSheet(.presented(.delegate(.startRide(rideId: UUID(0), route: nil)))))
+        await store.receive(\.activeRide.task)
+        await store.send(.entitlementChanged(.free))
+        if !rideHasFullAccess {
+            await store.send(.rideAccessResolved(rideId: UUID(0), hasFullAccess: false))
+        }
+        await store.send(.activeRide(.pauseTapped))
+        await store.send(.activeRide(.finishTapped))
+        await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
+
+        #expect(store.state.pendingRideSummary?.hasFullAccess == rideHasFullAccess)
+    }
+
+    @Test("an unlock while S10 is up unlocks its Sync To")
+    func unlockReachesSummary() async {
+        var state: AppFeature.State {
+            var state = presenting(title: "Morning Loop")
+            state.entitlement = .free
+            state.rideSummary?.hasFullAccess = false
+            return state
+        }
+        let store = makeStore(state, persistenceClient: .mock())
+        store.exhaustivity = .off
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(store.state.rideSummary?.hasFullAccess == true)
+    }
+
     /// S10 can close before the ride-end save answers (#725). Its close is held, not polled for:
     /// the name goes after the finalize, whose export names an unnamed ride, and only a finalized
     /// ride is sent anywhere.
@@ -452,7 +534,7 @@ struct RideSummaryPresentationTests {
             state,
             persistenceClient: .mock(
                 onRenameRide: { _, title in renamed.withValue { $0.append(title) } },
-                onSetHealthWorkoutOwed: { _, isOwed in owed.withValue { $0.append(isOwed) } }
+                onSetHealthWorkoutStatus: { _, status in owed.withValue { $0.append(status == .owed) } }
             )
         )
         store.exhaustivity = .off

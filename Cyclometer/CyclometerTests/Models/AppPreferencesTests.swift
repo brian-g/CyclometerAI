@@ -133,6 +133,8 @@ struct AppPreferencesTests {
         #expect(decoded.isAutoDimEnabled == false)
         // Added by #471; dims to #110's fixed 10%.
         #expect(decoded.autoDimBrightness == 0.1)
+        // Added by #793: an unlock's offer hasn't been answered.
+        #expect(decoded.hasAnsweredHealthBackfillOffer == false)
         // Added by #94, likewise absent from an older document.
         #expect(decoded.isAutoPauseEnabled)
         // Added by #267; motion also resumes a manual pause (#748).

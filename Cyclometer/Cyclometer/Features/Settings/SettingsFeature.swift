@@ -61,6 +61,11 @@ struct SettingsFeature {
         var path = StackState<Path.State>()
         /// The trial and the unlock, kept current by `AppFeature` (Monetization.md §7).
         var entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
+        /// Rides finished while Free that wait to be added to Apple Health (#793). Read on
+        /// appearance, and set by `AppFeature` when it offers or adds them.
+        var deferredHealthRideCount = 0
+        /// The row that adds them, once the app has full access: while Free it could add nothing.
+        var showsAddDeferredRides: Bool { entitlement.hasFullAccess && deferredHealthRideCount > 0 }
         /// Settings → Debug (Monetization.md §7). Debug builds only; a snapshot turns it off, so
         /// a reference never shows what a rider never sees.
         var isDebugMenuShown = Self.isDebugBuild
@@ -275,6 +280,8 @@ struct SettingsFeature {
         case task
         case appBecameActive
         case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
+        case deferredHealthRidesCounted(Int)
+        case addDeferredRidesTapped
         case unitSelected(UnitSystem)
         case wheelSelectionChanged(WheelSelection)
         case customCircumferenceChanged(String)
@@ -316,6 +323,8 @@ struct SettingsFeature {
             case stravaConnected
             /// Retry on a failed upload in S12.1's Uploads section (#632): `AppFeature` queues it.
             case uploadToStrava(rideId: UUID)
+            /// Add N Rides to Apple Health (#793): `AppFeature` adds them as the unlock's alert does.
+            case addDeferredRidesToHealth
         }
     }
     var body: some ReducerOf<Self> {
@@ -327,13 +336,25 @@ struct SettingsFeature {
             switch action {
             case .task:
                 state.isSystemLiveActivityEnabled = liveActivityClient.isEnabled()
-                return .run { [healthKitClient, date] send in
+                let countDeferredRides: Effect<Action> = .run { [persistenceClient, shown = state.deferredHealthRideCount] send in
+                    // A failed read is logged in RidePersistenceActor, and leaves the row as it was.
+                    guard let count = try? await persistenceClient.countRidesDeferredHealthWorkout(),
+                          count != shown else { return }
+                    await send(.deferredHealthRidesCounted(count))
+                }
+                return .merge(countDeferredRides, .run { [healthKitClient, date] send in
                     async let restingBPM = try? healthKitClient.fetchRestingHeartRate()
                     async let dob = try? healthKitClient.fetchDateOfBirth()
                     async let zoneCeilings = try? healthKitClient.fetchHeartRateZoneCeilings()
                     let maxBPM = RiderProfile.estimatedMaxBPM(fromDateOfBirth: await dob, on: date.now)
                     await send(.healthProfileFetched(restingBPM: await restingBPM, maxBPM: maxBPM, zoneCeilingsBPM: await zoneCeilings))
-                }
+                })
+            case .deferredHealthRidesCounted(let count):
+                state.deferredHealthRideCount = count
+                return .none
+            case .addDeferredRidesTapped:
+                guard state.showsAddDeferredRides else { return .none }
+                return .send(.delegate(.addDeferredRidesToHealth))
             case .appBecameActive:
                 state.isSystemLiveActivityEnabled = liveActivityClient.isEnabled()
                 return .none

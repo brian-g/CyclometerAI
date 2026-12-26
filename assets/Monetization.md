@@ -69,10 +69,11 @@ Nothing the rider set up during the trial is deleted. Everything returns the mom
 
 ### 4.1 Apple Health backfill on unlock
 
-- When the unlock lands (purchase or restore) and any ride is `isHealthWorkoutDeferred`, the app asks once: **"Add N rides to Apple Health?"**, with **Add Rides** and **Not Now** of equal weight
+- When the unlock lands (purchase or restore) and any ride is `isHealthWorkoutDeferred`, the app asks once: **"Add N rides to Apple Health?"**, with **Add Rides** and **Not Now** of equal weight. It waits until nothing else is on screen: the paywall, a ride, S10. An unlock that landed while the app was closed is asked about at the next launch; unlocking again after a refund asks again (#793)
 - **Add Rides** moves those rides to `isHealthWorkoutOwed` and clears the deferred flag; #277's `RideHealthWorkout.backfill` writes them, skipping any that overlap another source's workout, as it does today
-- **Not Now** leaves them deferred. Settings keeps an **Add N Rides to Apple Health** row until they are added or deleted; it disappears at zero
+- **Not Now** leaves them deferred. Settings keeps an **Add N Rides to Apple Health** row until they are added or deleted; it disappears at zero. Only with full access: a Free rider doesn't see it (Brian, 2026-12-26)
 - A deferred ride deleted before backfill is simply gone; nothing is written for it
+- A ride started in the trial and finished after it is owed, not deferred (§3 "Mid-ride expiry")
 - `isHealthWorkoutDeferred` is never set while trial or unlocked, so #277's launch backfill never touches a Free ride on its own
 
 ---

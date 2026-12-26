@@ -27,10 +27,11 @@ struct PersistenceClient: Sendable {
     /// instead, which writes the same aggregates in the same atomic call.
     var updateRideSummary: @Sendable (RideSummaryUpdate) async throws -> Void
     /// Writes final aggregates, endedAt, recordingState .ended, and the exported
-    /// GPX file's URL (nil if export failed) in one call. The last argument is whether the ride
-    /// is owed its Apple Health workout: the rider's remembered Sync To choice (#631), so a kill
-    /// before S10 closes follows it. Closing S10 then sets or clears it (`setHealthWorkoutOwed`).
-    var finalizeRide: @Sendable (UUID, Date, RideSummaryUpdate, URL?, Bool) async throws -> Void
+    /// GPX file's URL (nil if export failed) in one call. The last argument is what its Apple
+    /// Health workout waits on (`RideHealthWorkout.status`): the rider's remembered Sync To choice
+    /// (#631), deferred while Free (#793), so a kill before S10 closes follows it. Closing S10 then
+    /// sets it again (`setHealthWorkoutStatus`).
+    var finalizeRide: @Sendable (UUID, Date, RideSummaryUpdate, URL?, HealthWorkoutStatus) async throws -> Void
     /// `finalizeRide` for a ride closed out at launch with no ride-end marker: ended at the
     /// relaunch, no export, and never owed an Apple Health workout (#277), in the same one write.
     /// A finalize and then a settle would leave it owed in between, where S10's closing backfill
@@ -60,9 +61,13 @@ struct PersistenceClient: Sendable {
     var fetchRidesOwedHealthWorkout: @Sendable () async throws -> [OwedHealthWorkout]
     /// Marks a ride's workout as done with: written, or skipped as another source's duplicate.
     var settleRideHealthWorkout: @Sendable (UUID) async throws -> Void
-    /// Sets or clears a finished ride's Apple Health workout as owed: S10's Sync To row as the
-    /// rider left it when the sheet closed (#631).
-    var setHealthWorkoutOwed: @Sendable (UUID, Bool) async throws -> Void
+    /// Sets what a finished ride's Apple Health workout waits on: S10's Sync To row as the rider
+    /// left it when the sheet closed (#631), or S15's capsule (#632).
+    var setHealthWorkoutStatus: @Sendable (UUID, HealthWorkoutStatus) async throws -> Void
+    /// How many rides finished while Free wait to be added to Apple Health (#793).
+    var countRidesDeferredHealthWorkout: @Sendable () async throws -> Int
+    /// Marks every one of them owed, for `RideHealthWorkout.backfill` to write (#793).
+    var oweDeferredHealthWorkouts: @Sendable () async throws -> Void
     /// Finished rides still owed their finish stats, newest first — what
     /// `RideFinishStats.backfill` works through (#460).
     var fetchRidesOwedFinishStats: @Sendable () async throws -> [OwedFinishStats]
@@ -231,16 +236,16 @@ extension PersistenceClient: DependencyKey {
             fetchRideStats: { try await stores.rideActor.fetchRideStats(id: $0) },
             createRide: { try await stores.rideActor.createRide(id: $0, startedAt: $1, route: $2) },
             updateRideSummary: { try await stores.rideActor.updateRideSummary($0) },
-            finalizeRide: { id, endedAt, summary, gpxFileURL, owesHealthWorkout in
+            finalizeRide: { id, endedAt, summary, gpxFileURL, healthWorkout in
                 try stores.retainExportIfHistoryUnavailable(gpxFileURL)
                 try await stores.rideActor.finalizeRide(
-                    id: id, endedAt: endedAt, summary: summary, gpxFileURL: gpxFileURL, owesHealthWorkout: owesHealthWorkout
+                    id: id, endedAt: endedAt, summary: summary, gpxFileURL: gpxFileURL, healthWorkout: healthWorkout
                 )
                 await searchIndex.rideChanged(id)
             },
             finalizeRideWithoutWorkout: { id, endedAt, summary in
                 try await stores.rideActor.finalizeRide(
-                    id: id, endedAt: endedAt, summary: summary, gpxFileURL: nil, owesHealthWorkout: false
+                    id: id, endedAt: endedAt, summary: summary, gpxFileURL: nil, healthWorkout: .none
                 )
                 await searchIndex.rideChanged(id)
             },
@@ -258,7 +263,9 @@ extension PersistenceClient: DependencyKey {
                 try await ridesWithTrackOnHand(try await stores.rideActor.ridesOwedHealthWorkout(), rideId: \.rideId, stores: stores)
             },
             settleRideHealthWorkout: { try await stores.rideActor.settleHealthWorkout(id: $0) },
-            setHealthWorkoutOwed: { try await stores.rideActor.setHealthWorkoutOwed(id: $0, owed: $1) },
+            setHealthWorkoutStatus: { try await stores.rideActor.setHealthWorkoutStatus(id: $0, status: $1) },
+            countRidesDeferredHealthWorkout: { try await stores.rideActor.countRidesDeferredHealthWorkout() },
+            oweDeferredHealthWorkouts: { try await stores.rideActor.oweDeferredHealthWorkouts() },
             fetchRidesOwedFinishStats: {
                 try await ridesWithTrackOnHand(try await stores.rideActor.ridesOwedFinishStats(), rideId: \.rideId, stores: stores)
             },
@@ -408,7 +415,9 @@ extension PersistenceClient: DependencyKey {
         fetchRideMapThumbnail: { _ in nil },
         fetchRidesOwedHealthWorkout: { [] },
         settleRideHealthWorkout: { _ in },
-        setHealthWorkoutOwed: { _, _ in },
+        setHealthWorkoutStatus: { _, _ in },
+        countRidesDeferredHealthWorkout: { 0 },
+        oweDeferredHealthWorkouts: {},
         fetchRidesOwedFinishStats: { [] },
         saveRideFinishStats: { _, _ in },
         fetchRidesOwedSync: { [] },

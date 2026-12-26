@@ -26,6 +26,9 @@ private let logger = Logger.cyclometer(.persistence)
 /// Sync To (#631) chooses where the ride goes: Apple Health and each connected service, each
 /// starting at the rider's last choice for it. Nothing goes anywhere while the sheet is open.
 ///
+/// While Free the capsules are locked (#793, Monetization.md §4): a tap opens the paywall, and
+/// closing sends the ride nowhere. An unlock while the sheet is up turns them back into toggles.
+///
 /// The rename, the notes (#645) and the Sync To choices are saved by `AppFeature` on dismissal,
 /// not here: a child's effects are cancelled as it is dismissed. The sheet can't be swiped away
 /// (#670), so that dismissal is always Finish Ride. That is also where the workout is written and
@@ -75,6 +78,15 @@ struct RideSummaryFeature {
         var stats: RideStats?
         /// One polyline per stretch of riding (#263). Empty for a ride with no drawable track.
         var trackSegments: [[RouteCoordinate]] = []
+
+        /// The ride has every feature (Monetization.md §3), as `ActiveRideFeature.State.hasFullAccess`
+        /// left it: a ride begun in the trial finishes unlocked. Only ever raised, by an unlock.
+        var hasFullAccess = true
+        /// The paywall, from a locked Sync To capsule (#793).
+        @Presents var paywall: PaywallFeature.State?
+        /// The unsaved-track alert (#345), loaded while the paywall covered S10. Shown once it closes:
+        /// the notice has no second chance.
+        var alertHeldByPaywall: AlertState<Action.Alert>?
 
         /// Sync To's toggles the rider changed on this sheet (#631). A destination not in it is at
         /// the rider's last choice (`AppPreferences.isSyncChosen`).
@@ -134,7 +146,8 @@ struct RideSummaryFeature {
                 }
             }
             return ([(destination: .appleHealth, needsReconnect: false)] + services).map {
-                SyncRow(destination: $0.destination, isChosen: isSyncChosen($0.destination), needsReconnect: $0.needsReconnect)
+                SyncRow(destination: $0.destination, isChosen: isSyncChosen($0.destination),
+                        needsReconnect: $0.needsReconnect, isLocked: !hasFullAccess)
             }
         }
 
@@ -145,9 +158,9 @@ struct RideSummaryFeature {
 
         /// What closing commits, one entry per capsule the rider could choose: remembered for the
         /// next ride, and acted on for this one. A service waiting on Reconnect isn't in it: it
-        /// can't take the ride, and its last choice stays for when it can.
+        /// can't take the ride, and its last choice stays for when it can. Nor is a locked one (#793).
         var syncChoices: [SyncDestination: Bool] {
-            Dictionary(uniqueKeysWithValues: syncRows.filter { !$0.needsReconnect }.map {
+            Dictionary(uniqueKeysWithValues: syncRows.filter { !$0.needsReconnect && !$0.isLocked }.map {
                 ($0.destination, $0.isChosen)
             })
         }
@@ -162,6 +175,8 @@ struct RideSummaryFeature {
         /// The account can't sign requests (`ConnectedService.isDisconnected`): the capsule
         /// reconnects instead of toggling.
         let needsReconnect: Bool
+        /// The app is Free: the capsule opens the paywall instead (#793).
+        let isLocked: Bool
         var id: SyncDestination { destination }
     }
 
@@ -200,9 +215,11 @@ struct RideSummaryFeature {
         case titleChanged(String)
         case titleFocused
         case notesChanged(String)
-        /// A Sync To capsule (#631): toggles it, or reconnects a disconnected service.
+        /// A Sync To capsule (#631): toggles it, reconnects a disconnected service, or opens the
+        /// paywall while locked.
         case syncDestinationTapped(SyncDestination)
         case reconnectFinished(StravaConnectOutcome)
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case finishTapped
         /// The toolbar's trash button (#452). Enabled only once loaded: before that the ride's
         /// finalize hasn't landed, and an unavailable ride is still the next launch's to close out.
@@ -270,7 +287,9 @@ struct RideSummaryFeature {
                 // As with the title: notes typed before the load lands are kept.
                 if state.notes.isEmpty { state.notes = storedNotes }
                 if let unsaved = loaded.unsavedTrack {
-                    state.alert = Self.unsavedTrackAlert(unsaved, calendar: calendar)
+                    let alert = Self.unsavedTrackAlert(unsaved, calendar: calendar)
+                    // An alert can't show over the paywall.
+                    if state.paywall == nil { state.alert = alert } else { state.alertHeldByPaywall = alert }
                     Self.clearUnsavedTrack(state.rideId)
                 }
                 guard loaded.stats?.isFinishStatsOwed == true else { return .none }
@@ -311,6 +330,10 @@ struct RideSummaryFeature {
 
             case .syncDestinationTapped(let destination):
                 guard let row = state.syncRows.first(where: { $0.destination == destination }) else { return .none }
+                guard !row.isLocked else {
+                    state.paywall = PaywallFeature.State(feature: destination.gatedFeature)
+                    return .none
+                }
                 guard row.needsReconnect else {
                     state.syncToggles[destination] = !row.isChosen
                     return .none
@@ -351,6 +374,13 @@ struct RideSummaryFeature {
                     return .none
                 }
 
+            case .paywall(.dismiss):
+                if let alert = state.alertHeldByPaywall {
+                    state.alert = alert
+                    state.alertHeldByPaywall = nil
+                }
+                return .none
+
             case .finishTapped:
                 return .run { [dismiss] _ in await dismiss() }
 
@@ -362,11 +392,14 @@ struct RideSummaryFeature {
             case .alert(.presented(.confirmDelete)):
                 return .send(.delegate(.deleteRide))
 
-            case .alert, .delegate:
+            case .alert, .paywall, .delegate:
                 return .none
             }
         }
         .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$paywall, action: \.paywall) {
+            PaywallFeature()
+        }
     }
 
     /// Strava's sign-in, from a disconnected capsule or the permissions alert's Sign In Again.

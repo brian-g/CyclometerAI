@@ -325,6 +325,15 @@ private struct AccountsSection: View {
                     }
                 }
             }
+            // The way back to the unlock's offer after Not Now (#793); gone once none wait.
+            if store.showsAddDeferredRides {
+                Button(store.deferredHealthRideCount == 1
+                    ? "Add 1 Ride to Apple Health"
+                    : "Add \(store.deferredHealthRideCount) Rides to Apple Health"
+                ) {
+                    store.send(.addDeferredRidesTapped)
+                }
+            }
         }
     }
 }
@@ -414,10 +423,12 @@ private func previewStore(
     restingOverrideDraft: String? = nil,
     maxOverrideDraft: String? = nil,
     isStravaDisconnected: Bool = false,
-    entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
+    entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length),
+    deferredHealthRideCount: Int = 0
 ) -> StoreOf<SettingsFeature> {
     var state = SettingsFeature.State()
     state.entitlement = entitlement
+    state.deferredHealthRideCount = deferredHealthRideCount
     state.isSystemLiveActivityEnabled = isSystemLiveActivityEnabled
     state.$preferences.withLock {
         $0.isAutoDimEnabled = isAutoDimEnabled
@@ -445,6 +456,8 @@ private func previewStore(
         liveActivity.isEnabled = { isSystemLiveActivityEnabled }
         $0.liveActivityClient = liveActivity
         $0.screenClient = .testValue
+        // `.task` counts again, so the client has to agree.
+        $0.persistenceClient = .mock(deferredHealthRideCount: deferredHealthRideCount)
     }
 }
 
@@ -454,6 +467,10 @@ private func previewStore(
 
 #Preview("Trial expired") {
     SettingsNavigationStack(store: previewStore(entitlement: .free))
+}
+
+#Preview("Unlocked, rides to add to Health") {
+    SettingsNavigationStack(store: previewStore(entitlement: .unlocked, deferredHealthRideCount: 3))
 }
 
 #Preview("Live Activities off in iOS") {

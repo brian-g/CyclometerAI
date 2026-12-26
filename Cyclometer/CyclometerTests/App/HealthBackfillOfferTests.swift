@@ -1,0 +1,189 @@
+import ComposableArchitecture
+import Foundation
+import Testing
+@testable import Cyclometer
+
+/// The unlock's offer to add the rides finished while Free to Apple Health (#793,
+/// Monetization.md §4.1): once per unlock, never over another presentation, and Settings' row after.
+@MainActor
+@Suite("Apple Health backfill offer")
+struct HealthBackfillOfferTests {
+
+    /// The deferred rides as the live actor keeps them: counted, then moved to owed together.
+    private struct Rides {
+        let deferred: LockIsolated<Int>
+        let owed = LockIsolated<[OwedHealthWorkout]>([])
+        let written = LockIsolated<[UUID]>([])
+
+        init(deferred: Int) { self.deferred = LockIsolated(deferred) }
+
+        var persistenceClient: PersistenceClient {
+            var client = PersistenceClient.mock()
+            client.countRidesDeferredHealthWorkout = { [deferred] in deferred.value }
+            client.oweDeferredHealthWorkouts = { [deferred, owed] in
+                let start = Date(timeIntervalSince1970: 1_000_000)
+                owed.setValue((0..<deferred.value).map {
+                    OwedHealthWorkout(rideId: UUID($0), startedAt: start, endedAt: start.addingTimeInterval(1_800),
+                                      distanceMeters: 9_000, movingSeconds: 1_700)
+                })
+                deferred.setValue(0)
+            }
+            client.fetchRidesOwedHealthWorkout = { [owed] in owed.value }
+            client.settleRideHealthWorkout = { [owed] id in owed.withValue { $0.removeAll { $0.rideId == id } } }
+            return client
+        }
+    }
+
+    /// Free, launched, with nothing on screen. `state` changes that inside the store's storage.
+    private func makeStore(
+        _ rides: Rides,
+        hasAnswered: Bool = false,
+        state change: (inout AppFeature.State) -> Void = { _ in }
+    ) -> TestStoreOf<AppFeature> {
+        let storage = FileStorage.inMemory
+        let store = withDependencies {
+            $0.defaultFileStorage = storage
+        } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.hasAnsweredHealthBackfillOffer = hasAnswered }
+            var state = AppFeature.State(entitlement: .free)
+            state.settings.entitlement = .free
+            state.hasCheckedForResumableRide = true
+            change(&state)
+            return TestStore(initialState: state) {
+                AppFeature()
+            } withDependencies: {
+                $0.defaultFileStorage = storage
+                $0.persistenceClient = rides.persistenceClient
+                $0.healthKitClient = .mock(onSaveWorkout: { [written = rides.written] workout in
+                    written.withValue { $0.append(workout.rideId) }
+                })
+                $0.date = .constant(Date(timeIntervalSince1970: 2_000_000))
+                $0.continuousClock = TestClock()
+            }
+        }
+        store.exhaustivity = .off
+        return store
+    }
+
+    @Test("an unlock with rides deferred asks, and Add Rides writes them all")
+    func addRides() async {
+        let rides = Rides(deferred: 2)
+        let store = makeStore(rides)
+
+        await store.send(.entitlementChanged(.unlocked))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill == .offerHealthBackfill(rideCount: 2))
+        #expect(store.state.settings.showsAddDeferredRides)
+
+        await store.send(.healthBackfill(.presented(.addRides)))
+        await store.receive(\.settings.deferredHealthRidesCounted)
+        await store.finish()
+
+        #expect(store.state.healthBackfill == nil)
+        #expect(rides.written.value == [UUID(0), UUID(1)])
+        #expect(!store.state.settings.showsAddDeferredRides)
+        #expect(store.state.preferences.hasAnsweredHealthBackfillOffer)
+    }
+
+    @Test("Not Now writes nothing and leaves Settings' row, which adds them later")
+    func notNowThenSettingsRow() async {
+        let rides = Rides(deferred: 3)
+        let store = makeStore(rides)
+
+        await store.send(.entitlementChanged(.unlocked))
+        await store.receive(\.healthBackfillCounted)
+        await store.send(.healthBackfill(.presented(.notNow)))
+        await store.finish()
+        #expect(rides.written.value.isEmpty)
+        #expect(store.state.settings.showsAddDeferredRides)
+
+        await store.send(.settings(.addDeferredRidesTapped))
+        await store.receive(\.settings.delegate.addDeferredRidesToHealth)
+        await store.receive(\.settings.deferredHealthRidesCounted)
+        await store.finish()
+        #expect(rides.written.value.count == 3)
+        #expect(!store.state.settings.showsAddDeferredRides)
+    }
+
+    @Test("no question when no ride is deferred")
+    func nothingDeferred() async {
+        let store = makeStore(Rides(deferred: 0))
+        await store.send(.entitlementChanged(.unlocked))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill == nil)
+        #expect(!store.state.preferences.hasAnsweredHealthBackfillOffer)
+    }
+
+    /// Every launch reports the unlock again.
+    @Test("once answered, the next launch doesn't ask; going back to Free and unlocking again does")
+    func askedOncePerUnlock() async {
+        let store = makeStore(Rides(deferred: 1), hasAnswered: true)
+
+        await store.send(.entitlementChanged(.unlocked))
+        await store.finish()
+        #expect(!store.state.isHealthBackfillOfferDue)
+        #expect(store.state.healthBackfill == nil)
+
+        await store.send(.entitlementChanged(.free))
+        #expect(!store.state.preferences.hasAnsweredHealthBackfillOffer)
+        await store.send(.entitlementChanged(.unlocked))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill == .offerHealthBackfill(rideCount: 1))
+    }
+
+    @Test("it waits for the paywall that sold the unlock to close")
+    func waitsForPaywall() async {
+        let store = makeStore(Rides(deferred: 1)) {
+            $0.settings.debugPaywall = PaywallFeature.State(feature: .appleHealth)
+        }
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(store.state.isHealthBackfillOfferDue)
+        #expect(store.state.healthBackfill == nil)
+
+        await store.send(.settings(.debugPaywall(.dismiss)))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill != nil)
+    }
+
+    enum Obstacle: CaseIterable {
+        case launch, ride, pendingSummary, summary, closingSummary, startSheet, onboarding
+    }
+
+    @Test("it waits for whatever else is up", arguments: Obstacle.allCases)
+    func waits(for obstacle: Obstacle) async {
+        let store = makeStore(Rides(deferred: 1)) {
+            switch obstacle {
+            case .launch: $0.hasCheckedForResumableRide = false
+            case .ride: $0.activeRide = ActiveRideFeature.State(recordingState: .active)
+            case .pendingSummary: $0.pendingRideSummary = RideSummaryFeature.State(rideId: UUID(9))
+            case .summary: $0.rideSummary = RideSummaryFeature.State(rideId: UUID(9))
+            case .closingSummary: $0.closingSummaryIDs = [UUID(9)]
+            case .startSheet: $0.startSheet = StartSheetFeature.State(route: nil)
+            case .onboarding: $0.onboarding = OnboardingFeature.State(step: .welcome)
+            }
+        }
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(store.state.isHealthBackfillOfferDue)
+        #expect(store.state.healthBackfill == nil)
+    }
+
+    @Test("something opened during the count puts the question off, not away")
+    func openedDuringCount() async {
+        let store = makeStore(Rides(deferred: 1)) {
+            $0.rideSummary = RideSummaryFeature.State(rideId: UUID(9))
+            $0.entitlement = .unlocked
+        }
+        await store.send(.healthBackfillCounted(1))
+        #expect(store.state.healthBackfill == nil)
+        #expect(store.state.isHealthBackfillOfferDue)
+    }
+
+    @Test("while Free, Settings has no row and a tap adds nothing")
+    func noRowWhileFree() async {
+        let store = makeStore(Rides(deferred: 2)) { $0.settings.deferredHealthRideCount = 2 }
+        #expect(!store.state.settings.showsAddDeferredRides)
+        store.exhaustivity = .on
+        await store.send(.settings(.addDeferredRidesTapped))
+    }
+}

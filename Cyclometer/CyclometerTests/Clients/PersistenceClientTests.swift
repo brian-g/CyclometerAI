@@ -225,7 +225,7 @@ struct PersistenceClientTests {
     func testValueFailsUnstubbedRideDataWrites() async {
         let client = PersistenceClient.testValue
         let update = RideSummaryUpdate(rideId: UUID(), durationSeconds: 0, distanceMeters: 0, averageSpeedMPS: 0, maxSpeedMPS: 0)
-        await withKnownIssue { try await client.finalizeRide(UUID(), Date(), update, nil, true) }
+        await withKnownIssue { try await client.finalizeRide(UUID(), Date(), update, nil, .owed) }
         await withKnownIssue { try await client.finalizeRideWithoutWorkout(UUID(), Date(), update) }
         await withKnownIssue { try await client.deleteRide(UUID()) }
         await withKnownIssue { try await client.deleteRoute(UUID()) }
@@ -285,7 +285,7 @@ struct PersistenceClientTests {
 
         let endedAt = Date()
         let gpxURL = URL(string: "file:///tmp/scripted.gpx")!
-        try await client.finalizeRide(rideId, endedAt, summary, gpxURL, true)
+        try await client.finalizeRide(rideId, endedAt, summary, gpxURL, .owed)
         #expect(finalizedRide.value?.0 == rideId)
         #expect(finalizedRide.value?.1 == endedAt)
         #expect(finalizedRide.value?.2 == summary)
@@ -412,7 +412,7 @@ struct PersistenceClientTests {
 
         let endedAt = Date()
         let gpxURL = URL(string: "file:///tmp/ride.gpx")!
-        try await client.finalizeRide(rideId, endedAt, update, gpxURL, true)
+        try await client.finalizeRide(rideId, endedAt, update, gpxURL, .owed)
 
         let ride = try Self.fetchRide(rideId, from: swiftDataStack)
         #expect(ride.endedAt == endedAt)
@@ -433,7 +433,7 @@ struct PersistenceClientTests {
             durationSeconds: 900, distanceMeters: 5_000, averageSpeedMPS: 5, maxSpeedMPS: 10
         )
 
-        try await client.finalizeRide(rideId, Date(), update, nil, true)
+        try await client.finalizeRide(rideId, Date(), update, nil, .owed)
 
         let ride = try Self.fetchRide(rideId, from: swiftDataStack)
         #expect(ride.recordingState == .ended)
@@ -444,7 +444,7 @@ struct PersistenceClientTests {
         let (client, _) = Self.makeLiveClient()
         let update = RideSummaryUpdate(rideId: UUID(), durationSeconds: 0, distanceMeters: 0, averageSpeedMPS: 0, maxSpeedMPS: 0)
         await #expect(throws: PersistenceError.rideNotFound) {
-            try await client.finalizeRide(UUID(), Date(), update, nil, true)
+            try await client.finalizeRide(UUID(), Date(), update, nil, .owed)
         }
     }
 
@@ -486,7 +486,7 @@ struct PersistenceClientTests {
             try await client.createRide(id, base.addingTimeInterval(TimeInterval(offset) * 3_600), nil)
         }
         for id in [older, newer, captured] {
-            try await client.finalizeRide(id, base.addingTimeInterval(86_400), update(id), nil, true)
+            try await client.finalizeRide(id, base.addingTimeInterval(86_400), update(id), nil, .owed)
         }
         try await client.saveRideMapThumbnail(captured, Data([1]), Data([2]))
 
@@ -509,7 +509,7 @@ struct PersistenceClientTests {
         try await client.finalizeRide(finished, endedAt, RideSummaryUpdate(
             rideId: finished, recordingState: .ended,
             durationSeconds: 3_300, distanceMeters: 21_000, averageSpeedMPS: 6.4, maxSpeedMPS: 11
-        ), nil, true)
+        ), nil, .owed)
 
         #expect(try await client.fetchRidesOwedHealthWorkout() == [OwedHealthWorkout(
             rideId: finished, startedAt: startedAt, endedAt: endedAt,
@@ -518,7 +518,7 @@ struct PersistenceClientTests {
     }
 
     /// #631: the remembered Sync To choice decides the finalize, and S10's close can change it.
-    @Test("finalizeRide with Apple Health off leaves the ride not owed; setHealthWorkoutOwed sets and clears it")
+    @Test("finalizeRide with Apple Health off leaves the ride not owed; setHealthWorkoutStatus sets and clears it")
     func healthWorkoutOwedFollowsTheChoice() async throws {
         let (client, _) = Self.makeLiveClient()
         let startedAt = Date(timeIntervalSince1970: 1_000_000)
@@ -528,14 +528,82 @@ struct PersistenceClientTests {
         try await client.finalizeRide(rideId, startedAt.addingTimeInterval(3_600), RideSummaryUpdate(
             rideId: rideId, recordingState: .ended,
             durationSeconds: 3_300, distanceMeters: 21_000, averageSpeedMPS: 6.4, maxSpeedMPS: 11
-        ), nil, false)
+        ), nil, .none)
         #expect(try await client.fetchRidesOwedHealthWorkout().isEmpty)
 
-        try await client.setHealthWorkoutOwed(rideId, true)
+        try await client.setHealthWorkoutStatus(rideId, .owed)
         #expect(try await client.fetchRidesOwedHealthWorkout().map(\.rideId) == [rideId])
 
-        try await client.setHealthWorkoutOwed(rideId, false)
+        try await client.setHealthWorkoutStatus(rideId, .none)
         #expect(try await client.fetchRidesOwedHealthWorkout().isEmpty)
+    }
+
+    // MARK: - Deferred while Free (#793)
+
+    /// Finished rides, one per status given.
+    private static func finishRides(_ statuses: [HealthWorkoutStatus], _ client: PersistenceClient) async throws -> [UUID] {
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        var ids: [UUID] = []
+        for (offset, status) in statuses.enumerated() {
+            let id = UUID()
+            let startedAt = base.addingTimeInterval(TimeInterval(offset) * 3_600)
+            try await client.createRide(id, startedAt, nil)
+            try await client.finalizeRide(id, startedAt.addingTimeInterval(1_800), RideSummaryUpdate(
+                rideId: id, recordingState: .ended,
+                durationSeconds: 60, distanceMeters: 100, averageSpeedMPS: 2, maxSpeedMPS: 3
+            ), nil, status)
+            ids.append(id)
+        }
+        return ids
+    }
+
+    @Test("a deferred ride isn't owed, so the launch backfill skips it, until every deferred ride is made owed")
+    func deferredRidesWaitThenBecomeOwed() async throws {
+        let (client, swiftDataStack) = Self.makeLiveClient()
+        let ids = try await Self.finishRides([.deferred, .none, .deferred], client)
+
+        let deferred = try Self.fetchRide(ids[0], from: swiftDataStack)
+        #expect(deferred.isHealthWorkoutDeferred)
+        #expect(!deferred.isHealthWorkoutOwed)
+        #expect(try await client.fetchRidesOwedHealthWorkout().isEmpty)
+        #expect(try await client.countRidesDeferredHealthWorkout() == 2)
+
+        try await client.oweDeferredHealthWorkouts()
+
+        #expect(try await client.countRidesDeferredHealthWorkout() == 0)
+        #expect(try await client.fetchRidesOwedHealthWorkout().map(\.rideId) == [ids[2], ids[0]])
+        #expect(try !Self.fetchRide(ids[1], from: swiftDataStack).isHealthWorkoutOwed)
+    }
+
+    @Test("making a deferred ride owed, or settling it, clears the deferral")
+    func laterStatusReplacesDeferral() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let ids = try await Self.finishRides([.deferred, .deferred], client)
+
+        try await client.setHealthWorkoutStatus(ids[0], .owed)
+        #expect(try await client.countRidesDeferredHealthWorkout() == 1)
+        try await client.settleRideHealthWorkout(ids[1])
+        #expect(try await client.countRidesDeferredHealthWorkout() == 0)
+        #expect(try await client.fetchRidesOwedHealthWorkout().map(\.rideId) == [ids[0]])
+    }
+
+    @Test("a deferred ride deleted before it's added writes nothing to Health; the rest are written")
+    func deletedDeferredRideWritesNothing() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let ids = try await Self.finishRides([.deferred, .deferred], client)
+        let written = LockIsolated<[UUID]>([])
+
+        try await client.deleteRide(ids[0])
+        #expect(try await client.countRidesDeferredHealthWorkout() == 1)
+        try await client.oweDeferredHealthWorkouts()
+        await withDependencies {
+            $0.persistenceClient = client
+            $0.healthKitClient = .mock(onSaveWorkout: { workout in written.withValue { $0.append(workout.rideId) } })
+        } operation: {
+            _ = await RideHealthWorkout.backfill()
+        }
+
+        #expect(written.value == [ids[1]])
     }
 
     /// #606: a launch close-out with no ride-end marker is ended and never owed its workout in
@@ -575,7 +643,7 @@ struct PersistenceClientTests {
             try await client.finalizeRide(id, base.addingTimeInterval(86_400), RideSummaryUpdate(
                 rideId: id, recordingState: .ended,
                 durationSeconds: 60, distanceMeters: 100, averageSpeedMPS: 2, maxSpeedMPS: 3
-            ), nil, true)
+            ), nil, .owed)
         }
 
         try await client.settleRideHealthWorkout(settled)
@@ -619,7 +687,7 @@ struct PersistenceClientTests {
             try await client.finalizeRide(id, base.addingTimeInterval(86_400), RideSummaryUpdate(
                 rideId: id, recordingState: .ended,
                 durationSeconds: 60, distanceMeters: 100, averageSpeedMPS: 2, maxSpeedMPS: 3
-            ), nil, true)
+            ), nil, .owed)
         }
         try await client.createRide(inProgress, base, nil)
 
@@ -666,7 +734,7 @@ struct PersistenceClientTests {
         try await client.finalizeRide(id, start.addingTimeInterval(1_800), RideSummaryUpdate(
             rideId: id, recordingState: .ended,
             durationSeconds: 60, distanceMeters: 100, averageSpeedMPS: 2, maxSpeedMPS: 3
-        ), nil, false)
+        ), nil, .none)
         return id
     }
 
@@ -734,7 +802,7 @@ struct PersistenceClientTests {
 
         let synced = RideSyncRecord(service: .strava, status: .synced, remoteActivityId: "555")
         try await client.saveSyncRecord(rideId, synced)
-        try await client.setHealthWorkoutOwed(rideId, true)
+        try await client.setHealthWorkoutStatus(rideId, .owed)
 
         let stats = try await client.fetchRideStats(rideId)
         #expect(stats.stravaRecord == synced)
@@ -816,12 +884,12 @@ struct PersistenceClientTests {
         try await client.finalizeRide(withSensors, endedAt, RideSummaryUpdate(
             rideId: withSensors, durationSeconds: 120, distanceMeters: 500, averageSpeedMPS: 4, maxSpeedMPS: 9,
             averageCadenceRPM: 0, maxCadenceRPM: 104, vehiclePassCount: 3
-        ), nil, true)
+        ), nil, .owed)
         let withoutSensors = UUID()
         try await client.createRide(withoutSensors, Date(), nil)
         try await client.finalizeRide(withoutSensors, endedAt, RideSummaryUpdate(
             rideId: withoutSensors, durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
-        ), nil, true)
+        ), nil, .owed)
 
         // A real 0 rpm average must survive as 0, not collapse into "no sensor". Finalized without
         // finish stats, both are owed them, as S10 reads (#650).
@@ -878,7 +946,7 @@ struct PersistenceClientTests {
 
         var finish = checkpoint
         finish.recordingState = .ended
-        try await client.finalizeRide(rideId, start.addingTimeInterval(700), finish, nil, true)
+        try await client.finalizeRide(rideId, start.addingTimeInterval(700), finish, nil, .owed)
         #expect(try await client.fetchRideStats(rideId).pauses == [closed, open])
     }
 
@@ -916,7 +984,7 @@ struct PersistenceClientTests {
 
         var finish = checkpoint
         finish.recordingState = .ended
-        try await client.finalizeRide(rideId, start.addingTimeInterval(1_000), finish, nil, true)
+        try await client.finalizeRide(rideId, start.addingTimeInterval(1_000), finish, nil, .owed)
         let finished = try Self.fetchRide(rideId, from: swiftDataStack)
         #expect(finished.weatherData == storedWeather)
         #expect(finished.pausesData == storedPauses)
@@ -986,7 +1054,7 @@ struct PersistenceClientTests {
         try await client.createRide(rideId, Date(), nil)
         try await client.finalizeRide(rideId, Date(), RideSummaryUpdate(
             rideId: rideId, durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
-        ), storing(url), true)
+        ), storing(url), .owed)
 
         #expect(try await client.fetchRideStats(rideId).gpxFileURL == url)
         // Deleted from Files.
@@ -1034,7 +1102,7 @@ struct PersistenceClientTests {
             averageHeartRateBPM: 142, maxHeartRateBPM: 171
         )
         summary.finish = RideFinishStats(ascentMeters: 412, descentMeters: 398, activeKilocalories: 845)
-        try await client.finalizeRide(rideId, Date(), summary, nil, true)
+        try await client.finalizeRide(rideId, Date(), summary, nil, .owed)
 
         #expect(try await client.fetchRidesOwedFinishStats().isEmpty)
         let stats = try await client.fetchRideStats(rideId)
@@ -1054,7 +1122,7 @@ struct PersistenceClientTests {
                                         averageSpeedMPS: 3, maxSpeedMPS: 5)
         summary.finish = RideFinishStats(ascentMeters: nil, descentMeters: nil, activeKilocalories: nil)
         let endedAt = Date(timeIntervalSince1970: 1_700_000_000)
-        try await client.finalizeRide(rideId, endedAt, summary, nil, true)
+        try await client.finalizeRide(rideId, endedAt, summary, nil, .owed)
 
         // Nil is a result, not "still to work out": the ride isn't owed a backfill.
         #expect(try await client.fetchRidesOwedFinishStats().isEmpty)
@@ -1076,7 +1144,7 @@ struct PersistenceClientTests {
 
         try await client.finalizeRide(closedOut, startedAt.addingTimeInterval(3_600), RideSummaryUpdate(
             rideId: closedOut, durationSeconds: 3_300, distanceMeters: 21_000, averageSpeedMPS: 6.4, maxSpeedMPS: 11
-        ), nil, true)
+        ), nil, .owed)
 
         // The in-progress ride isn't listed: only a finished ride is owed.
         #expect(try await client.fetchRidesOwedFinishStats() == [OwedFinishStats(
@@ -1103,7 +1171,7 @@ struct PersistenceClientTests {
         try await client.createRide(id, Date(), nil)
         try await client.finalizeRide(id, Date(), RideSummaryUpdate(
             rideId: id, durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
-        ), nil, true)
+        ), nil, .owed)
 
         try await client.renameRide(id, "Morning Loop")
 
@@ -1141,7 +1209,7 @@ struct PersistenceClientTests {
             rideId: endedId, recordingState: .ended,
             durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
         )
-        try await client.finalizeRide(endedId, base.addingTimeInterval(120), finishUpdate, nil, true)
+        try await client.finalizeRide(endedId, base.addingTimeInterval(120), finishUpdate, nil, .owed)
 
         let context = ModelContext(swiftDataStack.container)
         let ended = Ride.RecordingState.ended
@@ -1171,7 +1239,7 @@ struct PersistenceClientTests {
             rideId: endedId, recordingState: .ended,
             durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
         )
-        try await client.finalizeRide(endedId, base.addingTimeInterval(180), finishUpdate, nil, true)
+        try await client.finalizeRide(endedId, base.addingTimeInterval(180), finishUpdate, nil, .owed)
 
         let context = ModelContext(swiftDataStack.container)
         let descriptor = FetchDescriptor<Ride>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
@@ -1232,7 +1300,7 @@ struct PersistenceClientTests {
             rideId: rideId, recordingState: .ended,
             durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
         )
-        try await client.finalizeRide(rideId, Date(), finishUpdate, nil, true)
+        try await client.finalizeRide(rideId, Date(), finishUpdate, nil, .owed)
 
         #expect(try await client.fetchResumableRide() == nil)
     }
@@ -1249,7 +1317,7 @@ struct PersistenceClientTests {
             rideId: endedId, recordingState: .ended,
             durationSeconds: 60, distanceMeters: 200, averageSpeedMPS: 3, maxSpeedMPS: 5
         )
-        try await client.finalizeRide(endedId, base.addingTimeInterval(60), finishUpdate, nil, true)
+        try await client.finalizeRide(endedId, base.addingTimeInterval(60), finishUpdate, nil, .owed)
 
         try await client.createRide(activeId, base.addingTimeInterval(120), nil)
         let checkpoint = RideSummaryUpdate(
@@ -1297,7 +1365,7 @@ struct PersistenceClientTests {
                 durationSeconds: 3_600, distanceMeters: 42_000,
                 averageSpeedMPS: 6, maxSpeedMPS: 12
             )
-            try await client.finalizeRide(id, endedAt, summary, nil, true)
+            try await client.finalizeRide(id, endedAt, summary, nil, .owed)
         }
         // stillRiding is left un-finalized, the canary for the endedAt-proxy filter.
 

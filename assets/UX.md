@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-26 — §S10 Sync To's Locked state built (#793). §S12 Accounts (#793): Add N Rides to Apple Health, and the alert that offers the same rides on the unlock.  
 **Updated:** 2026-12-25 — §S23 Paywall (#788): new. The unlock prompt every locked feature opens: the trigger's headline, the other features (AR glasses not listed), "Unlock Acme Ride — <App Store price> once", "No subscription. Yours forever." and Restore Purchase. An unlock closes it; a cancel, a pending purchase or a failure leaves it open. No Sketch frame: this section is the record.  
 **Updated:** 2026-12-19 — §W4 and §W5 (#766): the watermarks no longer give most of their height to zone 1. Each starts where Z1 is as tall as an average of Z2–Z4, and keeps its top (max HR; 150 rpm). A reading off the scale is drawn at its edge, so coasting still drops to the bottom. The sheets' charts keep their full axes.  
 **Updated:** 2026-12-18 — §S12 defaults (#748): Auto-dim and Place Names start off, Resume When Moving starts on. Auto-pause and Show Live Activity stay on. A rider who has already saved settings keeps their own values.  
@@ -1232,7 +1233,7 @@ A full-height sheet titled **Finish Ride**, presented when the rider confirms Fi
 - **Strava** uploads on Finish Ride, so the name and description edited above go with it. The upload runs in the app, not the sheet: closing S10 never cancels it
 - **Apple Health** is written on Finish Ride, with the services, and only when its row is on (below). Not automatic: once a ride can also go to Strava, an automatic Health write duplicates it — Strava's app imports Health workouts, so the ride could land on Strava twice, and Strava's own workout could come back into Fitness beside this one. Health is a destination the rider picks, like any service
 - Progress and failures are on the ride's S15 Synced To row and S14's Sync swipe, not here: S10 is gone by the time an upload finishes
-- **Locked** (assets/Monetization.md §4, §5; not built: #667): with the trial over and no Lifetime Unlock, Apple Health and every service row show a lock icon in place of the toggle, and nothing is written or uploaded. Tapping a locked row opens the paywall (§S23) with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). The rows read `EntitlementsClient`, never dates or StoreKit
+- **Locked** (assets/Monetization.md §4, §5; built #793): with the trial over and no Lifetime Unlock, Apple Health and every service capsule show a `lock` in place of the mark, on a clear capsule with a border, and nothing is written, uploaded or queued. A ride begun in the trial finishes unlocked. An unlock while S10 is up turns the capsules back into toggles. Tapping a locked capsule opens the paywall (§S23) with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). The rows read `EntitlementsClient`, never dates or StoreKit
 
 The sheet specified before this revision, kept for its row details:
 
@@ -1249,7 +1250,7 @@ The sheet specified before this revision, kept for its row details:
 
 An outdoor cycling `HKWorkout` is written to Apple Health on S10's Finish Ride with its Apple Health row on. The summary never waits on it — a failed write never costs the ride or the summary. The ride then appears in the iOS Fitness app.
 
-- **The choice survives a kill.** `finalizeRide` marks the ride owed a workout (`isHealthWorkoutOwed`) when the rider's remembered Apple Health choice is on, so a ride whose app is killed before Finish Ride follows that choice. Finish Ride sets or clears it from the row as left
+- **The choice survives a kill.** `finalizeRide` marks the ride owed a workout (`isHealthWorkoutOwed`) when the rider's remembered Apple Health choice is on (while Free, deferred until the unlock: #793), so a ride whose app is killed before Finish Ride follows that choice. Finish Ride sets or clears it from the row as left
 - **Retried until it lands** (#277): a write the rider chose that fails, or never ran because the app was killed or the ride was closed out at the next launch, is retried on the next S10's Finish Ride, and at the next launch unless that launch resumes an unfinished ride. A skipped duplicate counts as done. Without Workouts share access, nothing is attempted: rides wait and are written once it is allowed. A ride closed out as an orphan (a new ride was started before the unfinished one was found) that the rider never ended gets no workout, since its end time is the relaunch. An orphan the rider had already ended keeps its real end time and export, so it gets its workout like any other ride (#584)
 
 - **Deleted with the ride** (#452), from S10 or §S14: the workout and the distance, energy and route samples written with it. It waits for any write of the same workout still in flight, and goes before the ride does, so a Health delete that fails leaves the ride in the list to delete again. Each type is deleted only where the app still has share access: without it nothing of that type was written, or the app can no longer remove it
@@ -1441,6 +1442,10 @@ a confirmation:
 - A step that would empty a zone, take Recovery's upper boundary below 60, or take Sprint's lower boundary up to 150 (the §W5 chart's ceiling) does nothing
 - Reset Cadence Zones to Defaults restores 60–69 / 70–84 / 85–94 / 95–109 / 110+
 - No footer. Nothing outside the app owns cadence zones, so the boundaries are stored as set (`AppPreferences.cadenceZones`), not as overrides
+
+**Accounts** — Add N Rides to Apple Health (#793, assets/Monetization.md §4.1)
+- The last row of Accounts, a button: "Add 3 Rides to Apple Health", "Add 1 Ride to Apple Health". Shown while rides finished on the Free tier wait to be added, and only with full access. It adds them at once and goes away. No Sketch frame: this section is the record
+- On the unlock the app asks once, in an alert: "Add 3 rides to Apple Health?" / "You finished them before you unlocked Acme Ride. You can also add them later in Settings.", with **Add Rides** and **Not Now** of equal weight. It never covers the paywall, a ride or S10: it waits for them to close
 
 **About**
 - Version (read from bundle, shown as `CFBundleShortVersionString (CFBundleVersion)`)

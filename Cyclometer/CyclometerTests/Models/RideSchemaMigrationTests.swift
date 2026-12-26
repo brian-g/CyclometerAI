@@ -329,11 +329,14 @@ struct RideSchemaMigrationTests {
             let context = ModelContext(container)
             let legacyRide = try #require(context.fetch(FetchDescriptor<Ride>()).first)
             #expect(legacyRide.isHealthWorkoutOwed == false)
+            // #793: nor offered on the unlock.
+            #expect(legacyRide.isHealthWorkoutDeferred == false)
             legacyRide.endedAt = legacyRide.startedAt.addingTimeInterval(4_212)
             try context.save()
 
             let actor = RidePersistenceActor(modelContainer: container)
             #expect(try await actor.ridesOwedHealthWorkout().isEmpty)
+            #expect(try await actor.countRidesDeferredHealthWorkout() == 0)
         }
     }
 

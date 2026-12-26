@@ -47,7 +47,8 @@ final class SettingsSnapshotTests: XCTestCase {
         isSystemLiveActivityEnabled: Bool = true,
         isAutoDimEnabled: Bool = true,
         customCircumferenceDraft: String? = nil,
-        connectedServices: [ConnectedService] = []
+        connectedServices: [ConnectedService] = [],
+        deferredHealthRideCount: Int = 0
     ) -> some View {
         let store = makeStore(
             wheelCircumferenceMM: wheelCircumferenceMM,
@@ -56,7 +57,8 @@ final class SettingsSnapshotTests: XCTestCase {
             isSystemLiveActivityEnabled: isSystemLiveActivityEnabled,
             isAutoDimEnabled: isAutoDimEnabled,
             customCircumferenceDraft: customCircumferenceDraft,
-            connectedServices: connectedServices
+            connectedServices: connectedServices,
+            deferredHealthRideCount: deferredHealthRideCount
         )
         // The app's own stack, so the Accounts row's `NavigationLink(state:)` has its destination
         // and draws as it does in the app (#629). Start Ride is hidden, as before the stack moved.
@@ -84,7 +86,8 @@ final class SettingsSnapshotTests: XCTestCase {
         customCircumferenceDraft: String? = nil,
         restingOverrideDraft: String? = nil,
         maxOverrideDraft: String? = nil,
-        connectedServices: [ConnectedService] = []
+        connectedServices: [ConnectedService] = [],
+        deferredHealthRideCount: Int = 0
     ) -> StoreOf<SettingsFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
@@ -108,6 +111,7 @@ final class SettingsSnapshotTests: XCTestCase {
             // Seeded as well as stubbed: the snapshot doesn't wait for `.task` to read it.
             var state = SettingsFeature.State()
             state.isSystemLiveActivityEnabled = isSystemLiveActivityEnabled
+            state.deferredHealthRideCount = deferredHealthRideCount
             state.customCircumferenceDraft = customCircumferenceDraft
             state.restingOverrideDraft = restingOverrideDraft
             state.maxOverrideDraft = maxOverrideDraft
@@ -123,6 +127,7 @@ final class SettingsSnapshotTests: XCTestCase {
                 $0.bleHRClient = .testValue
                 $0.healthKitClient = .testValue
                 $0.liveActivityClient = liveActivityClient
+                $0.persistenceClient = .mock(deferredHealthRideCount: deferredHealthRideCount)
                 $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
                 $0.continuousClock = TestClock()
                 $0.defaultFileStorage = storage
@@ -221,6 +226,11 @@ final class SettingsSnapshotTests: XCTestCase {
     /// nothing connected (#629) sits below the first screen.
     func testSettingsFullHeight() {
         assertBothSchemes(screen(), named: "fullHeight", on: fullHeightDevice)
+    }
+
+    /// Rides finished while Free wait to be added (#793): the button that ends Accounts.
+    func testSettingsDeferredHealthRides() {
+        assertBothSchemes(screen(deferredHealthRideCount: 3), named: "deferredHealthRides", on: fullHeightDevice)
     }
 
     /// Strava revoked access (#629): the Accounts row reads "Reconnect". Full height, as Accounts

@@ -41,6 +41,8 @@ struct AppEntitlementTests {
             $0.entitlement = .unlocked
             $0.settings.entitlement = .unlocked
             $0.activeRide?.hasFullAccess = true
+            // Asked once the ride is over (#793).
+            $0.isHealthBackfillOfferDue = true
         }
     }
 

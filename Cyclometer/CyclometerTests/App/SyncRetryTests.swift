@@ -99,9 +99,9 @@ struct SyncRetryTests {
     func addToAppleHealthMarksOwed() async {
         let owed = LockIsolated<[Bool]>([])
         let store = makeStore(uploads: LockIsolated(0), clock: TestClock(),
-                              persistenceClient: .mock(onSetHealthWorkoutOwed: { id, isOwed in
+                              persistenceClient: .mock(onSetHealthWorkoutStatus: { id, status in
                                   #expect(id == Self.rideId)
-                                  owed.withValue { $0.append(isOwed) }
+                                  owed.withValue { $0.append(status == .owed) }
                               }))
         store.exhaustivity = .off
         await store.send(.rides(.delegate(.addToAppleHealth(rideId: Self.rideId))))

@@ -41,6 +41,7 @@ struct RideSummaryFeatureTests {
         clock: any Clock<Duration> = TestClock(),
         load: RideSummaryFeature.State.Load = .waiting,
         finalized: Bool? = true,
+        hasFullAccess: Bool = true,
         // On, unlike the S12 default (#748), so the place-name tests reach the geocoder.
         isPlaceNameLookupEnabled: Bool = true,
         seed: (inout AppPreferences) -> Void = { _ in },
@@ -58,6 +59,7 @@ struct RideSummaryFeatureTests {
             var state = RideSummaryFeature.State(rideId: Self.summary.id)
             state.load = load
             state.finalized = finalized
+            state.hasFullAccess = hasFullAccess
             return TestStore(initialState: state) {
                 RideSummaryFeature()
             } withDependencies: {
@@ -705,8 +707,8 @@ struct RideSummaryFeatureTests {
         let store = makeStore(persistenceClient: .mock(), seed: { $0.connectedServices = [Self.strava()] })
 
         #expect(store.state.syncRows == [
-            RideSummaryFeature.SyncRow(destination: .appleHealth, isChosen: true, needsReconnect: false),
-            RideSummaryFeature.SyncRow(destination: .service(.strava), isChosen: false, needsReconnect: false),
+            RideSummaryFeature.SyncRow(destination: .appleHealth, isChosen: true, needsReconnect: false, isLocked: false),
+            RideSummaryFeature.SyncRow(destination: .service(.strava), isChosen: false, needsReconnect: false, isLocked: false),
         ])
     }
 
@@ -736,7 +738,7 @@ struct RideSummaryFeatureTests {
         })
 
         #expect(store.state.syncRows.last == RideSummaryFeature.SyncRow(
-            destination: .service(.strava), isChosen: true, needsReconnect: true
+            destination: .service(.strava), isChosen: true, needsReconnect: true, isLocked: false
         ))
         #expect(store.state.syncChoices == [.appleHealth: true])
     }
@@ -755,6 +757,41 @@ struct RideSummaryFeatureTests {
             $0.syncToggles[.appleHealth] = false
         }
         #expect(store.state.preferences.syncDestinationDefaults.isEmpty)
+    }
+
+    // MARK: Locked while Free (#793)
+
+    @Test("while Free each capsule is locked, opens its own paywall, and is left out of what closing commits",
+          arguments: [(SyncDestination.appleHealth, GatedFeature.appleHealth), (.service(.strava), .services)])
+    func lockedCapsuleOpensPaywall(destination: SyncDestination, feature: GatedFeature) async {
+        // Disconnected too: the lock wins, so a tap never starts a sign-in.
+        let store = makeStore(persistenceClient: .mock(), hasFullAccess: false,
+                              seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] })
+
+        #expect(store.state.syncRows.map(\.isLocked) == [true, true])
+        #expect(store.state.syncChoices.isEmpty)
+        await store.send(.syncDestinationTapped(destination)) {
+            $0.paywall = PaywallFeature.State(feature: feature)
+        }
+    }
+
+    @Test("the unsaved-track alert waits for the paywall to close, since it's shown only once")
+    func unsavedTrackAlertWaitsForPaywall() async {
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track()], rides: [Self.summary]
+        ), hasFullAccess: false)
+        let lost = Self.startedAt.addingTimeInterval(60)...Self.startedAt.addingTimeInterval(95)
+        unsavedTrack(in: store.dependencies).withLock { $0[Self.summary.id] = lost }
+        store.exhaustivity = .off
+
+        await store.send(.syncDestinationTapped(.appleHealth))
+        await load(store)
+        #expect(store.state.load == .loaded)
+        #expect(store.state.alert == nil)
+
+        await store.send(.paywall(.dismiss))
+        #expect(store.state.paywall == nil)
+        #expect(store.state.alert == RideSummaryFeature.unsavedTrackAlert(lost, calendar: Self.calendar))
     }
 
     @Test("tapping a disconnected Strava reconnects it, chooses it, and tells the parent")

@@ -305,6 +305,42 @@ struct RideHealthWorkoutTests {
         #expect(writes.value == 1)
     }
 
+    // MARK: - Owed or deferred (#793)
+
+    @Test("a chosen workout is owed with full access, deferred while Free, and neither when not chosen")
+    func statusFollowsAccess() async {
+        func status(_ entitlements: EntitlementsClient, isChosen: Bool = true) async -> HealthWorkoutStatus {
+            let id = UUID()
+            return await withDependencies {
+                $0.entitlements = entitlements
+                $0.persistenceClient = .mock(rideExportMetadata: [id: RideExportMetadata(title: "", startedAt: Self.start)])
+            } operation: {
+                await RideHealthWorkout.status(rideId: id, isChosen: isChosen)
+            }
+        }
+        #expect(await status(.unlocked) == .owed)
+        #expect(await status(.trial(days: 3)) == .owed)
+        #expect(await status(.free) == .deferred)
+        #expect(await status(.free, isChosen: false) == .none)
+        #expect(await status(.unlocked, isChosen: false) == .none)
+
+        // The trial ran out during the ride: it finishes with what it started with (§3).
+        var ranOutMidRide = EntitlementsClient.free
+        ranOutMidRide.fullAccessAtRideStart = { $0 == Self.start }
+        #expect(await status(ranOutMidRide) == .owed)
+    }
+
+    @Test("while Free, a ride that can't be read is deferred, never written")
+    func unreadableRideIsDeferred() async {
+        let status = await withDependencies {
+            $0.entitlements = .free
+            $0.persistenceClient = .mock()
+        } operation: {
+            await RideHealthWorkout.status(rideId: UUID(), isChosen: true)
+        }
+        #expect(status == .deferred)
+    }
+
     // MARK: - Deleting (#452)
 
     @Test("deleting a ride removes its Health workout first, then the ride")

@@ -33,7 +33,7 @@ struct SpotlightIndexingTests {
         await client.waitForSearchIndex()
         #expect(await sink.rides.isEmpty)
 
-        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, false)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, .none)
         await client.waitForSearchIndex()
         #expect(await sink.rides == [id: "Not yet"])
     }
@@ -57,7 +57,7 @@ struct SpotlightIndexingTests {
         let client = Self.makeClient(sink)
         let id = UUID()
         try await client.createRide(id, Self.start, nil)
-        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, false)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, .none)
 
         try await client.renameRide(id, "Fargo Morning Loop")
         await client.waitForSearchIndex()
@@ -103,7 +103,7 @@ struct SpotlightIndexingTests {
         let client = Self.makeClient(sink)
         let ride = UUID()
         try await client.createRide(ride, Self.start, nil)
-        try await client.finalizeRide(ride, Self.start.addingTimeInterval(3_600), Self.summary(ride), nil, false)
+        try await client.finalizeRide(ride, Self.start.addingTimeInterval(3_600), Self.summary(ride), nil, .none)
         try await client.renameRide(ride, "Kept")
         let inProgress = UUID()
         try await client.createRide(inProgress, Self.start.addingTimeInterval(7_200), nil)

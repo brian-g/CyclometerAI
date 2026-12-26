@@ -59,6 +59,26 @@ struct AppFeature {
         /// The trial and the Lifetime Unlock (Monetization.md §7), from `EntitlementsClient.updates`.
         /// A trial with every day left until the first answer, so nothing locks at launch.
         var entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
+
+        // ── Apple Health backfill on unlock (#793) ───────────────────────────────
+        /// "Add N rides to Apple Health?", for the rides finished while Free (Monetization.md §4.1).
+        @Presents var healthBackfill: AlertState<Action.HealthBackfill>? = nil
+        /// The unlock has landed and the rider hasn't been asked: the last `Reduce` asks once
+        /// nothing is in the alert's way.
+        var isHealthBackfillOfferDue = false
+        /// Rides whose S10 has closed and whose Apple Health choice isn't saved yet. A ride unlocked
+        /// from its own S10 is still deferred until then, and mustn't be counted.
+        var closingSummaryIDs: Set<UUID> = []
+
+        /// The alert can show: a root alert can't over another presentation. A paywall is waited
+        /// for rather than closed, which would cancel the purchase it is finishing.
+        var canOfferHealthBackfill: Bool {
+            hasCheckedForResumableRide && !isRideOrSummaryUp && startSheet == nil
+                && closingSummaryIDs.isEmpty
+                && onboarding == nil && storeReset == nil && healthBackfill == nil
+                && settings.debugPaywall == nil && !hasUnfinishedTabPresentation
+        }
+
         /// A route shared from Strava, waiting on S12.1's connect (#678). Dropped when the rider
         /// leaves S12.1 or changes tab without connecting.
         var pendingSharedStravaRouteID: String? = nil
@@ -191,6 +211,16 @@ struct AppFeature {
         /// What a ride has, decided at its start (Monetization.md §3): sent only when it differs
         /// from the guess the ride started with.
         case rideAccessResolved(rideId: UUID, hasFullAccess: Bool)
+
+        /// How many rides wait to be added to Apple Health, read as the offer comes due (#793).
+        case healthBackfillCounted(Int)
+        case healthBackfill(PresentationAction<HealthBackfill>)
+        /// S10's close has saved the ride's Apple Health choice, or found it can't.
+        case summaryHealthChoiceSaved(UUID)
+
+        enum HealthBackfill: Equatable {
+            case addRides, notNow
+        }
 
         enum StoreReset: Equatable {
             case confirm
@@ -405,7 +435,53 @@ struct AppFeature {
                 state.settings.entitlement = entitlement
                 // A ride only gains features mid-ride (Monetization.md §3): an unlock bought from a
                 // lock applies at once, and an expiry or a refund waits for the next ride.
-                if entitlement.hasFullAccess { state.activeRide?.hasFullAccess = true }
+                // S10's the same, so its Sync To unlocks under the paywall that sold it.
+                if entitlement.hasFullAccess {
+                    state.activeRide?.hasFullAccess = true
+                    state.pendingRideSummary?.hasFullAccess = true
+                    state.rideSummary?.hasFullAccess = true
+                }
+                // The rides finished while Free, offered once per unlock (#793). Every launch reports
+                // the unlock again, which is how one that landed while the app was closed is asked.
+                switch entitlement {
+                case .unlocked:
+                    state.isHealthBackfillOfferDue = !state.preferences.hasAnsweredHealthBackfillOffer
+                case .free:
+                    state.isHealthBackfillOfferDue = false
+                    state.healthBackfill = nil
+                    setHealthBackfillAnswered(false, state)
+                case .trial:
+                    break
+                }
+                return .none
+
+            case .healthBackfillCounted(let count):
+                state.settings.deferredHealthRideCount = count
+                guard count > 0, state.entitlement == .unlocked else { return .none }
+                // Something opened during the count: due again, for when it has closed.
+                guard state.canOfferHealthBackfill else {
+                    state.isHealthBackfillOfferDue = true
+                    return .none
+                }
+                state.closeTabPresentations()
+                state.healthBackfill = .offerHealthBackfill(rideCount: count)
+                return .none
+
+            case .healthBackfill(.presented(let answer)):
+                setHealthBackfillAnswered(true, state)
+                switch answer {
+                case .addRides: return addDeferredRidesToHealth()
+                case .notNow: return .none
+                }
+
+            case .healthBackfill(.dismiss):
+                return .none
+
+            case .settings(.delegate(.addDeferredRidesToHealth)):
+                return addDeferredRidesToHealth()
+
+            case .summaryHealthChoiceSaved(let id):
+                state.closingSummaryIDs.remove(id)
                 return .none
 
             case let .rideAccessResolved(rideId, hasFullAccess):
@@ -549,6 +625,8 @@ struct AppFeature {
                 }
 
             case .activeRide(.delegate(.finished(let rideEnd))):
+                // S10's Sync To locks by what the ride had, not what the app has now (#793).
+                let hasFullAccess = state.activeRide?.hasFullAccess ?? state.entitlement.hasFullAccess
                 state.activeRide = nil
                 state.isDashboardPresented = false
                 // No ride now, so the next pairing scan to close drops what it connected — a
@@ -558,6 +636,7 @@ struct AppFeature {
                 // S10 for the ride just ended (#249). It loads once the save below answers, and
                 // rises once the dashboard has slid away (#365).
                 state.pendingRideSummary = RideSummaryFeature.State(rideId: rideEnd.rideId)
+                state.pendingRideSummary?.hasFullAccess = hasFullAccess
                 // This reducer's effects, not the ride's: `ifLet` cancels the ride's as it is torn
                 // down above, and the save must outlive it. Its answer is announced, so nothing
                 // waiting on it polls the store it is writing to (#725).
@@ -611,7 +690,9 @@ struct AppFeature {
                 let close = SummaryClose(
                     title: summary.titleToSave,
                     notes: summary.notesToSave,
-                    sendsToHealth: choices[.appleHealth] ?? false,
+                    // Locked, it keeps the remembered choice, as the finalize did: the ride is
+                    // deferred, to offer once unlocked (#793).
+                    sendsToHealth: choices[.appleHealth] ?? summary.preferences.isSyncChosen(.appleHealth),
                     sendsToStrava: choices[.service(.strava)] ?? false
                 )
                 // Remembered for the next ride at once, before the ride's finalize can land and
@@ -619,6 +700,7 @@ struct AppFeature {
                 summary.$preferences.withLock {
                     $0.syncDestinationDefaults.merge(choices) { _, chosen in chosen }
                 }
+                state.closingSummaryIDs.insert(id)
                 // A route shared during the ride or on S10 opens now (#678).
                 let held = Self.releaseHeldSharedRoute(&state)
                 // S10 can close before the ride's save answers. Its close then waits for
@@ -937,7 +1019,7 @@ struct AppFeature {
             case .rides(.delegate(.addToAppleHealth(let id))), .routes(.delegate(.addToAppleHealth(let id))):
                 return .run { [persistenceClient] _ in
                     do {
-                        try await persistenceClient.setHealthWorkoutOwed(id, true)
+                        try await persistenceClient.setHealthWorkoutStatus(id, .owed)
                     } catch {
                         // Logged in RidePersistenceActor.
                         return
@@ -1018,6 +1100,46 @@ struct AppFeature {
             }
             return .none
         }
+
+        offerHealthBackfill
+    }
+
+    /// The unlock's question about the rides finished while Free (#793), once whatever was in its
+    /// way has closed: the paywall that sold the unlock, S10, a ride. Last in `body`, where a tab's
+    /// sheet closing is seen. Its own property, alert included, or `body` is too long to
+    /// type-check.
+    private var offerHealthBackfill: some ReducerOf<Self> {
+        Reduce { state, _ in
+            guard state.isHealthBackfillOfferDue, state.canOfferHealthBackfill else { return .none }
+            state.isHealthBackfillOfferDue = false
+            return .run { [persistenceClient] send in
+                // A failed count is logged in RidePersistenceActor, and asked again next launch.
+                guard let count = try? await persistenceClient.countRidesDeferredHealthWorkout() else { return }
+                await send(.healthBackfillCounted(count))
+            }
+        }
+        .ifLet(\.$healthBackfill, action: \.healthBackfill)
+    }
+
+    /// Written only when it changes: every launch while Free would rewrite the preferences file.
+    private func setHealthBackfillAnswered(_ hasAnswered: Bool, _ state: State) {
+        guard state.preferences.hasAnsweredHealthBackfillOffer != hasAnswered else { return }
+        @Shared(.appPreferences) var preferences
+        $preferences.withLock { $0.hasAnsweredHealthBackfillOffer = hasAnswered }
+    }
+
+    /// Add Rides, from the unlock's alert or Settings' row (#793). The rides become owed, and the
+    /// backfill writes them as it does any other. A failed save leaves them deferred, and the row up.
+    private func addDeferredRidesToHealth() -> Effect<Action> {
+        .run { [persistenceClient] send in
+            do {
+                try await persistenceClient.oweDeferredHealthWorkouts()
+            } catch {
+                return // Logged in RidePersistenceActor.
+            }
+            await send(.settings(.deferredHealthRidesCounted(0)))
+            await RideHealthWorkout.backfill()
+        }
     }
 
     /// Puts a ride's dashboard on screen — shared by starting a brand-new ride
@@ -1095,7 +1217,8 @@ struct AppFeature {
         // up — must not replace the sheet, losing its route, or take a scan the one dismissal
         // cannot release.
         //
-        // Nor over S10, a pending S10, onboarding or the store reset's alert (#206). No button
+        // Nor over S10, a pending S10, onboarding, the store reset's alert (#206) or the Health
+        // backfill's (#793). No button
         // reaches the sheet then, but Start Ride's intent can (#525): a sheet at S10's level never
         // shows over another presentation there, leaving `startSheet` set with nothing on screen and
         // the scan held. S10 isn't dismissed for it either, since its Finish Ride is what sends the
@@ -1106,7 +1229,7 @@ struct AppFeature {
         // like S10. No button reaches the sheet with any of them up, so this only acts for an intent.
         guard state.activeRide == nil, state.startSheet == nil,
               state.rideSummary == nil, state.pendingRideSummary == nil, state.onboarding == nil,
-              state.storeReset == nil, !state.hasUnfinishedTabPresentation
+              state.storeReset == nil, state.healthBackfill == nil, !state.hasUnfinishedTabPresentation
         else { return .none }
         state.closeTabPresentations()
         state.startSheet = StartSheetFeature.State(route: route)
@@ -1307,16 +1430,24 @@ struct AppFeature {
             // a name saved before it can be overwritten by the default, or miss the file.
             // Saved whether or not the finalize landed.
             await Self.saveNameAndNotes(id, title: close.title, notes: close.notes, persistenceClient: persistenceClient, send: send)
-            guard finalized else { return }
+            guard finalized else {
+                await send(.summaryHealthChoiceSaved(id))
+                return
+            }
             // After the name and notes: the upload reads them from the ride as it starts.
             if close.sendsToStrava {
                 await send(.syncQueue(.enqueue(rideId: id)))
             }
             do {
-                try await persistenceClient.setHealthWorkoutOwed(id, close.sendsToHealth)
+                // Deferred instead of owed while Free (#793).
+                try await persistenceClient.setHealthWorkoutStatus(
+                    id, await RideHealthWorkout.status(rideId: id, isChosen: close.sendsToHealth)
+                )
+                await send(.summaryHealthChoiceSaved(id))
             } catch {
                 // Logged in RidePersistenceActor. The ride stays as its finalize left it,
                 // so it isn't written here against the rider's row.
+                await send(.summaryHealthChoiceSaved(id))
                 return
             }
             // Writes this ride's workout if it's owed one, and retries any older ride's
@@ -1379,7 +1510,9 @@ struct AppFeature {
         @SharedReader(.appPreferences) var preferences
         try await persistenceClient.finalizeRide(
             pendingEnd.rideId, pendingEnd.endedAt, summary, pendingEnd.gpxFileURL,
-            preferences.isSyncChosen(.appleHealth)
+            await RideHealthWorkout.status(
+                rideId: pendingEnd.rideId, isChosen: preferences.isSyncChosen(.appleHealth)
+            )
         )
         rideEndIntentClient.clear(pendingEnd.rideId)
     }

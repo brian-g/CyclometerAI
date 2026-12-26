@@ -110,9 +110,12 @@ struct RideEnd: Equatable, Sendable {
         // Read now, not at Finish: S10 is already open, and a rider who closes it
         // before this lands has just saved their Apple Health choice (#631).
         @SharedReader(.appPreferences) var preferences
-        let owesHealthWorkout = preferences.isSyncChosen(.appleHealth)
+        // Deferred instead of owed while Free (#793).
+        let healthWorkout = await RideHealthWorkout.status(
+            rideId: rideId, isChosen: preferences.isSyncChosen(.appleHealth)
+        )
         do {
-            try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, owesHealthWorkout)
+            try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, healthWorkout)
             // Only now is the ride durably over. Clearing earlier would
             // discard the one record that survives this write failing. Only
             // this ride's: a leftover's whose close-out failed stays (#583).
