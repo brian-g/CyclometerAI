@@ -21,6 +21,8 @@ struct RideEnd: Equatable, Sendable {
     /// What the finish stats are worked out from, nil when the live ride didn't cover all of
     /// it: `RideFinishStats.backfill` stores them after the finalize instead (#460).
     let finishInputs: FinishInputs?
+    /// What the ride had (Monetization.md §3): its Health workout is owed with it, deferred without.
+    let hasFullAccess: Bool
 
     /// `RideFinishStats.init(elevation:…)`'s arguments, worked out inside the save rather than
     /// on the main actor at the Finish.
@@ -110,9 +112,12 @@ struct RideEnd: Equatable, Sendable {
         // Read now, not at Finish: S10 is already open, and a rider who closes it
         // before this lands has just saved their Apple Health choice (#631).
         @SharedReader(.appPreferences) var preferences
-        let owesHealthWorkout = preferences.isSyncChosen(.appleHealth)
+        // Deferred instead of owed while Free (#793).
+        let healthWorkout = RideHealthWorkout.status(
+            isChosen: preferences.isSyncChosen(.appleHealth), hasFullAccess: end.hasFullAccess
+        )
         do {
-            try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, owesHealthWorkout)
+            try await persistenceClient.finalizeRide(rideId, endedAt, summary, gpxURL, healthWorkout)
             // Only now is the ride durably over. Clearing earlier would
             // discard the one record that survives this write failing. Only
             // this ride's: a leftover's whose close-out failed stays (#583).

@@ -5196,3 +5196,36 @@ Branch `feat/788-paywall-sheet` → PR into `feat/monetization-main`.
   Settings → Debug → Show Paywall; product name "Acme Ride" not "Cyclometer"; AR glasses not listed (no AR support yet).
 - Undoing a test purchase: Xcode → Debug → StoreKit → Manage Transactions → Refund or Delete. No in-app control.
 - Not covered by tests: the live `displayPrice` / `restore` StoreKit glue (`Sources.live`); Brian's sim run covers them.
+
+---
+
+## #793 — Apple Health deferral and unlock backfill (2026-12-26)
+
+Branch `feat/793-health-deferral` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] Schema 1.1.10 `Ride.isHealthWorkoutDeferred`; `HealthWorkoutStatus` (none, owed, deferred) replaces the Bool on
+      `finalizeRide` and `setHealthWorkoutOwed`; count and owe-all calls on `PersistenceClient`
+- [x] `RideHealthWorkout.status`: owed or deferred, for the ride-end save, the launch close-out and S10's close
+- [x] `AppFeature`: the offer on unlock, asked once (`AppPreferences.hasAnsweredHealthBackfillOffer`), after the
+      paywall, a ride or S10 has closed
+- [x] Settings → Accounts: Add N Rides to Apple Health, only with full access (Brian)
+- [x] DataModel, Monetization, UX, TCA; S15's capsules added to #667 (Brian)
+- [x] S10 Sync To locked while Free (from #667, at Brian's ask): lock + clear bordered capsule, tap opens the paywall,
+      nothing queued
+- [x] Brian runs it on the simulator ("verified", 2026-12-26)
+- [x] Tests, then the full suite: 4,129 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures
+
+### Review
+
+- New suite `HealthBackfillOfferTests`; added cases in `PersistenceClientTests`, `RideHealthWorkoutTests`,
+  `RideSummaryPresentationTests`, `RideSummaryFeatureTests`, `RideSchemaMigrationTests`; two snapshots (Settings row,
+  S10 Sync To locked), light + dark, on the test simulator.
+- A ride begun in the trial that runs out mid-ride is owed, not deferred, and its S10 stays unlocked.
+- Known limit: with Workouts sharing off in Health, added rides stay owed until it's allowed, as before (#277).
+- Still in #667: S15's capsules and S14's Sync swipe.
+- `/code-review` fixes: the offer waits for a tab's sheet or alert instead of closing it, and for a delete in flight;
+  Start Ride replaces it; the ride's own access decides owed or deferred, so a Finish's save never waits on
+  StoreKit; a workout written later carries the calories stored at the finish.
+- After the fixes: 4,135 passed, 1 failed (`testRideDashboardBanner`: glass flake, #666; its suite passes alone).

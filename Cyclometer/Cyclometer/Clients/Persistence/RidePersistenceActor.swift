@@ -50,11 +50,12 @@ actor RidePersistenceActor {
     /// is logically one atomic write, not the two independent round trips an earlier
     /// version of this actor required to avoid two contexts racing on the same row.
     ///
-    /// `owesHealthWorkout` is the rider's remembered Sync To choice for Apple Health (#631), and
-    /// always false for a launch close-out with no ride-end marker (#606): its end is the
-    /// relaunch, so it is never owed a workout, not even between two writes.
+    /// `healthWorkout` follows the rider's remembered Sync To choice for Apple Health (#631) and
+    /// the app's access (`RideHealthWorkout.status`, #793). Always `.none` for a launch close-out
+    /// with no ride-end marker (#606): its end is the relaunch, so it is never owed a workout, not
+    /// even between two writes.
     func finalizeRide(
-        id: UUID, endedAt: Date, summary: RideSummaryUpdate, gpxFileURL: URL?, owesHealthWorkout: Bool
+        id: UUID, endedAt: Date, summary: RideSummaryUpdate, gpxFileURL: URL?, healthWorkout: HealthWorkoutStatus
     ) throws {
         try savingChanges("finalizeRide", id: id, context: modelContext) {
             let ride = try fetchRide(id: id)
@@ -62,9 +63,9 @@ actor RidePersistenceActor {
             ride.endedAt = endedAt
             ride.recordingState = .ended
             ride.gpxFileURL = gpxFileURL
-            // Durably over, so owed its Apple Health workout (#277) if the rider's remembered
-            // Sync To choice says so (#631). In the same write, so a kill right after follows it.
-            ride.isHealthWorkoutOwed = owesHealthWorkout
+            // Durably over, so its Apple Health workout is owed (#277), deferred while Free (#793)
+            // or neither. In the same write, so a kill right after follows it.
+            write(healthWorkout, to: ride)
             // The live finish's ascent, descent and energy (#460). Without them — a close-out,
             // or a resume whose saved track hadn't come back — the ride is owed them from its
             // saved track instead (`RideFinishStats.backfill`).
@@ -139,7 +140,8 @@ actor RidePersistenceActor {
                         startedAt: ride.startedAt,
                         endedAt: endedAt,
                         distanceMeters: ride.distanceMeters,
-                        movingSeconds: ride.durationSeconds
+                        movingSeconds: ride.durationSeconds,
+                        activeKilocalories: ride.activeKilocalories
                     )
                 }
             }
@@ -181,15 +183,51 @@ actor RidePersistenceActor {
     /// The ride's workout is done with, written or skipped as a duplicate (#277).
     func settleHealthWorkout(id: UUID) throws {
         try savingChanges("settleHealthWorkout", id: id, context: modelContext) {
-            try fetchRide(id: id).isHealthWorkoutOwed = false
+            write(.none, to: try fetchRide(id: id))
         }
     }
 
-    /// S10's Apple Health row as the rider left it when the sheet closed (#631).
-    func setHealthWorkoutOwed(id: UUID, owed: Bool) throws {
-        try savingChanges("setHealthWorkoutOwed", id: id, context: modelContext) {
-            try fetchRide(id: id).isHealthWorkoutOwed = owed
+    /// S10's Apple Health row as the rider left it when the sheet closed (#631), or S15's capsule
+    /// (#632).
+    func setHealthWorkoutStatus(id: UUID, status: HealthWorkoutStatus) throws {
+        try savingChanges("setHealthWorkoutStatus", id: id, context: modelContext) {
+            write(status, to: try fetchRide(id: id))
         }
+    }
+
+    /// How many finished rides wait for the rider to add them to Apple Health (#793).
+    func countRidesDeferredHealthWorkout() throws -> Int {
+        do {
+            return try modelContext.fetchCount(Self.deferredHealthWorkouts)
+        } catch {
+            logger.error("countRidesDeferredHealthWorkout failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
+    /// Moves every deferred ride to owed in one save (#793), for `RideHealthWorkout.backfill` to
+    /// write. A failed save is rolled back, so the rides stay deferred rather than being moved by
+    /// whatever saves next.
+    func oweDeferredHealthWorkouts() throws {
+        do {
+            for ride in try modelContext.fetch(Self.deferredHealthWorkouts) { write(.owed, to: ride) }
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            logger.error("oweDeferredHealthWorkouts failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
+    /// Filters on `endedAt != nil` for the enum-predicate reason given on `fetchResumableRide`.
+    private static var deferredHealthWorkouts: FetchDescriptor<Ride> {
+        FetchDescriptor(predicate: #Predicate { $0.endedAt != nil && $0.isHealthWorkoutDeferred })
+    }
+
+    /// The only writer of the two columns, so a ride is never both owed and deferred.
+    private func write(_ status: HealthWorkoutStatus, to ride: Ride) {
+        ride.isHealthWorkoutOwed = status == .owed
+        ride.isHealthWorkoutDeferred = status == .deferred
     }
 
     /// Finished rides' sync records that still have work to do, oldest ride first, so the queue

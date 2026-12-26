@@ -119,6 +119,10 @@ final class Ride {
     // default is what migration gives rides that ended before this existed, so they are not
     // owed: the ones since #250 already have their workout.
     var isHealthWorkoutOwed: Bool = false
+    // Finished while Free with Apple Health chosen (#793, Monetization.md §4.1): not written, but
+    // offered once the rider unlocks, which moves it to owed. Never set along with owed
+    // (`HealthWorkoutStatus`). Migration gives older rides false.
+    var isHealthWorkoutDeferred: Bool = false
 
     // MARK: - Sync Status
     // Per-service sync tracking. Written by SyncQueueFeature (TCA.md §4.15) as uploads run.

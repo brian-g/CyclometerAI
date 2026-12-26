@@ -1,5 +1,15 @@
 import Foundation
 
+extension SyncDestination {
+    /// What locks it while Free, and so the paywall's headline.
+    var gatedFeature: GatedFeature {
+        switch self {
+        case .appleHealth: .appleHealth
+        case .service: .services
+        }
+    }
+}
+
 /// What the paywall says for each locked feature (Monetization.md §5, UX.md §S23). Factual, radar
 /// included: no safety fear in the copy.
 extension GatedFeature {

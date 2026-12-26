@@ -241,7 +241,7 @@ struct StoreLoadRecoveryTests {
                 rideId: rideId, recordingState: .ended,
                 durationSeconds: 600, distanceMeters: 4_200, averageSpeedMPS: 7, maxSpeedMPS: 9
             )
-            try await client.finalizeRide(rideId, start.addingTimeInterval(600), summary, export, true)
+            try await client.finalizeRide(rideId, start.addingTimeInterval(600), summary, export, .owed)
             #expect(try await client.fetchRides().map(\.id) == [rideId])
 
             // Its row dies with the stand-in, so its export is retained by name.
@@ -277,7 +277,7 @@ struct StoreLoadRecoveryTests {
                     rideId: rideId, recordingState: .ended,
                     durationSeconds: 600, distanceMeters: 4_200, averageSpeedMPS: 7, maxSpeedMPS: 9
                 )
-                try await client.finalizeRide(rideId, start.addingTimeInterval(600), summary, nil, true)
+                try await client.finalizeRide(rideId, start.addingTimeInterval(600), summary, nil, .owed)
             }
             // Only the ride recorded since launch has points on the stand-in.
             try await client.flushTrackPoints([TrackPointDTO(
@@ -354,7 +354,7 @@ struct StoreLoadRecoveryTests {
             let summary = RideSummaryUpdate(
                 rideId: rideId, durationSeconds: 60, distanceMeters: 400, averageSpeedMPS: 6.7, maxSpeedMPS: 8
             )
-            try await client.finalizeRide(rideId, start.addingTimeInterval(60), summary, nil, false)
+            try await client.finalizeRide(rideId, start.addingTimeInterval(60), summary, nil, .none)
             await client.waitForSearchIndex()
             #expect(await sink.rides.keys.contains(rideId))
 

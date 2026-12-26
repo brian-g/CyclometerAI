@@ -810,7 +810,8 @@ struct ActiveRideFeature {
                     rideId: state.rideId,
                     endedAt: date.now,
                     summary: makeRideSummaryUpdate(from: state),
-                    finishInputs: finishInputs(from: state)
+                    finishInputs: finishInputs(from: state),
+                    hasFullAccess: state.hasFullAccess
                 )
                 // State is mutated here, synchronously, rather than through child actions:
                 // `AppFeature` tears the ride down on the delegate below, so an action sent to

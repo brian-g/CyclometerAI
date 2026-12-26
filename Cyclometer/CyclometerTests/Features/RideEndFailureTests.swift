@@ -209,7 +209,7 @@ struct RideEndFailureTests {
             $0 = store.dependencies
         } operation: {
             @Dependency(\.persistenceClient) var persistenceClient
-            try? await persistenceClient.setHealthWorkoutOwed(rideId, sendsToHealth)
+            try? await persistenceClient.setHealthWorkoutStatus(rideId, sendsToHealth ? .owed : .none)
             await RideHealthWorkout.backfill()
         }
     }

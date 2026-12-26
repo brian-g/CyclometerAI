@@ -112,7 +112,7 @@ struct RideControlCommandTests {
         _ recordingState: RideRecordingState?,
         isAutoPaused: Bool = false,
         isDashboardPresented: Bool = true,
-        onFinalizeRide: @escaping @Sendable (UUID, Date, RideSummaryUpdate, URL?, Bool) -> Void = { _, _, _, _, _ in }
+        onFinalizeRide: @escaping @Sendable (UUID, Date, RideSummaryUpdate, URL?, HealthWorkoutStatus) -> Void = { _, _, _, _, _ in }
     ) -> TestStoreOf<AppFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {

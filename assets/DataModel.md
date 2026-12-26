@@ -1,7 +1,8 @@
 # Cyclometer — Data Model Specification
 **Version:** 1.4
 **Date:** 2026-05-21
-**Updated:** 2026-12-11 (#706) — §3.10: `Route.startLatitude` and `startLongitude`, the polyline's first point, so S19 and S05.2 order the library by distance to each start without decoding a polyline. Optional; `backfillRouteStarts` fills in routes imported before them. §9 adds 1.3.2.  
+**Updated:** 2026-12-26 (#793) — §3.1 and §9: `isHealthWorkoutDeferred` built (schema 1.1.10), written with `isHealthWorkoutOwed` from one `HealthWorkoutStatus`.  
+**Previously:** 2026-12-11 (#706) — §3.10: `Route.startLatitude` and `startLongitude`, the polyline's first point, so S19 and S05.2 order the library by distance to each start without decoding a polyline. Optional; `backfillRouteStarts` fills in routes imported before them. §9 adds 1.3.2.  
 **Previously:** 2026-11-28 (#633) — §3.8.1: S15 reads and writes the ride's efforts (`Ride.stravaSegmentCache`, `PersistenceClient.fetchStravaSegments` / `saveStravaSegments`); a read ignores efforts past seven days, and `purgeStravaCaches(fetchedBefore:)` is the sweep. S15 leaves out efforts with `isHidden`. `bestElapsedSeconds` and `bestDate` are removed: S15 shows no best time (#633). Older cached JSON still decodes, as the extra keys are ignored. A write replaces bytes this build can't read, unlike the rider's own JSON columns: the data is Strava's, and Strava answers again. No schema change.  
 **Previously:** 2026-11-26 (#630) — §3.1: `Ride.isSyncOwed: Bool = false`, true while any sync record is pending, uploading or processing, so the upload queue finds them with a predicate; `RideSyncRecord.remoteUploadId`, the upload id a `processing` record resumes polling. `SyncStatus.isOwed`. §9 adds 1.3.1.  
 **Previously:** 2026-11-25 (#629) — §3.8 `ConnectedService` loses `accountDisplayName`: S12.1 fetches the athlete's name each time it appears. Old records still decode. No schema change.  
@@ -223,8 +224,9 @@ final class Ride {
     // migration gives rides that ended before this existed, so they are not owed: the ones since
     // #250 already have their workout.
     var isHealthWorkoutOwed: Bool = false
-    // M12 Monetization: finished while Free with the Apple Health choice on, so no workout was
-    // written; offered for backfill on unlock
+    // Finished while Free with the Apple Health choice on (#793), so no workout was written;
+    // offered for backfill on unlock. Never set along with isHealthWorkoutOwed: both are written
+    // together from HealthWorkoutStatus (none, owed, deferred).
     var isHealthWorkoutDeferred: Bool = false
 
     // MARK: - Sync Status
@@ -1397,7 +1399,7 @@ zone 1 rather than dividing by zero — unreachable through validation, but the 
 | 1.1.7 (MVP — #460) | Add `Ride.ascentMeters`, `descentMeters` and `activeKilocalories`, all optional, and `isFinishStatsOwed: Bool = true` at the declaration, so inferred lightweight migration gives every older ride `true` (#186). `RideFinishStats.backfill` then works each one out once at launch: ascent and descent from the saved track through `ElevationTracker.Seed`, calories from the saved track and Health's body mass at that moment. `RideSchemaMigrationTests` covers an older store |
 | 1.1.8 (MVP — #536) | Add `Ride.calorieSeriesData: Data?`, optional, so inferred lightweight migration adds it as nil (#186 doesn't apply). The rides #460's backfill still owes get a series when it stores their stats; a ride that already has its stats stored keeps no series, and S15 hides its Active Calories section. `RideSchemaMigrationTests` covers an older store |
 | 1.1.9 (MVP — #537) | Add `Ride.pausesData: Data?`, optional, so inferred lightweight migration adds it as nil and a ride recorded before it reads as having no pauses (#186 doesn't apply). `RideSchemaMigrationTests` covers it |
-| 1.1.10 (M12 — Monetization) | Add `Ride.isHealthWorkoutDeferred: Bool = false`, set by `finalizeRide` instead of `isHealthWorkoutOwed` while the app is Free, and moved to owed when the rider accepts the unlock's backfill prompt (Monetization.md §4.1). Inferred lightweight migration gives older rides false |
+| 1.1.10 (M12 — #793) | Add `Ride.isHealthWorkoutDeferred: Bool = false`, set by `finalizeRide` instead of `isHealthWorkoutOwed` while the app is Free, and moved to owed when the rider accepts the unlock's backfill prompt (Monetization.md §4.1). Inferred lightweight migration gives older rides false. `RideSchemaMigrationTests` covers it |
 | 1.2 (Phase 2 — Bikes) | Add Bike @Model (§3.9) — no Wheelset entity. Add `wheelCircumferenceMM` + `isAutoCalibrated` to PairedSensor and move the value there from the AppPreferences document's top level. Re-key PairedSensor from role to (bike, role), migrating existing records onto a default Bike; leave heart-rate sensors rider-scoped. **None of the PairedSensor work is a schema stage** — since #67 it is a nested `Codable` value, so this is a one-shot read-then-write at launch plus a decode shim. Add `Bike.stravaGearID`, `Ride.bike` and the `Ride.bikeName` snapshot |
 | 1.3 (Phase 2 — Strava) | Add `Ride.stravaSegmentEffortsData`, `Ride.stravaSegmentsFetchedAt`, `Route.stravaRouteID`, `Route.stravaSegmentsData` and `Route.stravaSegmentsFetchedAt`, all optional, so inferred lightweight migration applies; `SyncStatus` gains `processing`. ConnectedService and the sync defaults are AppPreferences document fields (§3.8), not a schema stage. Built in #628; `RideSchemaMigrationTests` and `RouteSchemaMigrationTests` open an older store with the new columns nil, and `AppPreferencesTests` decodes a document without the new keys |
 | 1.3.1 (Phase 2 — #630) | Add `Ride.isSyncOwed: Bool = false` at the declaration, so inferred lightweight migration gives older rides false (#186): none has a sync record. `RideSyncRecord.remoteUploadId` is a field of the JSON column, optional, and needs no stage. `RideSchemaMigrationTests` covers it |
