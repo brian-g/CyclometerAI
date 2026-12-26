@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-25 — §S23 Paywall (#788): new. The unlock prompt every locked feature opens: the trigger's headline, the other features (AR glasses not listed), "Unlock Acme Ride — <App Store price> once", "No subscription. Yours forever." and Restore Purchase. An unlock closes it; a cancel, a pending purchase or a failure leaves it open. No Sketch frame: this section is the record.  
 **Updated:** 2026-12-19 — §W4 and §W5 (#766): the watermarks no longer give most of their height to zone 1. Each starts where Z1 is as tall as an average of Z2–Z4, and keeps its top (max HR; 150 rpm). A reading off the scale is drawn at its edge, so coasting still drops to the bottom. The sheets' charts keep their full axes.  
 **Updated:** 2026-12-18 — §S12 defaults (#748): Auto-dim and Place Names start off, Resume When Moving starts on. Auto-pause and Show Live Activity stay on. A rider who has already saved settings keeps their own values.  
 **Updated:** 2026-12-18 — §S12's Zones rows (#746): each zone's segment is as wide as the zone, not a fifth of the bar. A narrow zone is at least 4 pt; Sprint is as wide as Zone 4; crowded labels move apart.  
@@ -145,6 +146,7 @@ All design artifacts are in `assets/design/`. These files are the source of trut
 | [S18](#s18-ar-hud-configuration) | AR HUD Configuration | Phase 3 | Stub |
 | [S19](#s19-route-management) | Route Management | M8 | Stub |
 | [S20](#s20-route-detail) | Route Detail | M8 | Stub |
+| [S23](#s23-paywall) | Paywall | M12 | Complete |
 
 ---
 
@@ -1230,7 +1232,7 @@ A full-height sheet titled **Finish Ride**, presented when the rider confirms Fi
 - **Strava** uploads on Finish Ride, so the name and description edited above go with it. The upload runs in the app, not the sheet: closing S10 never cancels it
 - **Apple Health** is written on Finish Ride, with the services, and only when its row is on (below). Not automatic: once a ride can also go to Strava, an automatic Health write duplicates it — Strava's app imports Health workouts, so the ride could land on Strava twice, and Strava's own workout could come back into Fitness beside this one. Health is a destination the rider picks, like any service
 - Progress and failures are on the ride's S15 Synced To row and S14's Sync swipe, not here: S10 is gone by the time an upload finishes
-- **Locked** (assets/Monetization.md §4, §5; not built: #667): with the trial over and no Lifetime Unlock, Apple Health and every service row show a lock icon in place of the toggle, and nothing is written or uploaded. Tapping a locked row opens the paywall with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). The rows read `EntitlementsClient`, never dates or StoreKit
+- **Locked** (assets/Monetization.md §4, §5; not built: #667): with the trial over and no Lifetime Unlock, Apple Health and every service row show a lock icon in place of the toggle, and nothing is written or uploaded. Tapping a locked row opens the paywall (§S23) with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). The rows read `EntitlementsClient`, never dates or StoreKit
 
 The sheet specified before this revision, kept for its row details:
 
@@ -1838,6 +1840,59 @@ Apple Watch and CarPlay, as built (#712, the `.small` family; no Sketch frame):
 - **Bottom row:** elapsed time on the left, distance on the right, in `.body` medium with monospaced digits, stepping down to `.subheadline` then `.footnote` when a long metric ride or a larger text size doesn't fit, rather than cutting either value. Text size stops growing at XXX Large (`cyCaptionMax`), digits included, since the tile can't grow (#712 review). There, a 9 h+ metric ride is wider than any text style allows, so the footnote step may shrink to 70% rather than cut; distance's unit is footnote `textSecondary`, matching speed's. D-DIN's smallest hero is too tall for a second row in the tile.
 - **Stale:** values dim to `textSecondary`, with no room for "Reconnecting…" (VoiceOver says it). A Watch out of the phone's range, which gets no updates, dims the same way.
 - **CarPlay:** draws the same `.small` view; a view can't tell it from the Watch. The Mac menu bar keeps the island's views.
+
+---
+
+## S23 — Paywall
+
+**Phase:** M12  
+**Purpose:** The one unlock prompt. It opens only when the rider reaches for a locked feature, never at launch (assets/Monetization.md §5).  
+
+No Sketch frame: this section is the record (Brian, #788). As built: `Features/Paywall/` (`PaywallFeature`, `PaywallView`, `GatedFeature+Paywall`).
+
+### Layout
+
+A sheet at the large detent, closed with the standard close button (§Sheet standards).
+
+- **Hero:** the trigger's SF Symbol, `largeTitle` at large scale, `cyPrimary`; under it the headline, `title` bold, centred.
+- **ALSO INCLUDED:** `subheadline` semibold, all caps, `textSecondary`. Then one row for each other feature, AR glasses excepted (below): symbol (`cyPrimary`, in one column) and title (`body`). It scrolls at large text sizes.
+- **Pinned at the bottom**, so it stays in reach at any text size:
+  - **"Unlock Acme Ride — $9.99 once"**: full width, `glassProminent`, `cyPrimary`, large. The price is the App Store's `displayPrice` for the rider's storefront, never a written-in one. Until it loads the button reads "Unlock Acme Ride" with a spinner and is disabled.
+  - "No subscription. Yours forever.", `footnote`, `textSecondary`.
+  - When the price can't load (offline, or the product isn't live): "Can't reach the App Store." and a **Try Again** link. The button stays disabled.
+  - **Restore Purchase**: a plain link, `subheadline` (Apple requires it for a non-consumable).
+
+The product name is "Acme Ride", what riders see everywhere else, not §5's "Cyclometer" (Brian, #788).
+
+### Headlines and rows
+
+| Trigger (`GatedFeature`) | Headline | Its row elsewhere | Symbol |
+|---|---|---|---|
+| `extraSensors` | Use more than 3 sensors | Unlimited sensors | `sensor.tag.radiowaves.forward` |
+| `extraDashboardPages` | Build more dashboard pages | More dashboard pages | `rectangle.stack` |
+| `radar` | Radar alerts on your dashboard | Radar alerts | `dot.radiowaves.forward` |
+| `arGlasses` | Ride data in your glasses | — (not listed) | `eyeglasses` |
+| `weather` | Live weather on your ride | Live weather | `cloud.sun.fill` |
+| `appleHealth` | Save rides to Apple Health | Apple Health workouts | `heart.fill` |
+| `services` | Send rides to Strava and more | Strava and more | `arrow.up.forward.app` |
+
+The rows keep this order, without the trigger's. AR glasses have no row: the app doesn't drive any yet (§S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Their headline stays for the gate's own trigger. Radar's copy stays factual, with no safety fear.
+
+### Outcomes
+
+While a purchase or restore is in flight, both buttons are disabled and the active one shows a spinner.
+
+- **Purchase unlocks:** the sheet closes.
+- **Cancelled:** the sheet stays open, and nothing is said.
+- **Pending** (Ask to Buy, Strong Customer Authentication): stays open, with "Waiting for approval. Acme Ride unlocks when it's approved." under the tagline.
+- **Failed:** alert "Purchase Didn't Go Through" / "You haven't been charged. Try again in a moment."
+- **Restore finds the unlock:** the sheet closes.
+- **Restore finds nothing:** alert "No Purchase Found" / "This Apple Account hasn't unlocked Acme Ride."
+- **Restore cancelled at sign-in:** nothing is said.
+- **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
+- **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
+
+Each gate opens the sheet from its own trigger (#790–#793, #667). Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

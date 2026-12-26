@@ -94,12 +94,12 @@ Show the unlock prompt only when the rider reaches for a locked feature. No payw
 Every paywall shows:
 - What this specific tap unlocks (headline above)
 - A short list of everything else included
-- **"Unlock Cyclometer — $9.99 once"** (localized price from StoreKit)
+- **"Unlock Acme Ride — $9.99 once"** (localized price from StoreKit; the rider-facing name, #788)
 - "No subscription. Yours forever."
 - **Restore Purchase** link (required by Apple for non-consumables)
 - A close button
 
-Radar copy stays factual, not fear-based.
+Radar copy stays factual, not fear-based. Layout and outcomes: UX.md §S23.
 
 ---
 
@@ -130,6 +130,7 @@ struct EntitlementsClient {
     var updates: @Sendable () -> AsyncStream<EntitlementState>
     var purchase: @Sendable () async throws -> PurchaseResult
     var restore: @Sendable () async throws -> Void
+    var displayPrice: @Sendable () async throws -> String   // the paywall's localized price (#788)
     var recordFirstRide: @Sendable (Date) async -> Void
 }
 

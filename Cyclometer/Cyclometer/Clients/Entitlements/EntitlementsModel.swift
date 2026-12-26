@@ -13,7 +13,10 @@ actor EntitlementsModel {
         /// A verified, unrevoked Lifetime Unlock, bought or family-shared.
         var isUnlocked: @Sendable () async -> Bool
         var purchase: @Sendable () async throws -> PurchaseResult
+        /// A sign-in the rider cancels throws `CancellationError`.
         var restore: @Sendable () async throws -> Void
+        /// The Lifetime Unlock's price, as the App Store gives it for the rider's storefront.
+        var displayPrice: @Sendable () async throws -> String
         /// The app's original purchase date, in production only: sandbox and Xcode builds report a
         /// fixed 2013 date, which would expire every tester and developer with rides on the spot.
         var originalPurchaseDate: @Sendable () async -> Date?
@@ -86,6 +89,10 @@ actor EntitlementsModel {
         await publish()
     }
 
+    nonisolated func displayPrice() async throws -> String {
+        try await sources.displayPrice()
+    }
+
     func debugSetTrialDay(_ day: Int?) async {
         await settleFallback()
         sources.trialStart.write(day.map {
@@ -146,9 +153,13 @@ actor EntitlementsModel {
     /// phone. The date is written, so the next ride can't start a fresh trial over it.
     private func adoptFallbackIfNeeded() async {
         guard sources.trialStart.read() == nil else { return }
+        // History first: it's local and answers at launch, while the purchase date can wait on the
+        // App Store. Read after it, a first ride saved meanwhile would count as history, and an old
+        // install would adopt its purchase date over that ride's own trial.
+        let hasRideHistory = await sources.hasRideHistory()
         guard let start = TrialClock.fallbackStart(
             originalPurchaseDate: await sources.originalPurchaseDate(),
-            hasRideHistory: await sources.hasRideHistory(),
+            hasRideHistory: hasRideHistory,
             now: sources.now(),
             calendar: sources.calendar
         ), sources.trialStart.read() == nil else { return }
@@ -173,23 +184,34 @@ extension EntitlementsModel.Sources {
                 return false
             },
             purchase: {
-                guard let product = try await Product.products(for: [EntitlementsClient.productID]).first
-                else { throw EntitlementsError.productUnavailable }
-                switch try await product.purchase() {
-                case .success(let verification):
-                    // An unverified transaction throws: it unlocks nothing.
-                    let transaction = try verification.payloadValue
-                    await transaction.finish()
-                    return .unlocked
-                case .pending:
-                    return .pending
-                case .userCancelled:
-                    return .cancelled
-                @unknown default:
+                // Should a sign-in the rider cancels throw instead of returning `.userCancelled`, it's
+                // still a cancel, never the paywall's failure alert. Restore maps it the same way.
+                do {
+                    switch try await lifetimeProduct().purchase() {
+                    case .success(let verification):
+                        // An unverified transaction throws: it unlocks nothing.
+                        let transaction = try verification.payloadValue
+                        await transaction.finish()
+                        return .unlocked
+                    case .pending:
+                        return .pending
+                    case .userCancelled:
+                        return .cancelled
+                    @unknown default:
+                        return .cancelled
+                    }
+                } catch StoreKitError.userCancelled {
                     return .cancelled
                 }
             },
-            restore: { try await AppStore.sync() },
+            restore: {
+                do {
+                    try await AppStore.sync()
+                } catch StoreKitError.userCancelled {
+                    throw CancellationError()
+                }
+            },
+            displayPrice: { try await lifetimeProduct().displayPrice },
             originalPurchaseDate: {
                 guard case .verified(let appTransaction)? = try? await AppTransaction.shared,
                       appTransaction.environment == .production
@@ -204,6 +226,12 @@ extension EntitlementsModel.Sources {
             now: { Date() },
             calendar: .autoupdatingCurrent
         )
+    }
+
+    private static func lifetimeProduct() async throws -> Product {
+        guard let product = try await Product.products(for: [EntitlementsClient.productID]).first
+        else { throw EntitlementsError.productUnavailable }
+        return product
     }
 
     /// Transactions (each finished once heard), KVS changes from iCloud, and the day turning.
