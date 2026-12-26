@@ -28,6 +28,12 @@ extension RideRoutePath.State {
         return route.summary.id
     }
 
+    /// An S20 on one of Strava's routes, which the unlock includes (#667).
+    var isStravaRoute: Bool {
+        guard case let .route(route) = self else { return false }
+        return route.summary.isStravaRoute
+    }
+
     var hasUnfinishedPresentation: Bool {
         guard case let .ride(ride) = self else { return false }
         return ride.hasUnfinishedPresentation
@@ -56,6 +62,11 @@ extension RideRoutePath.State {
 extension StackState<RideRoutePath.State> {
     /// A screen on the stack holds a presentation an outside one mustn't close (#691).
     var hasUnfinishedPresentation: Bool { contains { $0.hasUnfinishedPresentation } }
+
+    /// Closes the first S20 on a Strava route, and whatever was pushed above it (#667).
+    mutating func closeStravaRoutes() {
+        if let index = firstIndex(where: \.isStravaRoute) { removeSubrange(index...) }
+    }
 
     /// Closes what every screen on the stack has presented (#691). S20's alert goes as its OK
     /// takes it: with S20, and whatever was pushed above it.

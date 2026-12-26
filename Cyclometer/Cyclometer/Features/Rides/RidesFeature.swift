@@ -73,6 +73,13 @@ struct RidesFeature {
             path.removeAll()
         }
 
+        /// The trial ended (#667): Strava's routes close, as their tab hides. Not under an Edit sheet
+        /// holding changes, which closing would drop unasked (#691).
+        mutating func closeStravaRoutes() {
+            guard !hasUnfinishedPresentation else { return }
+            path.closeStravaRoutes()
+        }
+
         /// Shows `ride` in the detail column, over nothing (#747): a row, or Open Ride. Not over
         /// S15's Edit holding changes, which replacing would drop unasked (#691): Open Ride pushes
         /// the ride beneath that sheet instead, unless it's the screen on top already.

@@ -5246,7 +5246,7 @@ Branch `feat/667-services-locked` → PR into `feat/monetization-main`.
 - [x] Queued uploads finish after the trial ends (Brian), so `SyncQueueFeature` has no gate
 - [x] UX, Monetization, TCA
 - [x] Brian runs it on the simulator ("verified", 2026-12-26)
-- [x] Tests, then the full suite: 4,173 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures
+- [x] Tests, then the full suite: 4,180 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures
 
 ### Review
 
@@ -5254,4 +5254,6 @@ Branch `feat/667-services-locked` → PR into `feat/monetization-main`.
   queue; one new snapshot (S15's locked row), light + dark.
 - Wider than the issue: Strava's routes and segments. Narrower: a queued upload finishes after the trial.
 - A shared Strava route is dropped while Free under the Start Sheet or a sheet with unsaved edits.
+- `/code-review` of #801 raised six findings, all fixed but one part: a Strava route already in the Start Sheet
+  as the trial ends stays usable for that ride.
 - The first full run ended with an incomplete result bundle and no app crash; the rerun passed.

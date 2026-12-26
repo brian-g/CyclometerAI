@@ -188,6 +188,9 @@ struct RideDetailFeature {
             liveSyncRecords.record(for: summary.id, stored: stats?.stravaRecord)
         }
 
+        /// Health hasn't said yet whether the ride is there. Read only for a ride with an end.
+        var isHealthPresencePending: Bool { healthPresence == nil && stats?.endedAt != nil }
+
         /// S15's Synced To row (#632, UX §S15), nil while it isn't shown: for a ride sent anywhere,
         /// or one never sent while Strava is connected. Not before the stats: they carry the record.
         var syncedTo: SyncedTo? {
@@ -197,7 +200,7 @@ struct RideDetailFeature {
             let offersStrava = record != nil || preferences.stravaAccount != nil
             guard inHealth || record != nil || offersStrava else { return nil }
             let isFree = !entitlement.hasFullAccess
-            var capsules = [SyncedTo.Capsule(destination: .appleHealth, isSent: inHealth, isLocked: isFree && !inHealth)]
+            var capsules = [SyncedTo.Capsule(destination: .appleHealth, isSent: inHealth, isLocked: isFree && !inHealth && !isHealthPresencePending)]
             if offersStrava {
                 // Filled from the moment it's queued: S15 shows no progress, S12.1 does.
                 let isSent = record.map { $0.status != .failed } ?? false
@@ -256,6 +259,8 @@ struct RideDetailFeature {
         case weatherNarrativeWritten(String)
         case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
         case healthPresenceLoaded(HealthWorkoutPresence)
+        /// The rides finished while Free were just added to Health (#793), so it's asked again.
+        case healthWorkoutsAdded
         /// A Synced To capsule (#632): an unfilled one sends the ride there at once, a filled one
         /// opens it, a locked one opens the paywall.
         case syncedToTapped(SyncDestination)
@@ -506,6 +511,13 @@ struct RideDetailFeature {
                 state.healthPresence = presence
                 return .none
 
+            case .healthWorkoutsAdded:
+                // Before the stats, `.task`'s own read is still to come.
+                guard let endedAt = state.stats?.endedAt else { return .none }
+                return .run { [healthKitClient, id = state.summary.id, startedAt = state.summary.startedAt] send in
+                    await send(.healthPresenceLoaded(await healthKitClient.workoutPresence(id, startedAt, endedAt)))
+                }
+
             case .syncedToTapped(let destination):
                 let id = state.summary.id
                 guard let capsule = state.syncedTo?.capsules.first(where: { $0.destination == destination }) else { return .none }
@@ -517,6 +529,8 @@ struct RideDetailFeature {
                 case .appleHealth where capsule.isSent:
                     return .run { [openURL] _ in await openURL(Self.healthAppURL) }
                 case .appleHealth:
+                    // While Free, not locked yet only because Health hasn't answered.
+                    guard state.entitlement.hasFullAccess else { return .none }
                     // Drawn sent at once: the write is owed from here, as S10's close makes it.
                     state.stats?.isHealthWorkoutOwed = true
                     return .send(.delegate(.addToAppleHealth(rideId: id)))

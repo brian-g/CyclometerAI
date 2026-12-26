@@ -268,12 +268,16 @@ struct AppSharedRouteTests {
     func freeOpensThePaywall(known: EntitlementState) async {
         let (store, _) = makeStore(connected: true, inbox: Self.shared(ago: 60), entitlements: .free) {
             $0.entitlement = known
+            $0.hasCheckedForResumableRide = true
+            // S20 left open would cover the list, which presents the paywall.
+            $0.routes.detail = RouteDetailFeature.State(summary: RouteSummary.previewRoutes[0])
         }
         await store.send(.scenePhaseChanged(.active))
         await store.receive(\.sharedRouteReceived) {
             $0.selectedTab = .routes
             $0.routes.paywall = PaywallFeature.State(feature: .services)
             $0.routes.sharedStravaRouteIDAwaitingUnlock = Self.routeID
+            $0.routes.detail = nil
         }
         await store.finish()
         #expect(store.state.routes.detail == nil)
@@ -283,6 +287,7 @@ struct AppSharedRouteTests {
     func unlockOpensTheRoute() async {
         let current = LockIsolated(EntitlementState.free)
         let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .mock(.free, current: current)) {
+            $0.hasCheckedForResumableRide = true
             $0.entitlement = .free
         }
         await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
@@ -301,7 +306,10 @@ struct AppSharedRouteTests {
 
     @Test("Closing that paywall without unlocking drops the route")
     func closingThePaywallDropsTheRoute() async {
-        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) { $0.entitlement = .free }
+        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) {
+            $0.entitlement = .free
+            $0.hasCheckedForResumableRide = true
+        }
         await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
         await store.send(.routes(.paywall(.dismiss)))
         await store.receive(\.sharedRoutePaywallClosed)
@@ -315,11 +323,80 @@ struct AppSharedRouteTests {
     func startSheetDropsTheRoute() async {
         let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) {
             $0.entitlement = .free
+            $0.hasCheckedForResumableRide = true
             $0.startSheet = StartSheetFeature.State()
         }
         await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
         #expect(store.state.routes.paywall == nil)
         #expect(store.state.startSheet != nil)
         #expect(store.state.selectedTab == .rides)
+    }
+
+    @Test("Before the launch's look for a killed ride answers, the paywall waits for it", arguments: [false, true])
+    func paywallWaitsForTheResumeCheck(foundRide: Bool) async {
+        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) { $0.entitlement = .free }
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false)) {
+            $0.heldSharedStravaRouteID = Self.routeID
+        }
+        #expect(store.state.routes.paywall == nil)
+
+        guard !foundRide else {
+            // Resumed: held until its S10 closes, like any route shared during a ride.
+            let ride = ActiveRideFeature.State(rideId: UUID(), recordingState: .active)
+            let (resumed, _) = makeStore(connected: true, inbox: nil, entitlements: .free) {
+                $0.entitlement = .free
+                $0.activeRide = ride
+                $0.heldSharedStravaRouteID = Self.routeID
+            }
+            await resumed.send(.resumableRideCheckFinished(foundResumableRide: true))
+            #expect(resumed.state.heldSharedStravaRouteID == Self.routeID)
+            #expect(resumed.state.routes.paywall == nil)
+            await resumed.skipInFlightEffects(strict: false)
+            return
+        }
+        await store.send(.resumableRideCheckFinished(foundResumableRide: false)) {
+            $0.heldSharedStravaRouteID = nil
+        }
+        await store.receive(\.sharedRouteReceived) {
+            $0.routes.paywall = PaywallFeature.State(feature: .services)
+        }
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("While Free, a route held through S10 opens the paywall only once S10's sheet has gone")
+    func heldRoutePaywallWaitsForS10() async {
+        let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) {
+            $0.entitlement = .free
+            $0.hasCheckedForResumableRide = true
+            $0.rideSummary = RideSummaryFeature.State(rideId: UUID())
+            $0.heldSharedStravaRouteID = Self.routeID
+        }
+        store.exhaustivity = .off
+        store.dependencies.healthKitClient.deleteWorkout = { _ in }
+
+        await store.send(.rideSummary(.presented(.delegate(.deleteRide))))
+        #expect(store.state.rideSummary == nil)
+        #expect(store.state.routes.paywall == nil)
+        #expect(store.state.heldSharedStravaRouteID == Self.routeID)
+
+        await store.send(.summaryDismissalCompleted)
+        #expect(store.state.routes.paywall == PaywallFeature.State(feature: .services))
+        #expect(store.state.selectedTab == .routes)
+        #expect(store.state.heldSharedStravaRouteID == nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("The trial ending closes a Strava route left open on either tab, and leaves a saved one")
+    func trialEndClosesStravaRoutes() async {
+        let strava = RouteDetailFeature.State(summary: Self.cached)
+        let saved = RouteDetailFeature.State(summary: RouteSummary.previewRoutes[0])
+        let (store, _) = makeStore(connected: true, inbox: nil) {
+            $0.routes.detail = strava
+            $0.rides.path.append(.route(saved))
+            $0.rides.path.append(.route(strava))
+        }
+        await store.send(.entitlementChanged(.free))
+        #expect(store.state.routes.detail == nil)
+        #expect(store.state.rides.path.map(\.routeID) == [saved.summary.id])
     }
 }

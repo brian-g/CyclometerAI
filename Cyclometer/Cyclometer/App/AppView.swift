@@ -97,7 +97,9 @@ struct AppView: View {
             }
 
             // ── Ride Summary (S10) ───────────────────────────────────────────────
-            .sheet(item: $store.scope(state: \.rideSummary, action: \.rideSummary)) { summaryStore in
+            .sheet(item: $store.scope(state: \.rideSummary, action: \.rideSummary), onDismiss: {
+                store.send(.summaryDismissalCompleted)
+            }) { summaryStore in
                 // Finish Ride or Delete closes it, never a swipe: a gesture shouldn't send the ride
                 // anywhere, nor throw it away without a prompt (#670). No grabber, since it can't be dragged.
                 RideSummaryView(store: summaryStore)

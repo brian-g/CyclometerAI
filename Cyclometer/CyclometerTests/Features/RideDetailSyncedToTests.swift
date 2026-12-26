@@ -311,6 +311,23 @@ struct RideDetailSyncedToTests {
         #expect(store.state.stats?.isHealthWorkoutOwed == false)
     }
 
+    @Test("While Free, Apple Health doesn't lock, or do anything, until Health has answered")
+    func freeWaitsForHealth() async {
+        let store = makeStore(healthPresence: nil, initialEntitlement: .free)
+        #expect(store.state.syncedTo?.capsules.first == Capsule(destination: .appleHealth, isSent: false))
+        await store.send(.syncedToTapped(.appleHealth))
+        await store.send(.healthPresenceLoaded(.absent)) { $0.healthPresence = .absent }
+        #expect(store.state.syncedTo?.capsules.first?.isLocked == true)
+    }
+
+    @Test("Adding the rides finished while Free asks Health again, so the capsule fills")
+    func addedRidesReread() async {
+        let store = makeStore(dependencies: { $0.healthKitClient.workoutPresence = { _, _, _ in .ours } })
+        await store.send(.healthWorkoutsAdded)
+        await store.receive(.healthPresenceLoaded(.ours)) { $0.healthPresence = .ours }
+        #expect(store.state.syncedTo?.capsules.first?.isSent == true)
+    }
+
     @Test("While Free, Retry opens the paywall and sends nothing")
     func freeRetryOpensPaywall() async {
         let store = makeStore(stats: Self.stats(strava: Self.failed), initialEntitlement: .free)
