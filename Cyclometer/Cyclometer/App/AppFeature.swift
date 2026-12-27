@@ -170,6 +170,9 @@ struct AppFeature {
         /// A Finish's save (`RideEnd.save`) has answered: `finalized` once `finalizeRide` has
         /// landed, false when it failed and the next launch closes the ride out (#188, #725).
         case rideFinalized(UUID, finalized: Bool)
+        /// S10 has closed and the finished ride's name and notes are saved, so a screen listing it
+        /// can read it (#800).
+        case finishedRideSaved
         case rides(RidesFeature.Action)
         case routes(RoutesFeature.Action)
         case settings(SettingsFeature.Action)
@@ -372,6 +375,12 @@ struct AppFeature {
                     Self.handOffToRide(
                         releasingStartSheetScan: true, bleCSCClient, variaRadarClient, bleHRClient
                     ),
+                    // A number still being typed in Settings counts for this ride. Its row commits
+                    // when it loses focus, and it keeps it under the sheet and the dashboard, as
+                    // Settings stays up beneath them (#800). Each does nothing without an entry.
+                    .send(.settings(.customCircumferenceCommitted)),
+                    .send(.settings(.restingOverrideCommitted)),
+                    .send(.settings(.maxOverrideCommitted)),
                     .send(.activeRide(.task))
                 )
 
@@ -562,6 +571,9 @@ struct AppFeature {
                 }
                 return .merge(effects)
 
+            case .finishedRideSaved:
+                return Self.refreshShownRoute(state)
+
             case .rideSummary(.dismiss):
                 // Finish Ride lands here, with the child's state still present — TCA runs this
                 // reducer before it nils it. Nothing else does: S10 can't be swiped away (#670), and
@@ -744,7 +756,7 @@ struct AppFeature {
                 // S12 rereads the system's Live Activities setting, which the rider may just have
                 // changed in iOS Settings (#313). Whatever screen holds a pairing scan gets it back,
                 // and shows live sensor status again (#418) — a no-op unless returning from
-                // `.background`.
+                // `.background`. Not under the dashboard, which covers it (#800).
                 // Uploads a quit or an outage left waiting carry on (#630). Also how the queue
                 // resumes at launch: this runs for the launch's first `.active`, and not from `.task`,
                 // whose `finish()` would cancel a long upload with it.
@@ -753,7 +765,7 @@ struct AppFeature {
                 // (`sharedRouteReceived`).
                 let settings = Effect<Action>.merge(
                     .send(.settings(.appBecameActive)),
-                    setPairingScansSuspended(false),
+                    setPairingScansSuspended(state.isDashboardPresented),
                     state.preferences.canUploadToStrava ? .send(.syncQueue(.resume)) : .none,
                     purgeExpiredStravaData(),
                     takeSharedRoute()
@@ -950,6 +962,14 @@ struct AppFeature {
                 return .none
             }
         }
+        // A pairing scan is for a screen the rider can see (#418), and the dashboard covers it: a ride
+        // started with the Sensors list open leaves the list up beneath (#800), and its sweep would
+        // restart the scan for the whole ride.
+        .onChange(of: \.isDashboardPresented) { _, isPresented in
+            Reduce { state, _ in
+                setPairingScansSuspended(isPresented || !state.isForeground)
+            }
+        }
         // The inputs to `isDashboardVisible` change from several places, but the
         // derived value flips rarely — so screen ownership is forwarded on the
         // transition rather than recomputed at every call site. Placed after both
@@ -978,10 +998,12 @@ struct AppFeature {
     /// Puts a ride's dashboard on screen — shared by starting a brand-new ride
     /// and resuming one found on relaunch (#175), so a future addition to
     /// "present the ride dashboard" only has to be made once.
+    ///
+    /// The tabs beneath stay as the rider left them (#800): the dashboard covers them, and
+    /// minimizing or finishing the ride returns to the same screen.
     private static func presentActiveRide(_ activeRide: ActiveRideFeature.State, in state: inout State) {
         state.activeRide = activeRide
         state.isDashboardPresented = true
-        state.selectedTab = .rides
         dropPendingSharedRoute(&state)
     }
 
@@ -1134,7 +1156,8 @@ struct AppFeature {
 
     /// Pairing scans are for screens, and nobody sees a screen in the background (#418): a
     /// Start sheet or Sensors list left up as the rider pocketed the phone otherwise kept all
-    /// three clients scanning, and the app awake, until they came back.
+    /// three clients scanning, and the app awake, until they came back. Nor under the dashboard,
+    /// which has no pairing screen of its own (#800).
     ///
     /// Suspended inside the clients rather than released by each holder: the refcount never
     /// moves, so every holder's begin/end pair — the Start sheet's here, the Sensors list's in
@@ -1188,8 +1211,8 @@ struct AppFeature {
         return .send(.routes(.strava(.openSharedRoute(stravaRouteID: stravaRouteID))))
     }
 
-    /// The rider left S12.1 or its tab without connecting (#678): the shared route won't open, and
-    /// an S12.1 still on the Settings stack stops saying a connect opens it.
+    /// The rider left S12.1 or its tab, or began a ride, without connecting (#678): the shared
+    /// route won't open, and an S12.1 still on the Settings stack stops saying a connect opens it.
     private static func dropPendingSharedRoute(_ state: inout State) {
         guard state.pendingSharedStravaRouteID != nil else { return }
         state.pendingSharedStravaRouteID = nil
@@ -1244,6 +1267,7 @@ struct AppFeature {
             // Saved whether or not the finalize landed.
             await Self.saveNameAndNotes(id, title: close.title, notes: close.notes, persistenceClient: persistenceClient, send: send)
             guard finalized else { return }
+            await send(.finishedRideSaved)
             // After the name and notes: the upload reads them from the ride as it starts.
             if close.sendsToStrava {
                 await send(.syncQueue(.enqueue(rideId: id)))
@@ -1258,6 +1282,26 @@ struct AppFeature {
             // Writes this ride's workout if it's owed one, and retries any older ride's
             // that failed (#277).
             await RideHealthWorkout.backfill()
+        }
+    }
+
+    /// Reads the S20 on screen again, as its appearing does. The ride can have started from it, and it
+    /// stays up under the dashboard and S10 (#800), so it never appears again to list the ride in its
+    /// Previous Rides or fetch a new forecast. Any other S20 reads again when it next appears.
+    private static func refreshShownRoute(_ state: State) -> Effect<Action> {
+        switch state.selectedTab {
+        case .rides:
+            guard let id = state.rides.path.ids.last, state.rides.path[id: id]?.routeID != nil else { return .none }
+            return .send(.rides(.path(.element(id: id, action: .route(.task)))))
+        case .routes:
+            if let id = state.routes.path.ids.last {
+                guard state.routes.path[id: id]?.routeID != nil else { return .none }
+                return .send(.routes(.path(.element(id: id, action: .route(.task)))))
+            }
+            guard state.routes.detail != nil else { return .none }
+            return .send(.routes(.detail(.presented(.task))))
+        case .settings:
+            return .none
         }
     }
 

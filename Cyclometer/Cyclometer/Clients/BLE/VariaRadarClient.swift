@@ -73,8 +73,8 @@ struct VariaRadarClient: Sendable {
     /// with no per-caller refcount, so whoever releases last has to be the one to
     /// release the radio.
     var endPairingScan: @Sendable () async -> Void
-    /// Take every open pairing scan off the radio while the app is in the background, and
-    /// put them back on return (#418). Mirrors `BLECSCClient.setPairingScansSuspended`.
+    /// Take every open pairing scan off the radio while the app is in the background or the ride
+    /// dashboard is up (#800), and put them back on return (#418). Mirrors `BLECSCClient.setPairingScansSuspended`.
     var setPairingScansSuspended: @Sendable (Bool) async -> Void
     /// Whether a ride is running (#585). With no ride, the last `endPairingScan` drops the
     /// connection and stops the reconnect ladder, keeping the pairing. Mirrors
@@ -292,7 +292,8 @@ private final class RadarClientState: @unchecked Sendable {
     /// the two answer different questions, and only their sum decides whether the
     /// radio may be released. Mirrors `BLECSCClient.pairingScanCount`.
     private var pairingScanCount = 0
-    /// The app is in the background, so the open pairing scans are off the radio (#418).
+    /// The app is in the background, or the ride dashboard is up (#800), so the open pairing
+    /// scans are off the radio (#418).
     /// They stay counted — only the hardware request is withdrawn. Mirrors `CSCClientState`.
     private var pairingScansSuspended = false
     /// A ride is running, so a connection the Start sheet made must outlive its pairing scan
@@ -460,7 +461,7 @@ private final class RadarClientState: @unchecked Sendable {
             return scanCalls.enqueue(.start)
         }
         guard let call else {
-            logger.debug("pairing scan deferred (\(self.pairingScanCountSnapshot) open) — app in background")
+            logger.debug("pairing scan deferred (\(self.pairingScanCountSnapshot) open) — app in background or under the dashboard")
             return
         }
         await call.value
@@ -503,13 +504,13 @@ private final class RadarClientState: @unchecked Sendable {
         case .none:
             return
         case .keptByAmbientScan:
-            logger.notice("pairing scan suspended — app in background, this client's ambient scan keeps the radio")
+            logger.notice("pairing scan suspended — app in background or under the dashboard, this client's ambient scan keeps the radio")
         case .stop(let call):
             await call.value
-            logger.notice("pairing scan stopped — app in background, \(self.pairingScanCountSnapshot) held")
+            logger.notice("pairing scan stopped — app in background or under the dashboard, \(self.pairingScanCountSnapshot) held")
         case .start(let call):
             await call.value
-            logger.notice("pairing scan started (\(self.pairingScanCountSnapshot) open) — app in foreground")
+            logger.notice("pairing scan started (\(self.pairingScanCountSnapshot) open) — its screen is showing again")
         }
     }
 

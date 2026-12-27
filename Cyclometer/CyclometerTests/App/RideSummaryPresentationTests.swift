@@ -149,6 +149,31 @@ struct RideSummaryPresentationTests {
         #expect(replaced.value.first?.1.contains("<trk>\n    <name>Hill Repeats</name>") == true)
     }
 
+    /// #800: a ride started from S20 comes back to it, and it never left the screen, so nothing else
+    /// has it list the ride. After the rename, or the row would show the default name.
+    @Test("closing S10 has the S20 on screen read its Previous Rides again, once the name is saved")
+    func finishRefreshesTheShownRoute() async {
+        let renamed = LockIsolated(false)
+        var client = PersistenceClient.mock(onRenameRide: { _, _ in renamed.setValue(true) })
+        client.fetchRouteRides = { [rideId = Self.rideId] _ in
+            [RouteRideSummary(
+                rideId: rideId, title: renamed.value ? "Hill Repeats" : "Morning Loop",
+                startedAt: Date(timeIntervalSince1970: 1_000_000), durationSeconds: 600, distanceMeters: 5_000
+            )]
+        }
+        var state = presenting(title: "Hill Repeats")
+        state.selectedTab = .routes
+        state.routes.detail = RouteDetailFeature.State(summary: RouteSummary.previewRoutes[0])
+        let store = makeStore(state, persistenceClient: client)
+        store.exhaustivity = .off
+
+        await store.send(.rideSummary(.dismiss))
+        await store.receive(\.routes.detail.task)
+        await store.receive(\.routes.detail.previousRidesLoaded)
+        #expect(store.state.routes.detail?.previousRides.map(\.title) == ["Hill Repeats"])
+        await store.skipInFlightEffects(strict: false)
+    }
+
     @Test("a rename that fails leaves the GPX alone")
     func failedRenameSkipsRewrite() async {
         let replaced = LockIsolated(0)
@@ -160,6 +185,7 @@ struct RideSummaryPresentationTests {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
         }
+        await store.receive(\.finishedRideSaved)
         await store.finish()
         #expect(replaced.value == 0)
     }
@@ -191,6 +217,7 @@ struct RideSummaryPresentationTests {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
         }
+        await store.receive(\.finishedRideSaved)
         await store.finish()
         #expect(renamed.value == 0)
     }
@@ -211,6 +238,7 @@ struct RideSummaryPresentationTests {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
         }
+        await store.receive(\.finishedRideSaved)
         await store.finish()
 
         #expect(notes.value.map(\.0) == [Self.rideId])

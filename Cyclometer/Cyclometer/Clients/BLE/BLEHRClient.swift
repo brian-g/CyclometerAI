@@ -49,8 +49,8 @@ struct BLEHRClient: Sendable {
     /// with no per-caller refcount, so whoever releases last has to be the one to
     /// release the radio.
     var endPairingScan: @Sendable () async -> Void
-    /// Take every open pairing scan off the radio while the app is in the background, and
-    /// put them back on return (#418). The refcount is untouched, so every holder's
+    /// Take every open pairing scan off the radio while the app is in the background or the ride
+    /// dashboard is up (#800), and put them back on return (#418). The refcount is untouched, so every holder's
     /// begin/end pair stays balanced whatever happens while suspended, and this client's
     /// own ambient scan (`startScanning`, which a ride makes) is never stopped by it. Mirrors
     /// `BLECSCClient.setPairingScansSuspended`.
@@ -153,7 +153,8 @@ private final class HRClientState: @unchecked Sendable {
     /// How many pairing scans are open. Mirrors `BLECSCClient.pairingScanCount`; only
     /// the sum of this and `isScanning` decides whether the radio may be released.
     private var pairingScanCount = 0
-    /// The app is in the background, so the open pairing scans are off the radio (#418).
+    /// The app is in the background, or the ride dashboard is up (#800), so the open pairing
+    /// scans are off the radio (#418).
     /// They stay counted — only the hardware request is withdrawn — so the holders'
     /// begin/end pairs balance whatever happens meanwhile. Mirrors `CSCClientState`.
     private var pairingScansSuspended = false
@@ -307,7 +308,7 @@ private final class HRClientState: @unchecked Sendable {
         // Counted, and issued on return to the foreground. `.debug`: the Sensors screen's
         // sweep lands here every 10 s whenever the backgrounded app is awake.
         guard let call else {
-            logger.debug("pairing scan deferred (\(self.pairingScanCountSnapshot) open) — app in background")
+            logger.debug("pairing scan deferred (\(self.pairingScanCountSnapshot) open) — app in background or under the dashboard")
             return
         }
         await call.value
@@ -343,13 +344,13 @@ private final class HRClientState: @unchecked Sendable {
         case .none:
             return
         case .keptByAmbientScan:
-            logger.notice("pairing scan suspended — app in background, this client's ambient scan keeps the radio")
+            logger.notice("pairing scan suspended — app in background or under the dashboard, this client's ambient scan keeps the radio")
         case .stop(let call):
             await call.value
-            logger.notice("pairing scan stopped — app in background, \(self.pairingScanCountSnapshot) held")
+            logger.notice("pairing scan stopped — app in background or under the dashboard, \(self.pairingScanCountSnapshot) held")
         case .start(let call):
             await call.value
-            logger.notice("pairing scan started (\(self.pairingScanCountSnapshot) open) — app in foreground")
+            logger.notice("pairing scan started (\(self.pairingScanCountSnapshot) open) — its screen is showing again")
         }
     }
 
