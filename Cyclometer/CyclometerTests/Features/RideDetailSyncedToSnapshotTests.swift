@@ -125,6 +125,12 @@ final class RideDetailSyncedToSnapshotTests: XCTestCase {
                           named: "failed")
     }
 
+    /// Queued with Strava disconnected: Strava grey, and Reconnect on the line under the capsules.
+    func testRideDetailSyncedToNotConnected() {
+        assertBothSchemes(row(RideSyncRecord(service: .strava, status: .pending), presence: .ours, connected: false),
+                          named: "notConnected")
+    }
+
     /// The activity was deleted on Strava: the record is gone, and the line says how to send it again.
     func testRideDetailSyncedToDeletedOnStrava() {
         assertBothSchemes(row(nil, presence: .ours, isStravaActivityDeleted: true), named: "deletedOnStrava")

@@ -305,6 +305,7 @@ struct RoutesFeature {
             /// Send a ride to Strava, or write its workout to Apple Health, from S15's Synced To
             /// row on this tab's stack (#632). S14's delegates of the same names.
             case uploadToStrava(rideId: UUID)
+            case reconnectStrava
             case addToAppleHealth(rideId: UUID)
             /// The rider asked to reset the history store, which failed to open (#206). S14's
             /// delegate of the same name.
@@ -758,6 +759,9 @@ struct RoutesFeature {
 
             case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))):
                 return .send(.delegate(.uploadToStrava(rideId: id)))
+
+            case .path(.element(id: _, action: .ride(.delegate(.reconnectStrava)))):
+                return .send(.delegate(.reconnectStrava))
 
             case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))

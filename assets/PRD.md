@@ -73,6 +73,7 @@
 | 0.6.45 | 2026-12-14 | Brian / Claude | Directions to a route's start (#736). S20's toolbar opens the rider's maps app with directions to the route's first point, since the app has no car routing (OQ12). §12 Privacy: that one coordinate goes to the maps app, only when the rider taps. §8.12: a Strava route's start goes too, an exception Brian chose knowing Policy §5.10 bars transfer to third parties even with consent. UX.md §S20. |
 | 0.6.44 | 2026-12-13 | Brian / Claude | Live Activity on Apple Watch (#712). §8.10: the activity declares the `.small` family, so the Watch Smart Stack shows the Lock Screen's content in two rows (status mark and speed, then elapsed time and distance) instead of the island's compact views. CarPlay draws the same family, so it changes too (Brian: accepted); the Mac menu bar keeps the island's views. A Watch that isn't receiving updates (`isActivityUpdateReduced`) dims the values, as stale does. UX.md §S22. |
 | 0.6.43 | 2026-12-12 | Brian / Claude | Duplicate route imports (#721). §8.6 and §8.11: a file with a saved route's name and a point count within 2% of it asks Overwrite or Cancel, from S19, Files and Shortcuts. Overwrite keeps the saved route's identity, so its rides stay linked (Brian). UX.md §S19. |
+| 0.6.48 | 2026-12-27 | Brian / Claude | Strava uploads. §8.12: a ride on a trainer is sent with `trainer=1`, detected from the wheel sensor and GPS; a ride Strava's disconnected account can't take stays queued and the rider is told, rather than failing silently. UX.md §S10, §S15. |
 
 ---
 
@@ -1109,7 +1110,8 @@ Not in scope: reading the rider's Strava activity history into Cyclometer, and l
   once more on a 401. Each refresh can return a new refresh token that replaces the old one at once, so refreshes are
   serialized and the newest token is written before any request uses the new access token
 - A refresh that Strava refuses (the rider revoked access on strava.com) leaves the account **Disconnected**, and the
-  rider can connect again (UX.md §S12.1); uploads waiting on Strava stay pending. All Strava data on the device is deleted
+  rider can connect again (UX.md §S12.1); uploads waiting on Strava stay pending. A ride the rider sent that can't go
+  for this reason is never silent: an alert says so and offers Reconnect (UX.md §S10). All Strava data on the device is deleted
   then, as on disconnecting
 - Disconnecting (S12.1) revokes the token through the token service, deletes the Keychain item, the `ConnectedService`
   record, and all Strava data on the device (below): Strava routes and their analysis, and segment efforts. Rides keep their own data and their `RideSyncRecord`s, so S15 can still link to the activity. A route the
@@ -1140,7 +1142,9 @@ export. A deletion on Strava must show in the app within 48 hours (§6.3), and r
   presses Finish Ride, so the name and description edited there go with it. S10 can't be swiped away (#670): a
   gesture never sends a ride
 - The file is the ride's GPX (§8.7), gzipped: `data_type=gpx.gz`, `sport_type=Ride`, `name` and `description` from
-  S10, `external_id` the ride's UUID. Its `gpxtpx` heart rate and cadence are read by Strava; the `cyc:` extensions
+  S10, `external_id` the ride's UUID. A ride on a trainer adds `trainer=1`, which marks the activity as indoor. It is
+  detected, not asked: the wheel sensor covered 500 m or more while every trusted GPS position stayed within 75 m,
+  corner to corner. A ride without a wheel sensor is never marked. Its `gpxtpx` heart rate and cadence are read by Strava; the `cyc:` extensions
   are ignored. `POST /api/v3/uploads` answers before Strava has processed the file, so the app polls
   `GET /api/v3/uploads/:id` — after 1, 2, 4 and then every 8 seconds, for two minutes — until `activity_id` arrives,
   stores it as `RideSyncRecord.remoteActivityId`, and marks the record synced

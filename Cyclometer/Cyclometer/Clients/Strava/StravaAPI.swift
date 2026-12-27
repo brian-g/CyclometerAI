@@ -90,6 +90,7 @@ struct StravaAPI: Sendable {
         var form = MultipartForm()
         form.add("data_type", "gpx.gz")
         form.add("sport_type", "Ride")
+        if upload.isTrainer { form.add("trainer", "1") }
         form.add("name", upload.name)
         if let description = upload.description, !description.isEmpty { form.add("description", description) }
         form.add("external_id", upload.externalID)

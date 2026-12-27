@@ -166,6 +166,26 @@ struct SyncQueueFeatureTests {
         #expect(String(decoding: upload.gpx, as: UTF8.self).contains("<gpx"))
     }
 
+    @Test("A ride on a trainer goes up marked as one; a ride that went somewhere doesn't", arguments: [true, false])
+    func marksTrainerRide(isIndoor: Bool) async throws {
+        let log = Log()
+        let clock = TestClock()
+        let store = makeStore(strava: strava(statuses: [.ready(activityID: "999")], log: log), log: log, clock: clock)
+        store.dependencies.persistenceClient.fetchTrackPoints = { rideId in
+            (0..<600).map {
+                TrackPointDTO(rideId: rideId, timestamp: Self.now.addingTimeInterval(Double($0)),
+                              latitude: isIndoor ? 36 : 36 + Double($0) * 0.00005, longitude: -79, horizontalAccuracyMeters: 10,
+                              speedMPS: 5, speedSource: .bleWheel, heartRateSource: .none)
+            }
+        }
+
+        await store.send(.enqueue(rideId: Self.rideId)) { $0.inFlight = [Self.rideId] }
+        await clock.advance(by: .seconds(1))
+        await store.receive(.jobFinished(rideId: Self.rideId, outcome: .settled)) { $0.inFlight = [] }
+
+        #expect(try #require(log.uploads.value.first).isTrainer == isIndoor)
+    }
+
     @Test("A ride Strava already has (imported from Apple Health) is recorded synced with that activity")
     func duplicateIsSynced() async {
         let log = Log()

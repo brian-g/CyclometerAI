@@ -390,7 +390,8 @@ private struct StravaUploadJob {
                 gpx: Data(GPXExporter.buildXML(inputs).utf8),
                 name: inputs.ride.title,
                 description: notes.isEmpty ? nil : notes,
-                externalID: rideId.uuidString
+                externalID: rideId.uuidString,
+                isTrainer: IndoorRide.isIndoor(inputs.trackPoints)
             ))
         } catch {
             if !SyncFailure.mayHaveLanded(error) {

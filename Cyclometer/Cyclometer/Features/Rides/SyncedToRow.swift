@@ -2,7 +2,8 @@ import SwiftUI
 
 /// S15's Synced To row (#632, UX §S15), as Design.sketch — S15 - Ride Detail (Alternative) draws it:
 /// "Synced To" with one capsule per destination, filled once the ride is sent or on its way. A
-/// failed upload or a deleted activity says so on a line under the capsules; a failure has Retry.
+/// failed upload, one waiting on a reconnect, or a deleted activity says so on a line under the
+/// capsules; a failure has Retry, and a lost connection Reconnect.
 /// While Free, a destination the ride wasn't sent to is locked (#667). No progress: S12.1 shows that.
 ///
 /// The last row of the card that starts with Strava Segments (#633); `RideDetailList` builds the card.
@@ -58,17 +59,9 @@ private struct StatusLine: View {
         Group {
             switch status {
             case .failed(let reason):
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                        failure(reason)
-                        Spacer(minLength: 0)
-                        retryButton
-                    }
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        failure(reason)
-                        retryButton
-                    }
-                }
+                failure(reason, button: Text("Retry"))
+            case .notConnected:
+                failure(SyncReason.notConnected, button: Text("Reconnect"))
             case .deletedOnStrava:
                 Text("Deleted on Strava. Tap Strava to upload it again.")
             }
@@ -77,16 +70,31 @@ private struct StatusLine: View {
         .foregroundStyle(Color.cyTextSecondary)
     }
 
-    /// The glyph and Strava's reason, close together: a list's `Label` spaces its icon as a row's.
-    private func failure(_ reason: String) -> some View {
+    /// The reason with its button beside it, or under it when they don't fit.
+    private func failure(_ reason: String, button: Text) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                reasonLabel(reason)
+                Spacer(minLength: 0)
+                retryButton(button)
+            }
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                reasonLabel(reason)
+                retryButton(button)
+            }
+        }
+    }
+
+    /// The glyph and the reason, close together: a list's `Label` spaces its icon as a row's.
+    private func reasonLabel(_ reason: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.cyRatingBad)
             Text(reason)
         }
     }
 
-    private var retryButton: some View {
-        Button("Retry", action: retry)
+    private func retryButton(_ title: Text) -> some View {
+        Button(action: retry) { title }
             .buttonStyle(.borderless)
             .fontWeight(.semibold)
     }
@@ -130,6 +138,12 @@ private func syncedToPreview(_ syncedTo: RideDetailFeature.SyncedTo) -> some Vie
     syncedToPreview(.init(capsules: [.init(destination: .appleHealth, isSent: true),
                                      .init(destination: .service(.strava), isSent: false)],
                           status: .failed("The file was empty.")))
+}
+
+#Preview("Not connected") {
+    syncedToPreview(.init(capsules: [.init(destination: .appleHealth, isSent: true),
+                                     .init(destination: .service(.strava), isSent: false)],
+                          status: .notConnected))
 }
 
 #Preview("Deleted on Strava") {
