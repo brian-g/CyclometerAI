@@ -13,6 +13,9 @@ private let logger = Logger.cyclometer(.network)
 /// left `pending`, `uploading` or `processing` by a quit is found again by `resume`, which runs at
 /// launch, whenever the app becomes active, and when Strava becomes able to take uploads.
 ///
+/// Not gated while Free (#667): every way in is, so a ride here was sent while the rider had full
+/// access, and finishes sending after the trial ends (Brian), as its Health workout does (#793).
+///
 /// One ride: `pending` → `uploading` (the GPX goes up) → `processing` (Strava has the file; its
 /// upload id is kept) → `synced` with the activity id, or `failed` with Strava's reason. Strava
 /// rejecting the file as a duplicate is `synced` with the existing activity: many riders' Strava

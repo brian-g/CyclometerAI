@@ -33,7 +33,7 @@ The trial is tracked by the app itself. It does **not** use a $0 "XX-day Trial" 
 - **Sensors** are counted per physical paired device (`PairedSensor`). A combined speed/cadence (CSC) sensor counts as **1**, even though it feeds both `SpeedFeature` and `CadenceFeature`.
 - **Radar** and **AR glasses** are gated separately and **do not count** toward the 3-sensor limit.
 - **Apple Watch** as a heart rate source does **not** count toward the limit.
-- **Routes are never gated.**
+- **Routes are never gated**, except Strava's: they come from a service, so the unlock includes them (Brian, #667).
 
 ---
 
@@ -65,7 +65,7 @@ Nothing the rider set up during the trial is deleted. Everything returns the mom
 | AR glasses | Stay paired, no output. Lock shown in Settings → Sensors. |
 | Weather | The weather widget shows a lock state. No WeatherKit calls. |
 | Apple Health | No workout is written when S10 closes. The Apple Health row in Sync To (S10) shows a lock. Workouts written during the trial stay in Health. Each ride finished while Free with the rider's remembered Apple Health choice on is marked `isHealthWorkoutDeferred`, so it can be added later (§4.1). |
-| Services | Accounts stay connected (tokens kept). Sync To in Ride Summary (S10) shows the services locked. No uploads. |
+| Services | Accounts stay connected (tokens kept). Sync To in Ride Summary (S10) shows the services locked, as do Ride Detail's unsent capsules (S15). No new uploads: one queued before the trial ended finishes sending (Brian, #667). Strava's routes and segments are hidden, as if it weren't connected. |
 
 ### 4.1 Apple Health backfill on unlock
 
@@ -89,8 +89,8 @@ Show the unlock prompt only when the rider reaches for a locked feature. No payw
 | Pairing AR glasses | "Ride data in your glasses" |
 | Adding a 2nd dashboard page | "Build more dashboard pages" |
 | Turning on weather | "Live weather on your ride" |
-| Tapping the locked Apple Health row in Sync To | "Save rides to Apple Health" |
-| Connecting a service / tapping a locked Sync To row | "Send rides to Strava and more" |
+| Tapping the locked Apple Health capsule in Sync To or Synced To | "Save rides to Apple Health" |
+| Connecting a service / tapping a locked Sync To or Synced To capsule / S14's Sync swipe / Retry on a failed upload / opening a shared Strava route | "Send rides to Strava and more" |
 
 Every paywall shows:
 - What this specific tap unlocks (headline above)
@@ -172,11 +172,11 @@ enum GatedFeature: CaseIterable {
 - Free: 4th sensor pairing triggers the paywall; a CSC sensor counts as 1; radar and glasses don't count toward 3
 - Free: with more than 3 sensors paired, the ride start prompts the rider to choose 3
 - Free: pages 2+ are obscured, not deleted; restored on unlock
-- Free: no WeatherKit calls; no HKWorkout write; no service uploads; tokens kept
+- Free: no WeatherKit calls; no HKWorkout write; no new service uploads; tokens kept
 - Free: a finished ride is `isHealthWorkoutDeferred`, not `isHealthWorkoutOwed`; launch backfill skips it
 - Unlock with deferred rides → the prompt; Add Rides writes them; Not Now leaves the Settings row; no prompt with none deferred
 - Free: an Apple Watch HR source doesn't count toward 3
-- Routes: no limit in any state
+- Routes: no limit in any state; Strava's hidden while Free
 
 ---
 

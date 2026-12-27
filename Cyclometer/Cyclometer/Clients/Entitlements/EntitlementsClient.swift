@@ -143,6 +143,15 @@ extension EntitlementsClient: DependencyKey {
     }
 }
 
+extension SharedKey where Self == InMemoryKey<EntitlementState>.Default {
+    /// The entitlement as `AppFeature` last heard it, for a screen no parent hands it to: S15 on
+    /// either tab's stack, S12.1, S05.2 (#667). `AppFeature` alone writes it. In memory, and a full
+    /// trial until the launch's first answer, so nothing locks before it.
+    static var entitlement: Self {
+        Self[.inMemory("entitlement"), default: .trial(daysRemaining: TrialClock.length)]
+    }
+}
+
 extension DependencyValues {
     var entitlements: EntitlementsClient {
         get { self[EntitlementsClient.self] }

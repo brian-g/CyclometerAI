@@ -16,11 +16,14 @@ struct RideDetailStravaSegmentsTests {
     nonisolated private static let syncedAt = Date(timeIntervalSince1970: 1_700_005_000)
     nonisolated private static let synced = RideSyncRecord(service: .strava, status: .synced, syncedAt: syncedAt, remoteActivityId: "987")
 
-    private func state(record: RideSyncRecord?, account: ConnectedService? = RideDetailSyncedToTests.account()) -> RideDetailFeature.State {
+    private func state(record: RideSyncRecord?, account: ConnectedService? = RideDetailSyncedToTests.account(),
+                       initialEntitlement: EntitlementState = .unlocked) -> RideDetailFeature.State {
         withDependencies {
             $0.defaultFileStorage = .inMemory
             $0.defaultInMemoryStorage = InMemoryStorage()
         } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             var state = RideDetailFeature.State(summary: Self.summary)
             state.$preferences.withLock { $0.connectedServices = account.map { [$0] } ?? [] }
             state.stats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11, stravaRecord: record)
@@ -38,6 +41,12 @@ struct RideDetailStravaSegmentsTests {
     func notConnected() {
         #expect(state(record: Self.synced, account: nil).stravaSegmentsSource == nil)
         #expect(state(record: Self.synced, account: RideDetailSyncedToTests.account(isDisconnected: true)).stravaSegmentsSource == nil)
+    }
+
+    @Test("No source while Free, though Strava stays connected (#667)")
+    func noSourceWhileFree() {
+        #expect(state(record: Self.synced, initialEntitlement: .free).stravaSegmentsSource == nil)
+        #expect(state(record: Self.synced, initialEntitlement: .trial(daysRemaining: 1)).stravaSegmentsSource != nil)
     }
 
     @Test("No source for a ride not synced: never sent, on its way, or failed")

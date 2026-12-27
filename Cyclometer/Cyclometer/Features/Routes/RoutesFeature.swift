@@ -131,6 +131,13 @@ struct RoutesFeature {
             path.removeAll()
         }
 
+        /// The trial ended (#667): Strava's routes close, as their tab hides. Not under an Edit sheet
+        /// holding changes, which closing would drop unasked (#691).
+        mutating func closeStravaRoutes() {
+            guard !hasUnfinishedPresentation else { return }
+            if detail?.summary.isStravaRoute == true { showList() } else { path.closeStravaRoutes() }
+        }
+
         /// Shows `route` in the detail column, over nothing (#747): a row of either tab, or Open
         /// Route. Not over an S15's Edit holding changes, as `RidesFeature.State.open` (#691): the
         /// route is pushed beneath that sheet instead.
@@ -161,6 +168,8 @@ struct RoutesFeature {
             isImporterPresented = false
             isFilterSheetPresented = false
             alert = nil
+            paywall = nil
+            sharedStravaRouteIDAwaitingUnlock = nil
             strava.isFilterSheetPresented = false
             strava.alert = nil
             // S20's alert goes as its OK takes it: with S20, as `StackState.closePresentations`
@@ -182,8 +191,16 @@ struct RoutesFeature {
             newRouteIDs = Set(routes.filter { RouteOrder.isNew($0, now: now) }.map(\.id))
         }
 
-        /// One tab per connected service; with none, no tabs (UX.md §S19).
-        var isStravaConnected: Bool { preferences.stravaAccount != nil }
+        /// Strava's routes are part of the unlock (#667).
+        @SharedReader(.entitlement) var entitlement
+        /// The paywall for a Strava route shared to Acme Ride while Free (#667).
+        @Presents var paywall: PaywallFeature.State?
+        /// That route, for `AppFeature` to open if the paywall closes unlocked.
+        var sharedStravaRouteIDAwaitingUnlock: String?
+
+        /// One tab per connected service; with none, no tabs (UX.md §S19). While Free, Strava reads
+        /// as not connected.
+        var isStravaConnected: Bool { preferences.stravaAccount != nil && entitlement.hasFullAccess }
 
         var showsStrava: Bool { isStravaConnected && source == .strava }
 
@@ -262,11 +279,12 @@ struct RoutesFeature {
         case useRouteSwiped(RouteReference)
 
         case sourceChanged(RouteSource)
-        /// Strava's account came or went (connect, disconnect, a refused refresh).
+        /// Strava's tab came or went (connect, disconnect, a refused refresh, the trial's end, an unlock).
         case stravaConnectionChanged(Bool)
         case strava(StravaRoutesFeature.Action)
 
         case alert(PresentationAction<Alert>)
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case path(StackActionOf<RideRoutePath>)
         case delegate(Delegate)
 
@@ -744,11 +762,12 @@ struct RoutesFeature {
             case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))
 
-            case .alert, .path, .detail, .delegate, .strava:
+            case .alert, .paywall, .path, .detail, .delegate, .strava:
                 return .none
             }
         }
         .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
         .ifLet(\.$detail, action: \.detail) { RouteDetailFeature() }
         .forEach(\.path, action: \.path)
     }

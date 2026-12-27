@@ -131,8 +131,9 @@ struct RideDetailList<MapHeader: View>: View {
                 }
             }
             RideDetailMetricSections(store: store)
-            // Gone for a free ride. A deleted route keeps its name, without a link (#426).
-            if let route = store.route {
+            // Gone for a free ride. A deleted route keeps its name, without a link (#426), as a
+            // Strava one does while Free (#667).
+            if let route = store.linkedRoute {
                 Section("Route") {
                     NavigationLink(state: RideRoutePath.State.route(RouteDetailFeature.State(summary: route))) {
                         Text(route.name)
@@ -180,6 +181,9 @@ struct RideDetailList<MapHeader: View>: View {
         }
         .sheet(item: $store.scope(state: \.destination?.edit, action: \.destination.edit)) { store in
             RideEditView(store: store)
+        }
+        .sheet(item: $store.scope(state: \.destination?.paywall, action: \.destination.paywall)) { store in
+            PaywallView(store: store)
         }
         .sheet(isPresented: $store.segments.isSheetPresented.sending(\.segments.sheetPresentationChanged)) {
             StravaSegmentsSheet(store: store.scope(state: \.segments, action: \.segments), unitSystem: store.unitSystem)

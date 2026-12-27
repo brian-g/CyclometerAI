@@ -25,17 +25,24 @@ struct StravaRouteScreensTests {
 
     // MARK: - S19
 
-    private func makeRoutesStore(connected: Bool) -> TestStoreOf<RoutesFeature> {
+    private func makeRoutesStore(
+        connected: Bool, initialEntitlement: EntitlementState = .unlocked
+    ) -> TestStoreOf<RoutesFeature> {
         let storage = FileStorage.inMemory
+        let memory = InMemoryStorage()
         return withDependencies {
             $0.defaultFileStorage = storage
+            $0.defaultInMemoryStorage = memory
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.connectedServices = connected ? [Self.stravaRecord] : [] }
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             return TestStore(initialState: RoutesFeature.State()) {
                 RoutesFeature()
             } withDependencies: {
                 $0.defaultFileStorage = storage
+                $0.defaultInMemoryStorage = memory
                 $0.persistenceClient = .mock()
                 // The Strava tab dates its cached routes (seven days at most) as they load.
                 $0.date = .constant(Self.now)
@@ -47,6 +54,18 @@ struct StravaRouteScreensTests {
     func tabsNeedAConnection() {
         #expect(makeRoutesStore(connected: true).state.isStravaConnected)
         #expect(!makeRoutesStore(connected: false).state.isStravaConnected)
+    }
+
+    @Test("While Free the tabs hide, as with Strava not connected; the unlock brings them back (#667)")
+    func tabsNeedFullAccess() {
+        let store = makeRoutesStore(connected: true, initialEntitlement: .free)
+        store.exhaustivity = .off
+        #expect(!store.state.isStravaConnected)
+        withDependencies { $0.defaultInMemoryStorage = store.dependencies.defaultInMemoryStorage } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = .unlocked }
+        }
+        #expect(store.state.isStravaConnected)
     }
 
     @Test("Opening a Strava route opens its S20 in the detail column")

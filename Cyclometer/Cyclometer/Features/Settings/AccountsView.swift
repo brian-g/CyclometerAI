@@ -22,6 +22,9 @@ struct AccountsView: View {
         // Not awaited: the athlete fetch is cancelled with the screen when it is popped.
         .task { store.send(.task) }
         .alert($store.scope(state: \.alert, action: \.alert))
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
     }
 }
 

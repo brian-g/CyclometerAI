@@ -47,12 +47,15 @@ final class RideDetailSyncedToSnapshotTests: XCTestCase {
         _ record: RideSyncRecord?,
         presence: HealthWorkoutPresence = .absent,
         connected: Bool = true,
-        isStravaActivityDeleted: Bool = false
+        isStravaActivityDeleted: Bool = false,
+        initialEntitlement: EntitlementState = .unlocked
     ) -> some View {
         let syncedTo = withDependencies {
             $0.defaultFileStorage = .inMemory
             $0.defaultInMemoryStorage = InMemoryStorage()
         } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             var state = RideDetailFeature.State(summary: Self.summary)
             state.$preferences.withLock { $0.connectedServices = connected ? [Self.account] : [] }
             state.stats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11, stravaRecord: record)
@@ -102,6 +105,11 @@ final class RideDetailSyncedToSnapshotTests: XCTestCase {
     /// Never sent, Strava connected: both grey.
     func testRideDetailSyncedToNeverSent() {
         assertBothSchemes(row(nil), named: "neverSent")
+    }
+
+    /// In Health, never sent to Strava, while Free: Strava locked, Apple Health still filled (#667).
+    func testRideDetailSyncedToLocked() {
+        assertBothSchemes(row(nil, presence: .ours, initialEntitlement: .free), named: "locked")
     }
 
     /// On its way: drawn sent, with no progress (S12.1 shows that).

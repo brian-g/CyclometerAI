@@ -5229,3 +5229,31 @@ Branch `feat/793-health-deferral` → PR into `feat/monetization-main`.
   Start Ride replaces it; the ride's own access decides owed or deferred, so a Finish's save never waits on
   StoreKit; a workout written later carries the calories stored at the finish.
 - After the fixes: 4,135 passed, 1 failed (`testRideDashboardBanner`: glass flake, #666; its suite passes alone).
+
+---
+
+## #667 — Services and Apple Health locked while Free (2026-12-26)
+
+Branch `feat/667-services-locked` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `@Shared(.entitlement)`, written by `AppFeature`, for screens no parent hands it to
+- [x] S15: unsent capsules lock (Brian); a tap or Retry opens the paywall
+- [x] S14's Sync swipe and S12.1's Connect, Reconnect, Sign In Again and Retry open the paywall
+- [x] Strava routes behind the paywall (Brian): no Strava tab on S19 or S05.2, no link from S15; segments hidden too
+- [x] A Strava route shared while Free opens the paywall, then the route once unlocked
+- [x] Queued uploads finish after the trial ends (Brian), so `SyncQueueFeature` has no gate
+- [x] UX, Monetization, TCA
+- [x] Brian runs it on the simulator ("verified", 2026-12-26)
+- [x] Tests, then the full suite: 4,180 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures
+
+### Review
+
+- Tests added to the existing suites for S14, S15, S12.1, S19, S05.2, the shared route, the intents and the upload
+  queue; one new snapshot (S15's locked row), light + dark.
+- Wider than the issue: Strava's routes and segments. Narrower: a queued upload finishes after the trial.
+- A shared Strava route is dropped while Free under the Start Sheet or a sheet with unsaved edits.
+- `/code-review` of #801 raised six findings, all fixed but one part: a Strava route already in the Start Sheet
+  as the trial ends stays usable for that ride.
+- The first full run ended with an incomplete result bundle and no app crash; the rerun passed.

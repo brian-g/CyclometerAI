@@ -44,6 +44,7 @@ struct AccountsFeatureTests {
         connect: ConnectScript = .fails(.cancelled),
         strava: StravaClient = .mock(athlete: ada),
         persistenceClient: PersistenceClient = .testValue,
+        initialEntitlement: EntitlementState = .unlocked,
         initialState: (inout AccountsFeature.State) -> Void = { _ in }
     ) -> TestStoreOf<AccountsFeature> {
         let storage = FileStorage.inMemory
@@ -54,6 +55,8 @@ struct AccountsFeatureTests {
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.connectedServices = record.map { [$0] } ?? [] }
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             var auth = StravaAuthClient.testValue
             auth.connect = { [preferences = $preferences] in
                 switch connect {
@@ -435,5 +438,32 @@ struct AccountsFeatureTests {
         await store.send(.retryTapped(rideId: Self.failed.rideId))
         await store.receive(\.delegate.uploadToStrava)
         await store.send(.retryTapped(rideId: Self.processing.rideId))
+    }
+
+    // MARK: - While Free (#667)
+
+    /// Exhaustive: `isConnecting` stays false and no `connectFinished` follows, so no sign-in ran.
+    @Test("While Free, Connect and Reconnect open the paywall, and the account is left as it was", arguments: [false, true])
+    func freeConnectOpensPaywall(isConnected: Bool) async {
+        let record = isConnected ? Self.record() : nil
+        let store = makeStore(record: record, initialEntitlement: .free)
+        await store.send(.connectTapped) { $0.paywall = PaywallFeature.State(feature: .services) }
+        #expect(store.state.account == record)
+    }
+
+    @Test("While Free, Retry on a failed row opens the paywall and sends nothing")
+    func freeRetryOpensPaywall() async {
+        let store = makeStore(record: Self.record(), initialEntitlement: .free) { $0.fetchedUploads = [Self.failed] }
+        await store.send(.retryTapped(rideId: Self.failed.rideId)) {
+            $0.paywall = PaywallFeature.State(feature: .services)
+        }
+    }
+
+    @Test("While Free a connected account can still be disconnected")
+    func freeDisconnects() async {
+        let store = makeStore(record: Self.record(), initialEntitlement: .free)
+        await store.send(.disconnectTapped) { $0.alert = .confirmDisconnect }
+        await store.send(.alert(.presented(.confirmDisconnect))) { $0.alert = nil }
+        await store.receive(\.delegate.disconnectConfirmed)
     }
 }

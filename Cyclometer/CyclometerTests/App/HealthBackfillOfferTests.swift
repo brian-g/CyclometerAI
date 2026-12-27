@@ -86,6 +86,22 @@ struct HealthBackfillOfferTests {
         #expect(store.state.preferences.hasAnsweredHealthBackfillOffer)
     }
 
+    @Test("Add Rides has an S15 left open ask Health again (#667)")
+    func addRidesRefreshesOpenDetail() async {
+        let store = makeStore(Rides(deferred: 1)) {
+            $0.rides.detail = RideDetailFeature.State(summary: RideListSummary(
+                id: UUID(0), title: "Gnarly", startedAt: Date(timeIntervalSince1970: 1_000_000),
+                distanceMeters: 10_000, durationSeconds: 1_800
+            ))
+        }
+        await store.send(.entitlementChanged(.unlocked))
+        await store.receive(\.healthBackfillCounted)
+        await store.send(.healthBackfill(.presented(.addRides)))
+        await store.receive(\.deferredHealthRidesAdded)
+        await store.receive(\.rides.detail.presented.healthWorkoutsAdded)
+        await store.finish()
+    }
+
     @Test("Not Now writes nothing and leaves Settings' row, which adds them later")
     func notNowThenSettingsRow() async {
         let rides = Rides(deferred: 3)

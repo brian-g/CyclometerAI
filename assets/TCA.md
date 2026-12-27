@@ -86,6 +86,9 @@ TCA's built-ins (`\.continuousClock`, `\.date`, `\.uuid`, `\.openURL`, …) are 
 the rider profile are not clients: they are JSON documents read through `@Shared(.appPreferences)` and
 `@Shared(.riderProfile)` (DataModel.md §3.5, §3.6), kept in Application Support (`AppStateFiles`).
 
+Gates outside a ride read `@SharedReader(.entitlement)`, in memory, which only `AppFeature` writes (#667). A ride and
+its S10 use the ride's own `hasFullAccess`.
+
 ---
 
 ## 3. Feature Tree
@@ -121,7 +124,8 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 ```
 
 `PaywallFeature` (S23, #788) has no one parent: each gate presents it with `@Presents` from its own
-trigger (#790–#793, #667). It needs no delegate, since `AppFeature`'s entitlement subscription
+trigger: S10, S15 (`Destination.paywall`), S14, S12.1 and the Routes tab so far (#793, #667), then
+#790–#792. It needs no delegate, since `AppFeature`'s entitlement subscription
 carries an unlock everywhere.
 
 Radar and location are not child features: `ActiveRideFeature` consumes their clients

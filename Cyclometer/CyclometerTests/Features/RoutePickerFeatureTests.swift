@@ -23,12 +23,17 @@ struct RoutePickerFeatureTests {
         strava: StravaClient = .mock(),
         locationClient: LocationClient = .testValue,
         locationPermission: PermissionState = .denied,
+        initialEntitlement: EntitlementState = .unlocked,
         configure: (inout RoutePickerFeature.State) -> Void = { _ in }
     ) -> TestStoreOf<RoutePickerFeature> {
         let storage = FileStorage.inMemory
+        let memory = InMemoryStorage()
         return withDependencies {
             $0.defaultFileStorage = storage
+            $0.defaultInMemoryStorage = memory
         } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.connectedServices = stravaConnected ? [StravaRoutesFeatureTests.account()] : [] }
             var state = RoutePickerFeature.State(selection: selection)
@@ -39,6 +44,7 @@ struct RoutePickerFeatureTests {
             } withDependencies: {
                 $0.persistenceClient = persistenceClient
                 $0.defaultFileStorage = storage
+                $0.defaultInMemoryStorage = memory
                 $0.strava = strava
                 $0.locationClient = locationClient
                 $0.permissionsClient = .mock(initial: [.locationWhenInUse: locationPermission])
@@ -260,6 +266,11 @@ struct RoutePickerFeatureTests {
         #expect(!disconnected.state.isStravaConnected)
         #expect(disconnected.state.source == .strava)
         #expect(!disconnected.state.showsStrava)
+
+        // Nor while Free, though the account stays connected (#667).
+        let free = makeStore(selection: strava, stravaConnected: true, initialEntitlement: .free)
+        #expect(!free.state.isStravaConnected)
+        #expect(!free.state.showsStrava)
     }
 
     @Test("The picker opens on the chosen route's tab: Strava for a Strava route, Local otherwise")

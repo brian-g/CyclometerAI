@@ -40,6 +40,10 @@ struct AccountsFeature {
         /// from Strava is waiting on a connect (#678).
         var connectReason: String?
         @Presents var alert: AlertState<Action.Alert>?
+        /// While Free, connecting and Retry open the paywall instead (#667). A connected account
+        /// stays connected, and can still be disconnected.
+        @SharedReader(.entitlement) var entitlement
+        @Presents var paywall: PaywallFeature.State?
         /// The rides on their way to Strava or failed, as read when the screen appeared (#632).
         var fetchedUploads: [StravaWorkItem] = []
         /// Strava records written since, laid over `fetchedUploads`.
@@ -79,6 +83,7 @@ struct AccountsFeature {
         case connectFinished(StravaConnectOutcome)
         case disconnectTapped
         case alert(PresentationAction<Alert>)
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case delegate(Delegate)
 
         @CasePathable
@@ -118,10 +123,18 @@ struct AccountsFeature {
 
             case .retryTapped(let rideId):
                 guard state.uploads.contains(where: { $0.rideId == rideId && $0.record.status == .failed }) else { return .none }
+                guard state.entitlement.hasFullAccess else {
+                    state.paywall = PaywallFeature.State(feature: .services)
+                    return .none
+                }
                 return .send(.delegate(.uploadToStrava(rideId: rideId)))
 
             case .connectTapped, .alert(.presented(.signInAgain)):
                 guard !state.isConnecting else { return .none }
+                guard state.entitlement.hasFullAccess else {
+                    state.paywall = PaywallFeature.State(feature: .services)
+                    return .none
+                }
                 state.isConnecting = true
                 return .run { [stravaAuth] send in
                     await send(.connectFinished(await stravaAuth.connectOutcome()))
@@ -155,11 +168,12 @@ struct AccountsFeature {
             case .alert(.presented(.confirmDisconnect)):
                 return .send(.delegate(.disconnectConfirmed))
 
-            case .alert, .delegate:
+            case .alert, .paywall, .delegate:
                 return .none
             }
         }
         .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
     }
 
     /// What the connected screen reads as it appears: the uploads from the store, then the name and

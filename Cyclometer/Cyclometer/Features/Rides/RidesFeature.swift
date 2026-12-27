@@ -62,6 +62,7 @@ struct RidesFeature {
             (detail?.hasUnfinishedPresentation ?? false) || path.hasUnfinishedPresentation
         }
         mutating func closePresentations() {
+            paywall = nil
             detail?.closePresentations()
             path.closePresentations()
         }
@@ -70,6 +71,13 @@ struct RidesFeature {
         mutating func showList() {
             detail = nil
             path.removeAll()
+        }
+
+        /// The trial ended (#667): Strava's routes close, as their tab hides. Not under an Edit sheet
+        /// holding changes, which closing would drop unasked (#691).
+        mutating func closeStravaRoutes() {
+            guard !hasUnfinishedPresentation else { return }
+            path.closeStravaRoutes()
         }
 
         /// Shows `ride` in the detail column, over nothing (#747): a row, or Open Ride. Not over
@@ -103,6 +111,10 @@ struct RidesFeature {
         /// Strava records written since launch (#632), laid over the statuses the list read, so
         /// a row's Sync swipe follows an upload.
         @SharedReader(.liveStravaSyncRecords) var liveSyncRecords
+
+        /// While Free, a row's Sync swipe opens the paywall instead of sending the ride (#667).
+        @SharedReader(.entitlement) var entitlement
+        @Presents var paywall: PaywallFeature.State?
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
@@ -147,6 +159,7 @@ struct RidesFeature {
         case path(StackActionOf<RideRoutePath>)
         /// The row's Sync swipe (#632).
         case syncSwiped(UUID)
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case delegate(Delegate)
 
         @CasePathable
@@ -287,6 +300,10 @@ struct RidesFeature {
 
             case .syncSwiped(let id):
                 guard let ride = state.rides.first(where: { $0.id == id }), state.offersSync(ride) else { return .none }
+                guard state.entitlement.hasFullAccess else {
+                    state.paywall = PaywallFeature.State(feature: .services)
+                    return .none
+                }
                 return .send(.delegate(.uploadToStrava(rideId: id)))
 
             case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))),
@@ -297,11 +314,12 @@ struct RidesFeature {
                  .detail(.presented(.delegate(.addToAppleHealth(let id)))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))
 
-            case .path, .detail, .delegate:
+            case .path, .detail, .paywall, .delegate:
                 return .none
             }
         }
         .ifLet(\.$detail, action: \.detail) { RideDetailFeature() }
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
         .forEach(\.path, action: \.path)
     }
 
