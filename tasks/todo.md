@@ -5287,3 +5287,25 @@ issue (Brian).
 - `/code-review` of #805, two fixed: a resumed first ride records the trial's start if the kill came before it was
   stored, and a combo sensor's role choice no longer claims its radar while Free. One left for Brian: how a trial
   start adopted from the purchase date gives way to a real one arriving later from iCloud.
+
+---
+
+## #806 — A late trial start replaces the fallback (2026-12-27)
+
+Branch `fix/806-late-trial-start` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] The adopted purchase date goes in its own slot (`Sources.fallbackStart`, UserDefaults), never in KVS or the Keychain
+- [x] A real start is read first, so it wins whenever it arrives; two real starts still resolve to the earlier
+- [x] Settings → Debug (Reset or a set day) clears the stand-in
+- [x] Monetization.md §3 "Fallback"
+- [x] Tests: late start, later launch without a purchase date, nothing written to the synced store, Reset
+
+### Review
+
+- The state is also re-read as the app comes forward: iCloud Keychain delivers a start without a notification, so
+  with iCloud Drive off nothing would have noticed it until the day turned.
+- Until the real start arrives, a new iPhone still reads as Free. That's the fallback working as specified.
+- Not covered by tests: the live UserDefaults slot, and iCloud's real delivery to a new iPhone.
+- Full suite: 4,201 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.

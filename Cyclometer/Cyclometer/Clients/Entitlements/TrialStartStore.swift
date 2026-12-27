@@ -54,6 +54,7 @@ extension TrialStartStore.Slot {
     }
 
     private static let key = "xyz.acmeapps.ride.trialStart"
+    private static let fallbackKey = "xyz.acmeapps.ride.fallbackTrialStart"
 
     static let keyValueStore = Self(
         read: { NSUbiquitousKeyValueStore.default.object(forKey: key) as? Date },
@@ -61,6 +62,18 @@ extension TrialStartStore.Slot {
             let store = NSUbiquitousKeyValueStore.default
             if let date { store.set(date, forKey: key) } else { store.removeObject(forKey: key) }
             store.synchronize()
+        }
+    )
+
+    /// The fallback's stand-in (`EntitlementsModel.Sources.fallbackStart`): never synced.
+    static let userDefaults = Self(
+        read: { UserDefaults.standard.object(forKey: fallbackKey) as? Date },
+        write: { date in
+            if let date {
+                UserDefaults.standard.set(date, forKey: fallbackKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: fallbackKey)
+            }
         }
     )
 
