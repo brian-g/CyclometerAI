@@ -5316,3 +5316,6 @@ Branch `fix/806-late-trial-start` → PR into `feat/monetization-main`.
 - Full suite: 4,201 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
 - After the `/code-review` fixes, on one simulator without parallel clones: 4,194 passed, 7 failed, all
   `StartSheetSnapshotTests` (content drawn lower than its reference); the suite passes alone.
+- Rerun with yesterday's leftover simulator clones shut down, on parallel clones: 4,204 passed, 0 failed, 9 skipped,
+  12 expected failures. The one "not run" is `sheetOpenClearsTheRoute`'s random `UUID()` argument, listed under an id
+  that differs from the one that ran and passed. Why the seven failed on one simulator isn't confirmed.
