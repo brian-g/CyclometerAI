@@ -5287,3 +5287,35 @@ issue (Brian).
 - `/code-review` of #805, two fixed: a resumed first ride records the trial's start if the kill came before it was
   stored, and a combo sensor's role choice no longer claims its radar while Free. One left for Brian: how a trial
   start adopted from the purchase date gives way to a real one arriving later from iCloud.
+
+---
+
+## #806 — A late trial start replaces the fallback (2026-12-27)
+
+Branch `fix/806-late-trial-start` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] The adopted purchase date goes in its own slot (`Sources.fallbackStart`, a this-device-only Keychain item), never in KVS
+      or the synced Keychain item
+- [x] A real start is read first, so it wins whenever it arrives; two real starts still resolve to the earlier
+- [x] Settings → Debug (Reset or a set day) clears the stand-in
+- [x] Monetization.md §3 "Fallback"
+- [x] Tests: late start, later launch without a purchase date, nothing written to the synced store, Reset
+
+### Review
+
+- The state is also re-read as the app comes forward: iCloud Keychain delivers a start without a notification, so
+  with iCloud Drive off nothing would have noticed it until the day turned.
+- Until the real start arrives, a new iPhone still reads as Free. That's the fallback working as specified.
+- Not covered by tests: iCloud's real delivery to a new iPhone.
+- `/code-review` fix: the stand-in was in UserDefaults, which a deleted app takes with it, so a reinstall started
+  the trial again. It's now a this-device-only Keychain item, as it survived a reinstall before #806.
+- `/code-review` fix, from #788: a purchase StoreKit couldn't verify showed "You haven't been charged". The App Store
+  has taken it by then, so it now has its own alert (UX.md §S23; the wording is new, for Brian to check).
+- Full suite: 4,201 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- After the `/code-review` fixes, on one simulator without parallel clones: 4,194 passed, 7 failed, all
+  `StartSheetSnapshotTests` (content drawn lower than its reference); the suite passes alone.
+- Rerun with yesterday's leftover simulator clones shut down, on parallel clones: 4,204 passed, 0 failed, 9 skipped,
+  12 expected failures. The one "not run" is `sheetOpenClearsTheRoute`'s random `UUID()` argument, listed under an id
+  that differs from the one that ran and passed. Why the seven failed on one simulator isn't confirmed.

@@ -2,6 +2,7 @@ import ComposableArchitecture
 import Foundation
 import os
 import StoreKit
+import UIKit
 
 // Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
 private let logger = Logger.cyclometer(.purchases)
@@ -22,6 +23,10 @@ actor EntitlementsModel {
         var originalPurchaseDate: @Sendable () async -> Date?
         var hasRideHistory: @Sendable () async -> Bool
         var trialStart: TrialStartStore
+        /// The purchase date adopted when no start was stored (§3 "Fallback"). On this phone only and
+        /// apart from `trialStart`: it's a guess, so a real start wins whenever iCloud delivers one,
+        /// and it can't end the trial on the rider's other phones (#806).
+        var fallbackStart: TrialStartStore.Slot
         /// Something the state may have moved with: a transaction, another device writing the
         /// trial start, or the calendar day turning.
         var changes: @Sendable () -> AsyncStream<Change>
@@ -46,7 +51,7 @@ actor EntitlementsModel {
     /// Counts the reads `publish` starts. Each awaits StoreKit, so they can finish out of order: a
     /// read that finishes after a later one began is stale, and dropped for the later one's.
     private var reads = 0
-    /// The fallback is decided once, before anything reads or writes a start (§3).
+    /// The fallback is decided once a launch, before anything reads or writes a start (§3).
     private var fallback: Task<Void, Never>?
     private var listener: Task<Void, Never>?
 
@@ -122,6 +127,7 @@ actor EntitlementsModel {
 
     func debugSetTrialDay(_ day: Int?) async {
         await settleFallback()
+        sources.fallbackStart.write(nil)
         sources.trialStart.write(day.map {
             TrialClock.start(onDay: $0, now: sources.now(), calendar: sources.calendar)
         })
@@ -166,7 +172,12 @@ actor EntitlementsModel {
 
     private func trialStart() async -> Date? {
         await settleFallback()
-        return sources.trialStart.read()
+        return storedStart()
+    }
+
+    /// The real start, or the fallback's stand-in while there's none.
+    private func storedStart() -> Date? {
+        sources.trialStart.read() ?? sources.fallbackStart.read()
     }
 
     private func settleFallback() async {
@@ -177,9 +188,10 @@ actor EntitlementsModel {
     }
 
     /// §3 "Fallback": no stored start, an install more than 28 days old, and rides already on the
-    /// phone. The date is written, so the next ride can't start a fresh trial over it.
+    /// phone. The date is kept, so the next ride can't start a fresh trial, even on a launch that
+    /// can't reach the App Store.
     private func adoptFallbackIfNeeded() async {
-        guard sources.trialStart.read() == nil else { return }
+        guard storedStart() == nil else { return }
         // History first: it's local and answers at launch, while the purchase date can wait on the
         // App Store. Read after it, a first ride saved meanwhile would count as history, and an old
         // install would adopt its purchase date over that ride's own trial.
@@ -189,9 +201,9 @@ actor EntitlementsModel {
             hasRideHistory: hasRideHistory,
             now: sources.now(),
             calendar: sources.calendar
-        ), sources.trialStart.read() == nil else { return }
+        ), storedStart() == nil else { return }
         logger.info("no stored trial start; adopting the app's purchase date")
-        sources.trialStart.write(start)
+        sources.fallbackStart.write(start)
     }
 }
 
@@ -215,11 +227,14 @@ extension EntitlementsModel.Sources {
                 // still a cancel, never the paywall's failure alert. Restore maps it the same way.
                 do {
                     switch try await lifetimeProduct().purchase() {
-                    case .success(let verification):
-                        // An unverified transaction throws: it unlocks nothing.
-                        let transaction = try verification.payloadValue
+                    case .success(.verified(let transaction)):
                         await transaction.finish()
                         return .unlocked
+                    case .success(.unverified(_, let error)):
+                        // It unlocks nothing, but the App Store has taken the purchase: its own error,
+                        // so the paywall never says the rider wasn't charged.
+                        logger.error("purchase unverified: \(error.localizedDescription, privacy: .public)")
+                        throw EntitlementsError.purchaseUnverified
                     case .pending:
                         return .pending
                     case .userCancelled:
@@ -249,6 +264,7 @@ extension EntitlementsModel.Sources {
                 (try? await persistenceClient.fetchRides().isEmpty == false) ?? false
             },
             trialStart: .live,
+            fallbackStart: .fallbackKeychain,
             changes: liveChanges,
             now: { Date() },
             calendar: .autoupdatingCurrent
@@ -261,7 +277,8 @@ extension EntitlementsModel.Sources {
         return product
     }
 
-    /// Transactions (each finished once heard), KVS changes from iCloud, and the day turning.
+    /// Transactions (each finished once heard), KVS changes from iCloud, the day turning, and the
+    /// app coming forward: iCloud Keychain delivers a trial start without a notification.
     private static func liveChanges() -> AsyncStream<EntitlementsModel.Change> {
         AsyncStream { continuation in
             let transactions = Task {
@@ -283,6 +300,7 @@ extension EntitlementsModel.Sources {
                 NSUbiquitousKeyValueStore.didChangeExternallyNotification,
                 .NSCalendarDayChanged,
                 .NSSystemTimeZoneDidChange,
+                UIApplication.willEnterForegroundNotification,
             ]
             let notifications = names.map { name in
                 Task {
@@ -302,4 +320,6 @@ extension EntitlementsModel.Sources {
 enum EntitlementsError: Error, Equatable {
     /// StoreKit doesn't know the Lifetime Unlock: no network, or the product isn't live yet.
     case productUnavailable
+    /// The purchase went through, and StoreKit couldn't verify its transaction.
+    case purchaseUnverified
 }

@@ -15,6 +15,7 @@ struct EntitlementsModelTests {
     struct Fixture {
         let now: LockIsolated<Date>
         let start: LockIsolated<Date?>
+        let fallbackStart: LockIsolated<Date?>
         let unlocked: LockIsolated<Bool>
         let purchaseResult: LockIsolated<PurchaseResult>
         /// Whether StoreKit lists a purchase as soon as it's made. It can lag (#790).
@@ -28,17 +29,20 @@ struct EntitlementsModelTests {
         init(
             now: Date = EntitlementsModelTests.date(3, 1),
             storedStart: Date? = nil,
+            storedFallback: Date? = nil,
             originalPurchaseDate: Date? = nil,
             hasRideHistory: Bool = false
         ) {
             let now = LockIsolated(now)
             let start = LockIsolated(storedStart)
+            let fallbackStart = LockIsolated(storedFallback)
             let unlocked = LockIsolated(false)
             let purchaseResult = LockIsolated(PurchaseResult.unlocked)
             let price = LockIsolated<String?>("$9.99")
             let (changes, change) = AsyncStream<EntitlementsModel.Change>.makeStream()
             self.now = now
             self.start = start
+            self.fallbackStart = fallbackStart
             self.unlocked = unlocked
             self.purchaseResult = purchaseResult
             self.price = price
@@ -58,6 +62,7 @@ struct EntitlementsModelTests {
                 originalPurchaseDate: { originalPurchaseDate },
                 hasRideHistory: { hasRideHistory },
                 trialStart: .inMemory(start),
+                fallbackStart: .inMemory(fallbackStart),
                 changes: { changes },
                 now: { now.value },
                 calendar: EntitlementsModelTests.calendar
@@ -174,16 +179,56 @@ struct EntitlementsModelTests {
         #expect(await fixture.model.fullAccess(atRideStart: Self.date(3, 29, 0)))
     }
 
-    @Test("No stored start, an old install and rides: expired, and the date is kept")
+    @Test("No stored start, an old install and rides: expired, and the date is kept on this phone only")
     func fallbackExpires() async {
         let fixture = Fixture(
             now: Self.date(6, 1), originalPurchaseDate: Self.date(3, 1), hasRideHistory: true
         )
         #expect(await fixture.model.state() == .free)
-        #expect(fixture.start.value == Self.date(3, 1))
+        #expect(fixture.fallbackStart.value == Self.date(3, 1))
         // The next ride can't start a fresh trial over it.
         await fixture.model.recordFirstRide(Self.date(6, 1))
         #expect(await fixture.model.state() == .free)
+        // Nothing a sync could carry to the rider's other phones.
+        #expect(fixture.start.value == nil)
+    }
+
+    @Test("The fallback holds on a later launch that can't read the purchase date (#806)")
+    func fallbackHoldsAcrossLaunches() async {
+        let fixture = Fixture(
+            now: Self.date(6, 2), storedFallback: Self.date(3, 1), hasRideHistory: true
+        )
+        #expect(await fixture.model.state() == .free)
+        await fixture.model.recordFirstRide(Self.date(6, 2))
+        #expect(await fixture.model.state() == .free)
+        #expect(fixture.start.value == nil)
+    }
+
+    @Test("The fallback holds after a reinstall, which takes the rides with it (#806)")
+    func fallbackHoldsAfterReinstall() async {
+        let fixture = Fixture(
+            now: Self.date(6, 2), storedFallback: Self.date(3, 1), originalPurchaseDate: Self.date(3, 1)
+        )
+        #expect(await fixture.model.state() == .free)
+        await fixture.model.recordFirstRide(Self.date(6, 2))
+        #expect(await fixture.model.state() == .free)
+    }
+
+    @Test("A real start iCloud delivers after the fallback replaces it, without a relaunch (#806)")
+    func lateStartReplacesFallback() async {
+        let fixture = Fixture(
+            now: Self.date(7, 5), originalPurchaseDate: Self.date(6, 1), hasRideHistory: true
+        )
+        await fixture.model.listen()
+        var updates = fixture.model.updates().makeAsyncIterator()
+        #expect(await updates.next() == .free)
+
+        fixture.start.setValue(Self.date(6, 20))
+        fixture.change.yield(.other)
+        #expect(await updates.next() == .trial(daysRemaining: 13))
+        #expect(await fixture.model.fullAccess(atRideStart: Self.date(7, 5)))
+        // The later, real date is untouched.
+        #expect(fixture.start.value == Self.date(6, 20))
     }
 
     @Test("An old install that has never ridden still gets the whole trial")
@@ -209,6 +254,7 @@ struct EntitlementsModelTests {
             },
             hasRideHistory: { hasRides.value },
             trialStart: .inMemory(start),
+            fallbackStart: .inMemory(),
             changes: { AsyncStream { $0.finish() } },
             now: { Self.date(6, 1) },
             calendar: Self.calendar
@@ -246,5 +292,18 @@ struct EntitlementsModelTests {
         await fixture.model.debugSetTrialDay(nil)
         #expect(fixture.start.value == nil)
         #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+    }
+
+    @Test("Debug's Reset clears the fallback's date too (#806)")
+    func debugResetClearsFallback() async {
+        let fixture = Fixture(
+            now: Self.date(6, 1), originalPurchaseDate: Self.date(3, 1), hasRideHistory: true
+        )
+        #expect(await fixture.model.state() == .free)
+        await fixture.model.debugSetTrialDay(nil)
+        #expect(fixture.fallbackStart.value == nil)
+        #expect(await fixture.model.state() == .trial(daysRemaining: 28))
+        await fixture.model.recordFirstRide(Self.date(6, 1))
+        #expect(fixture.start.value == Self.date(6, 1))
     }
 }

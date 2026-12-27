@@ -40,4 +40,21 @@ struct TrialStartStoreTests {
         store.write(nil)
         #expect(kvs.value == nil && keychain.value == nil)
     }
+
+    /// The live Keychain, under an account of its own so a run can't touch the simulator's trial.
+    @Test("A date kept on this device only round-trips through the Keychain, apart from a synced one")
+    func deviceOnlyKeychainItem() {
+        let account = "test-\(UUID().uuidString)"
+        let slot = TrialStartStore.Slot.keychainItem(account: account, isSynchronizable: false)
+        let synced = TrialStartStore.Slot.keychainItem(account: account, isSynchronizable: true)
+        defer { slot.write(nil) }
+
+        #expect(slot.read() == nil)
+        slot.write(late)
+        slot.write(early)
+        #expect(slot.read() == early)
+        #expect(synced.read() == nil)
+        slot.write(nil)
+        #expect(slot.read() == nil)
+    }
 }
