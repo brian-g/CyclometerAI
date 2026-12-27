@@ -204,6 +204,16 @@ struct EntitlementsModelTests {
         #expect(fixture.start.value == nil)
     }
 
+    @Test("The fallback holds after a reinstall, which takes the rides with it (#806)")
+    func fallbackHoldsAfterReinstall() async {
+        let fixture = Fixture(
+            now: Self.date(6, 2), storedFallback: Self.date(3, 1), originalPurchaseDate: Self.date(3, 1)
+        )
+        #expect(await fixture.model.state() == .free)
+        await fixture.model.recordFirstRide(Self.date(6, 2))
+        #expect(await fixture.model.state() == .free)
+    }
+
     @Test("A real start iCloud delivers after the fallback replaces it, without a relaunch (#806)")
     func lateStartReplacesFallback() async {
         let fixture = Fixture(

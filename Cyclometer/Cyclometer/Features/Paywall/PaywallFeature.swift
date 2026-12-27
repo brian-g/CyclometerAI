@@ -55,6 +55,8 @@ struct PaywallFeature {
         case unlockTapped
         case purchaseFinished(PurchaseResult)
         case purchaseFailed
+        /// The App Store took the purchase, but its transaction couldn't be verified.
+        case purchaseUnverified
         case restoreTapped
         case restoreFinished(RestoreOutcome)
         case entitlementChanged(EntitlementState)
@@ -97,6 +99,8 @@ struct PaywallFeature {
                 return .run { send in
                     do {
                         await send(.purchaseFinished(try await entitlements.purchase()))
+                    } catch EntitlementsError.purchaseUnverified {
+                        await send(.purchaseUnverified)
                     } catch {
                         logger.error("purchase failed: \(error.localizedDescription, privacy: .public)")
                         await send(.purchaseFailed)
@@ -118,6 +122,11 @@ struct PaywallFeature {
             case .purchaseFailed:
                 state.inFlight = nil
                 state.alert = .purchaseFailed
+                return .none
+
+            case .purchaseUnverified:
+                state.inFlight = nil
+                state.alert = .purchaseUnverified
                 return .none
 
             case .restoreTapped:
@@ -180,6 +189,14 @@ extension AlertState where Action == Never {
             TextState("Purchase Didn't Go Through")
         } message: {
             TextState("You haven't been charged. Try again in a moment.")
+        }
+    }
+
+    static var purchaseUnverified: Self {
+        AlertState {
+            TextState("Couldn't Verify Purchase")
+        } message: {
+            TextState("The App Store completed your purchase, but this iPhone couldn't verify it. Tap Restore Purchase to try again. You won't be charged twice.")
         }
     }
 

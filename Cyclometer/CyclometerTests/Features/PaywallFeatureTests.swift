@@ -129,6 +129,19 @@ struct PaywallFeatureTests {
         #expect(fixture.dismissals.value == 0)
     }
 
+    @Test("A purchase the App Store took but StoreKit can't verify never says the rider wasn't charged")
+    func purchaseUnverifiedAlerts() async {
+        var fixture = Fixture()
+        fixture.client.purchase = { throw EntitlementsError.purchaseUnverified }
+        let store = fixture.store()
+        await store.send(.unlockTapped) { $0.inFlight = .purchase }
+        await store.receive(\.purchaseUnverified) {
+            $0.inFlight = nil
+            $0.alert = .purchaseUnverified
+        }
+        #expect(fixture.dismissals.value == 0)
+    }
+
     @Test("Nothing starts while a purchase or restore is in flight, or before the price")
     func secondTapIgnored() async {
         let fixture = Fixture()

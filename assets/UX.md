@@ -1908,6 +1908,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Cancelled:** the sheet stays open, and nothing is said.
 - **Pending** (Ask to Buy, Strong Customer Authentication): stays open, with "Waiting for approval. Acme Ride unlocks when it's approved." under the tagline.
 - **Failed:** alert "Purchase Didn't Go Through" / "You haven't been charged. Try again in a moment."
+- **Completed, but not verified** by StoreKit: nothing unlocks. Alert "Couldn't Verify Purchase" / "The App Store completed your purchase, but this iPhone couldn't verify it. Tap Restore Purchase to try again. You won't be charged twice."
 - **Restore finds the unlock:** the sheet closes.
 - **Restore finds nothing:** alert "No Purchase Found" / "This Apple Account hasn't unlocked Acme Ride."
 - **Restore cancelled at sign-in:** nothing is said.

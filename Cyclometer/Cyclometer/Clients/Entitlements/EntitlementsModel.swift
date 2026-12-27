@@ -227,11 +227,14 @@ extension EntitlementsModel.Sources {
                 // still a cancel, never the paywall's failure alert. Restore maps it the same way.
                 do {
                     switch try await lifetimeProduct().purchase() {
-                    case .success(let verification):
-                        // An unverified transaction throws: it unlocks nothing.
-                        let transaction = try verification.payloadValue
+                    case .success(.verified(let transaction)):
                         await transaction.finish()
                         return .unlocked
+                    case .success(.unverified(_, let error)):
+                        // It unlocks nothing, but the App Store has taken the purchase: its own error,
+                        // so the paywall never says the rider wasn't charged.
+                        logger.error("purchase unverified: \(error.localizedDescription, privacy: .public)")
+                        throw EntitlementsError.purchaseUnverified
                     case .pending:
                         return .pending
                     case .userCancelled:
@@ -261,7 +264,7 @@ extension EntitlementsModel.Sources {
                 (try? await persistenceClient.fetchRides().isEmpty == false) ?? false
             },
             trialStart: .live,
-            fallbackStart: .userDefaults,
+            fallbackStart: .fallbackKeychain,
             changes: liveChanges,
             now: { Date() },
             calendar: .autoupdatingCurrent
@@ -317,4 +320,6 @@ extension EntitlementsModel.Sources {
 enum EntitlementsError: Error, Equatable {
     /// StoreKit doesn't know the Lifetime Unlock: no network, or the product isn't live yet.
     case productUnavailable
+    /// The purchase went through, and StoreKit couldn't verify its transaction.
+    case purchaseUnverified
 }
