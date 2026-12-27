@@ -5129,3 +5129,17 @@ The Varia sends ~8 frames a second even with an empty road, and each one ran `.r
 - [x] Brian: checked on the Watch ("works good").
 - [x] Live Activity suites (small, Lock Screen, island, contrast): 35 passed, 0 failed.
 - Snapshot tests unaffected: `RideSmallActivitySnapshotTests` already draw the tile dark on black.
+
+---
+
+## #800: Starting a ride leaves the app's navigation where it was (2026-12-26)
+
+- [x] `presentActiveRide` no longer selects the Rides tab
+- [x] What the tab switch was hiding: Settings entries commit at ride start; the S20 on screen reloads after S10;
+      the Routes map stops tracking, and pairing scans stop, under the dashboard
+- [x] Tests: tab kept from all three tabs, Settings entries, S20 reload, scans under the dashboard
+- [ ] On device: map dot and following come back on minimize; minimize and finish animations from Routes and Settings
+
+**Review.** Full suite: 4,015 passed, 2 failed, 1 without a result. The failures were `RideLockScreenSnapshotTests`' live
+timer drawn at 0:01 instead of 0:00 on a slow render. Both suites involved passed when rerun (34 tests).
+Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
