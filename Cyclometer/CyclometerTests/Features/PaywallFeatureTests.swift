@@ -220,10 +220,10 @@ struct GatedFeaturePaywallTests {
         #expect(feature.paywallHeadline == expected[feature])
     }
 
-    @Test("Also included: everything but the trigger and AR glasses", arguments: GatedFeature.allCases)
+    @Test("Also included: everything but the trigger, AR glasses and extra sensors (#790)", arguments: GatedFeature.allCases)
     func included(_ trigger: GatedFeature) {
         let included = GatedFeature.paywallIncluded(besides: trigger)
-        #expect(Set(included) == Set(GatedFeature.allCases).subtracting([trigger, .arGlasses]))
+        #expect(Set(included) == Set(GatedFeature.allCases).subtracting([trigger, .arGlasses, .extraSensors]))
         #expect(included.count == Set(included).count)
     }
 }

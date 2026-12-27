@@ -29,7 +29,8 @@ struct TabPresentationIntentTests {
         case routeMapSheet, routeAlert, routeAlertInDetail, rideMapSheetOnRoutes, rideMapSheet, ridePasses,
              rideEditUnchanged,
              rideSegments, importer, filterSheet, routesAlert, stravaFilterSheet, stravaAlert, accountAlert,
-             debugPaywall, ridePaywall, ridesPaywall, routesPaywall, accountPaywall
+             debugPaywall, ridePaywall, ridesPaywall, routesPaywall, accountPaywall,
+             sensorsPaywall
 
         var testDescription: String { rawValue }
 
@@ -105,6 +106,8 @@ struct TabPresentationIntentTests {
                 var account = AccountsFeature.State()
                 account.paywall = PaywallFeature.State(feature: .services)
                 state.settings.path.append(.stravaAccount(account))
+            case .sensorsPaywall:
+                state.settings.deviceManagement.paywall = PaywallFeature.State(feature: .radar)
             }
         }
 
@@ -135,6 +138,7 @@ struct TabPresentationIntentTests {
                 return state.routes.paywall != nil || state.routes.sharedStravaRouteIDAwaitingUnlock != nil
             case .accountPaywall:
                 return state.settings.path.contains { $0.stravaAccount?.paywall != nil }
+            case .sensorsPaywall: return state.settings.deviceManagement.paywall != nil
             }
         }
     }

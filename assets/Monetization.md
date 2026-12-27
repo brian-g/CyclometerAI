@@ -33,6 +33,7 @@ The trial is tracked by the app itself. It does **not** use a $0 "XX-day Trial" 
 - **Sensors** are counted per physical paired device (`PairedSensor`). A combined speed/cadence (CSC) sensor counts as **1**, even though it feeds both `SpeedFeature` and `CadenceFeature`.
 - **Radar** and **AR glasses** are gated separately and **do not count** toward the 3-sensor limit.
 - **Apple Watch** as a heart rate source does **not** count toward the limit.
+- **The limit can't be reached yet** (#790, deferred to #802): the app pairs one sensor per role, and only heart rate, speed and cadence count, so 3 is the most a rider can have. The count, its paywall and the choose-3 prompt come with per-bike sensors (Phase 2) or power meters (Phase 3), whichever is first.
 - **Routes are never gated**, except Strava's: they come from a service, so the unlock includes them (Brian, #667).
 
 ---
@@ -59,9 +60,9 @@ Nothing the rider set up during the trial is deleted. Everything returns the mom
 
 | Item | Behavior after trial |
 |---|---|
-| Sensors beyond 3 | Stay paired. The rider chooses which 3 are active (prompted on the next ride start). The rest show a lock and "Unlock to use." |
+| Sensors beyond 3 | Stay paired. The rider chooses which 3 are active (prompted on the next ride start). The rest show a lock and "Unlock to use." Not built (#802): see §2 "Counting rules". |
 | Dashboard pages beyond 1 | Saved and obscured. Page 1 stays active. Obscured pages are restored on unlock. Each Obscured page is overlayed with a layer that obscures the dashboard and has information to purchase on top. See S05 - Obscured in Sketch. |
-| Radar | Stays paired. The radar column (W7) shows a lock state with an unlock prompt. No radar alerts. |
+| Radar | Stays paired, with a lock and "Unlock to use" in Manage Sensors (#790). The radar column (W7) shows a lock state with an unlock prompt. No radar alerts. |
 | AR glasses | Stay paired, no output. Lock shown in Settings → Sensors. |
 | Weather | The weather widget shows a lock state. No WeatherKit calls. |
 | Apple Health | No workout is written when S10 closes. The Apple Health row in Sync To (S10) shows a lock. Workouts written during the trial stay in Health. Each ride finished while Free with the rider's remembered Apple Health choice on is marked `isHealthWorkoutDeferred`, so it can be added later (§4.1). |
@@ -84,7 +85,7 @@ Show the unlock prompt only when the rider reaches for a locked feature. No payw
 
 | Trigger | Headline |
 |---|---|
-| Pairing a 4th sensor | "Use more than 3 sensors" |
+| Pairing a 4th sensor (can't happen yet, §2) | "Use more than 3 sensors" |
 | Pairing a radar | "Radar alerts on your dashboard" |
 | Pairing AR glasses | "Ride data in your glasses" |
 | Adding a 2nd dashboard page | "Build more dashboard pages" |
@@ -94,7 +95,7 @@ Show the unlock prompt only when the rider reaches for a locked feature. No payw
 
 Every paywall shows:
 - What this specific tap unlocks (headline above)
-- A short list of everything else included
+- A short list of everything else included, except what the app doesn't do yet: AR glasses (#788) and extra sensors (#790)
 - **"Unlock Acme Ride — $9.99 once"** (localized price from StoreKit; the rider-facing name, #788)
 - "No subscription. Yours forever."
 - **Restore Purchase** link (required by Apple for non-consumables)
@@ -117,7 +118,7 @@ Radar copy stays factual, not fear-based. Layout and outcomes: UX.md §S23.
 
 **App Store listing:** the store page won't show a trial badge, so put the offer in the copy. Subtitle or first line: "28-day free trial, then $9.99 once. No subscription."
 
-**App Review notes:** "Free download. All features are unlocked for 28 days, starting with the first recorded ride. After that, ride recording with up to 3 sensors and 1 dashboard page remains free. A one-time non-consumable IAP (Lifetime Unlock) unlocks radar, AR glasses, weather, Apple Health workouts, services, unlimited sensors and dashboard pages. To test the expired state, use Settings → Debug → Expire Trial (debug builds only)."
+**App Review notes:** "Free download. All features are unlocked for 28 days, starting with the first recorded ride. After that, ride recording with up to 3 sensors and 1 dashboard page remains free. A one-time non-consumable IAP (Lifetime Unlock) unlocks radar, AR glasses, weather, Apple Health workouts, services and unlimited dashboard pages. To test the expired state, use Settings → Debug → Expire Trial (debug builds only)."
 
 ---
 
@@ -152,7 +153,7 @@ enum GatedFeature: CaseIterable {
 }
 ```
 
-- **Live client:** StoreKit 2 `Transaction.currentEntitlements` + `Transaction.updates` for the unlock, plus iCloud KVS / Keychain for the trial start.
+- **Live client:** StoreKit 2 `Transaction.currentEntitlements` + `Transaction.updates` for the unlock, plus iCloud KVS / Keychain for the trial start. `currentEntitlements` can lag a purchase, so a verified transaction unlocks by itself until it's listed or refunded (#790).
 - **Mock clients:** `.trial(days:)`, `.free`, `.unlocked` for Simulator, previews and tests.
 - **Unlock always wins:** any verified Lifetime Unlock transaction → `.unlocked`, whatever the trial state.
 - **Refunds:** a revoked transaction (`revocationDate` set) → back to `.free`. Downgrade rules from §4 apply.
@@ -169,13 +170,14 @@ enum GatedFeature: CaseIterable {
 - Unlock purchased during the trial → unlocked, trial UI hidden
 - Refund/revocation → free
 - Restore → unlocked
-- Free: 4th sensor pairing triggers the paywall; a CSC sensor counts as 1; radar and glasses don't count toward 3
-- Free: with more than 3 sensors paired, the ride start prompts the rider to choose 3
+- Free: pairing a radar opens the paywall and pairs nothing; one already paired stays paired, locked (#790)
+- Deferred (§2): 4th sensor pairing triggers the paywall; a CSC sensor counts as 1; radar and glasses don't count toward 3
+- Deferred (§2): Free with more than 3 sensors paired, the ride start prompts the rider to choose 3
 - Free: pages 2+ are obscured, not deleted; restored on unlock
 - Free: no WeatherKit calls; no HKWorkout write; no new service uploads; tokens kept
 - Free: a finished ride is `isHealthWorkoutDeferred`, not `isHealthWorkoutOwed`; launch backfill skips it
 - Unlock with deferred rides → the prompt; Add Rides writes them; Not Now leaves the Settings row; no prompt with none deferred
-- Free: an Apple Watch HR source doesn't count toward 3
+- Deferred (§2): Free, an Apple Watch HR source doesn't count toward 3
 - Routes: no limit in any state; Strava's hidden while Free
 
 ---

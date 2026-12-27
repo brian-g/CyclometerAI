@@ -24,14 +24,25 @@ actor EntitlementsModel {
         var trialStart: TrialStartStore
         /// Something the state may have moved with: a transaction, another device writing the
         /// trial start, or the calendar day turning.
-        var changes: @Sendable () -> AsyncStream<Void>
+        var changes: @Sendable () -> AsyncStream<Change>
         var now: @Sendable () -> Date
         var calendar: Calendar
+    }
+
+    enum Change: Sendable {
+        /// A verified Lifetime Unlock transaction: Ask to Buy approved, or bought on another device.
+        case unlocked
+        case refunded
+        case other
     }
 
     private let sources: Sources
     private var subscribers: [UUID: AsyncStream<EntitlementState>.Continuation] = [:]
     private var published: EntitlementState?
+    /// StoreKit has handed over a verified unlock that `isUnlocked` may not list yet: its
+    /// `currentEntitlements` can lag the purchase (#790). Read alone, the app stayed Free after the
+    /// paywall closed, with nothing due to read it again. Cleared once it's listed, or refunded.
+    private var hasUnlistedUnlock = false
     /// Counts the reads `publish` starts. Each awaits StoreKit, so they can finish out of order: a
     /// read that finishes after a later one began is stale, and dropped for the later one's.
     private var reads = 0
@@ -55,17 +66,32 @@ actor EntitlementsModel {
         guard listener == nil else { return }
         let changes = sources.changes()
         listener = Task { [weak self] in
-            for await _ in changes { await self?.publish() }
+            for await change in changes { await self?.received(change) }
         }
     }
 
+    private func received(_ change: Change) async {
+        switch change {
+        case .unlocked: hasUnlistedUnlock = true
+        case .refunded: hasUnlistedUnlock = false
+        case .other: break
+        }
+        await publish()
+    }
+
+    private func isUnlocked() async -> Bool {
+        guard await sources.isUnlocked() else { return hasUnlistedUnlock }
+        hasUnlistedUnlock = false
+        return true
+    }
+
     func state() async -> EntitlementState {
-        if await sources.isUnlocked() { return .unlocked }
+        if await isUnlocked() { return .unlocked }
         return TrialClock.state(start: await trialStart(), now: sources.now(), calendar: sources.calendar)
     }
 
     func fullAccess(atRideStart startedAt: Date) async -> Bool {
-        if await sources.isUnlocked() { return true }
+        if await isUnlocked() { return true }
         return TrialClock.state(start: await trialStart(), now: startedAt, calendar: sources.calendar)
             .hasFullAccess
     }
@@ -80,6 +106,7 @@ actor EntitlementsModel {
     func purchase() async throws -> PurchaseResult {
         let result = try await sources.purchase()
         logger.info("purchase: \(String(describing: result), privacy: .public)")
+        if result == .unlocked { hasUnlistedUnlock = true }
         await publish()
         return result
     }
@@ -235,12 +262,20 @@ extension EntitlementsModel.Sources {
     }
 
     /// Transactions (each finished once heard), KVS changes from iCloud, and the day turning.
-    private static func liveChanges() -> AsyncStream<Void> {
+    private static func liveChanges() -> AsyncStream<EntitlementsModel.Change> {
         AsyncStream { continuation in
             let transactions = Task {
                 for await result in Transaction.updates {
-                    if case .verified(let transaction) = result { await transaction.finish() }
-                    continuation.yield()
+                    guard case .verified(let transaction) = result else {
+                        continuation.yield(.other)
+                        continue
+                    }
+                    await transaction.finish()
+                    if transaction.productID == EntitlementsClient.productID {
+                        continuation.yield(transaction.revocationDate == nil ? .unlocked : .refunded)
+                    } else {
+                        continuation.yield(.other)
+                    }
                 }
             }
             // Only the default store posts the KVS change: the app uses no other.
@@ -252,7 +287,7 @@ extension EntitlementsModel.Sources {
             let notifications = names.map { name in
                 Task {
                     for await _ in NotificationCenter.default.notifications(named: name) {
-                        continuation.yield()
+                        continuation.yield(.other)
                     }
                 }
             }

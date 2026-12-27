@@ -58,8 +58,9 @@ extension GatedFeature {
     }
 
     /// The ride-time features first, then where rides go. AR glasses aren't listed: the app doesn't
-    /// drive any yet (UX.md §S18, Phase 3), so the paywall doesn't sell them (Brian, #788).
+    /// drive any yet (UX.md §S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Nor are extra
+    /// sensors: with one sensor per role, a rider can't pair a 4th yet (Brian, #790).
     private static let paywallOrder: [GatedFeature] = [
-        .extraSensors, .extraDashboardPages, .radar, .weather, .appleHealth, .services,
+        .extraDashboardPages, .radar, .weather, .appleHealth, .services,
     ]
 }

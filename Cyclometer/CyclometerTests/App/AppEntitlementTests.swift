@@ -116,6 +116,32 @@ struct AppEntitlementTests {
         await store.skipInFlightEffects()
     }
 
+    @Test("A resumed ride starts the trial at its own start, if the kill came before that was recorded")
+    func resumedFirstRideStartsTheTrial() async {
+        let rideId = UUID(7)
+        let rideStart = Date(timeIntervalSince1970: 900_000)
+        let firstRides = LockIsolated<[Date]>([])
+        // Free against the launch's guess, so an action marks the effect's end.
+        var entitlements = EntitlementsClient.free
+        entitlements.recordFirstRide = { date in firstRides.withValue { $0.append(date) } }
+        let summary = RideSummaryUpdate(
+            rideId: rideId, recordingState: .active,
+            durationSeconds: 120, distanceMeters: 800, averageSpeedMPS: 5, maxSpeedMPS: 9
+        )
+        let store = rideStore(AppFeature.State(), entitlements) {
+            $0.persistenceClient = .mock(
+                rideExportMetadata: [rideId: RideExportMetadata(title: "", startedAt: rideStart)],
+                resumableRide: summary
+            )
+        }
+
+        await store.send(.resumableRideFetched(summary))
+        await store.receive(\.rideAccessResolved)
+        // Recorded first, in the same effect.
+        #expect(firstRides.value == [rideStart])
+        await store.skipInFlightEffects()
+    }
+
     @Test("Settings → Debug hands the trial day to the client")
     func debugMenuSetsTrialDay() async {
         let days = LockIsolated<[Int?]>([])
