@@ -4,8 +4,8 @@ import SwiftUI
 import ComposableArchitecture
 @testable import Cyclometer
 
-/// S23 — Paywall (#788), opened for radar: the headline, the six other features, and the unlock
-/// with its App Store price. The state is set up already loaded: a snapshot doesn't wait for `.task`.
+/// S23 — Paywall (#788), opened for radar: the headline, the rest of the unlock's list, and the
+/// unlock button with its App Store price. The state is set up already loaded: a snapshot doesn't wait for `.task`.
 ///
 /// In a key window: the unlock button and the close button are glass, which renders blank offscreen.
 ///

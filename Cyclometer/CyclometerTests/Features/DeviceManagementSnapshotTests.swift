@@ -78,14 +78,19 @@ final class DeviceManagementSnapshotTests: XCTestCase {
     private func screen(
         sources: [SensorKind: [DiscoveredDevice]] = [:],
         pairedSensors: [PairedSensor] = [],
-        bluetoothPermission: PermissionState = .notDetermined
+        bluetoothPermission: PermissionState = .notDetermined,
+        entitlement initialEntitlement: EntitlementState = .unlocked
     ) -> some View {
         let storage = FileStorage.inMemory
+        let memory = InMemoryStorage()
         let store = withDependencies {
             $0.defaultFileStorage = storage
+            $0.defaultInMemoryStorage = memory
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.pairedSensors = pairedSensors }
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             // Seeded, not fed through `.task`: a snapshot renders before the permission
             // stream would deliver.
             return Store(initialState: DeviceManagementFeature.State(
@@ -100,6 +105,7 @@ final class DeviceManagementSnapshotTests: XCTestCase {
                 $0.bleHRClient = .testValue
                 $0.continuousClock = TestClock()
                 $0.defaultFileStorage = storage
+                $0.defaultInMemoryStorage = memory
             }
         }
         return NavigationStack {
@@ -138,6 +144,15 @@ final class DeviceManagementSnapshotTests: XCTestCase {
         assertBothSchemes(
             screen(sources: Self.mixedSources, pairedSensors: Self.mixedRecords),
             named: "mixed"
+        )
+    }
+
+    /// #790: the trial is over. The radar shows a lock in place of its battery and says why, and can
+    /// still be unpaired; the paired speed and cadence sensor is untouched.
+    func testRadarLocked() {
+        assertBothSchemes(
+            screen(sources: Self.mixedSources, pairedSensors: Self.mixedRecords, entitlement: .free),
+            named: "radarLocked"
         )
     }
 

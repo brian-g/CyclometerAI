@@ -27,6 +27,9 @@ private let logger = Logger.cyclometer(.ble)
 /// Pairings are durable (#67): this feature owns the `PairedSensor` records and pushes
 /// them into `BLECSCClient`, which holds no persistence and connects only what it has
 /// been told about.
+///
+/// Radar comes with the Lifetime Unlock (#790): while Free, pairing one opens the paywall. A radar
+/// paired during the trial stays paired, shown locked, and can still be unpaired.
 @Reducer
 struct DeviceManagementFeature {
 
@@ -73,6 +76,9 @@ struct DeviceManagementFeature {
         /// distinct SwiftUI modifier is what keeps it from racing the role sheet's
         /// dismissal when the two are raised back to back.
         @Presents var collisionAlert: AlertState<Action.CollisionChoice>?
+        /// While Free, pairing a radar opens the paywall instead (#790).
+        @SharedReader(.entitlement) var entitlement
+        @Presents var paywall: PaywallFeature.State?
         /// The peripheral currently being interrogated for capabilities after a Pair
         /// tap. Non-nil means a pairing is mid-flight, which is what makes a cancelled
         /// prompt release the sensor rather than leave it connected holding no role.
@@ -174,6 +180,12 @@ struct DeviceManagementFeature {
                     .map(\.id)
             )
         }
+
+        /// Paired radars while Free (#790): still paired, and a tap opens the paywall.
+        var lockedIDs: Set<UUID> {
+            guard !entitlement.hasFullAccess else { return [] }
+            return Set(preferences.pairedSensors.filter { $0.role == .radar }.map(\.peripheralID))
+        }
     }
 
     enum Action: Equatable {
@@ -190,6 +202,7 @@ struct DeviceManagementFeature {
         case rowTapped(UUID)
         case roleDialog(PresentationAction<RoleChoice>)
         case collisionAlert(PresentationAction<CollisionChoice>)
+        case paywall(PresentationAction<PaywallFeature.Action>)
 
         /// The peripheral travels with the choice so the dialog is self-contained —
         /// the reducer doesn't have to remember which row raised it.
@@ -396,6 +409,11 @@ struct DeviceManagementFeature {
                 // on Cancel.
                 guard state.pendingPairing == nil else { return .none }
                 guard let device = state.devices.first(where: { $0.id == id }) else { return .none }
+                // Ahead of the collision check: replacing a paired radar is locked too.
+                if device.kinds.contains(.radar), !state.entitlement.hasFullAccess {
+                    state.paywall = PaywallFeature.State(feature: .radar)
+                    return .none
+                }
                 guard device.kinds.contains(.speedCadence) else {
                     // Radar and heart rate publish no capabilities to interrogate: the
                     // service the peripheral advertised is the role it fills, so there
@@ -416,8 +434,12 @@ struct DeviceManagementFeature {
                 // to release — so a reassignment prompt raised on top of one would make
                 // its Cancel unpair the *other* sensor, and its answer would clear the
                 // in-flight marker and strand that peripheral connected holding no roles.
-                guard state.pendingPairing == nil, state.reassignableIDs.contains(id)
-                else { return .none }
+                guard state.pendingPairing == nil else { return .none }
+                if state.lockedIDs.contains(id) {
+                    state.paywall = PaywallFeature.State(feature: .radar)
+                    return .none
+                }
+                guard state.reassignableIDs.contains(id) else { return .none }
                 state.roleDialog = Self.roleDialog(
                     for: id, name: state.devices.first { $0.id == id }?.name
                 )
@@ -480,10 +502,14 @@ struct DeviceManagementFeature {
                     if released.contains(.radar) { await variaRadarClient.setPairedSensor(nil) }
                     if released.contains(.heartRate) { await bleHRClient.setPairedSensor(nil) }
                 }
+
+            case .paywall:
+                return .none
             }
         }
         .ifLet(\.$roleDialog, action: \.roleDialog)
         .ifLet(\.$collisionAlert, action: \.collisionAlert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
     }
 
     /// Step 4 of the pairing flow (BLE.md §5.0): gate the write on the rider when a

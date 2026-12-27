@@ -87,10 +87,11 @@ struct SettingsFeature {
             deviceManagement.roleDialog != nil || deviceManagement.collisionAlert != nil
         }
 
-        /// Closes S12.1's alert and paywall, and Debug's paywall, so a presentation from outside the tab can show
-        /// (#691). The sensor prompts are `hasUnfinishedPresentation`'s, and stay.
+        /// Closes S12.1's alert and paywall, and S11's and Debug's paywalls, so a presentation from
+        /// outside the tab can show (#691). The sensor prompts are `hasUnfinishedPresentation`'s, and stay.
         mutating func closePresentations() {
             for id in path.ids { path[id: id]?.closePresentations() }
+            deviceManagement.paywall = nil
             debugPaywall = nil
         }
 

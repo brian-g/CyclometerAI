@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-26 — Radar while Free (#790): on §S11 and §S02, Pair on a radar opens the paywall, and a paired radar shows a lock and "Unlock to use". §S23 no longer lists "Unlimited sensors".  
 **Updated:** 2026-12-26 — Services while Free (#667): §S15's unsent Synced To capsules lock; §S14's Sync swipe and §S12.1's Connect, Reconnect and Retry open the paywall; Strava's routes (§S19, §S05.2) and segments (§S15) hide, as with Strava not connected; a Strava route shared to the app opens the paywall.  
 **Updated:** 2026-12-26 — §S10 Sync To's Locked state built (#793). §S12 Accounts (#793): Add N Rides to Apple Health, and the alert that offers the same rides on the unlock.  
 **Updated:** 2026-12-25 — §S23 Paywall (#788): new. The unlock prompt every locked feature opens: the trigger's headline, the other features (AR glasses not listed), "Unlock Acme Ride — <App Store price> once", "No subscription. Yours forever." and Restore Purchase. An unlock closes it; a cancel, a pending purchase or a failure leaves it open. No Sketch frame: this section is the record.  
@@ -349,7 +350,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
 
 ### Interactions
 - BLE scan + discovered device list
-- Tap a row to pair; role assignment and the replace-or-cancel prompt behave exactly as in S11
+- Tap a row to pair; role assignment, the replace-or-cancel prompt and the radar paywall behave exactly as in S11
 - Pull to refresh restarts the scan
 - "Next" without pairing any sensor is a valid exit path
 
@@ -1344,6 +1345,18 @@ row subtitle, not by position.
   for both radar and speed is released from both, and claiming one profile of an already-paired device is
   unpair-then-pair
 
+### Radar While Free
+
+Radar comes with the Lifetime Unlock (assets/Monetization.md §4, §5; built #790). With the trial over:
+
+- **Pair on a radar** opens the paywall (§S23), "Radar alerts on your dashboard", ahead of any
+  replace-or-cancel prompt. Nothing is paired. After an unlock the rider taps Pair again
+- **A radar paired during the trial stays paired.** Its subtitle reads "Unlock to use", and a `lock` in
+  `textSecondary` takes the battery level's place. Tapping the row opens the same paywall; Unpair still works
+- **Unlocking** clears the lock at once, with no re-pairing
+- Heart rate, speed and cadence sensors are unaffected. The 3-sensor limit can't be reached with one sensor
+  per role, so it has no UI yet
+
 ### One Sensor Per Role — Replace or Cancel
 
 Exactly one sensor is paired per role, app-wide in MVP and per-bike in Phase 2 (DataModel.md §3.9); heart
@@ -1864,7 +1877,7 @@ No Sketch frame: this section is the record (Brian, #788). As built: `Features/P
 A sheet at the large detent, closed with the standard close button (§Sheet standards).
 
 - **Hero:** the trigger's SF Symbol, `largeTitle` at large scale, `cyPrimary`; under it the headline, `title` bold, centred.
-- **ALSO INCLUDED:** `subheadline` semibold, all caps, `textSecondary`. Then one row for each other feature, AR glasses excepted (below): symbol (`cyPrimary`, in one column) and title (`body`). It scrolls at large text sizes.
+- **ALSO INCLUDED:** `subheadline` semibold, all caps, `textSecondary`. Then one row for each other feature, AR glasses and extra sensors excepted (below): symbol (`cyPrimary`, in one column) and title (`body`). It scrolls at large text sizes.
 - **Pinned at the bottom**, so it stays in reach at any text size:
   - **"Unlock Acme Ride — $9.99 once"**: full width, `glassProminent`, `cyPrimary`, large. The price is the App Store's `displayPrice` for the rider's storefront, never a written-in one. Until it loads the button reads "Unlock Acme Ride" with a spinner and is disabled.
   - "No subscription. Yours forever.", `footnote`, `textSecondary`.
@@ -1877,7 +1890,7 @@ The product name is "Acme Ride", what riders see everywhere else, not §5's "Cyc
 
 | Trigger (`GatedFeature`) | Headline | Its row elsewhere | Symbol |
 |---|---|---|---|
-| `extraSensors` | Use more than 3 sensors | Unlimited sensors | `sensor.tag.radiowaves.forward` |
+| `extraSensors` | Use more than 3 sensors | — (not listed) | `sensor.tag.radiowaves.forward` |
 | `extraDashboardPages` | Build more dashboard pages | More dashboard pages | `rectangle.stack` |
 | `radar` | Radar alerts on your dashboard | Radar alerts | `dot.radiowaves.forward` |
 | `arGlasses` | Ride data in your glasses | — (not listed) | `eyeglasses` |
@@ -1885,7 +1898,7 @@ The product name is "Acme Ride", what riders see everywhere else, not §5's "Cyc
 | `appleHealth` | Save rides to Apple Health | Apple Health workouts | `heart.fill` |
 | `services` | Send rides to Strava and more | Strava and more | `arrow.up.forward.app` |
 
-The rows keep this order, without the trigger's. AR glasses have no row: the app doesn't drive any yet (§S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Their headline stays for the gate's own trigger. Radar's copy stays factual, with no safety fear.
+The rows keep this order, without the trigger's. AR glasses have no row: the app doesn't drive any yet (§S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Nor do extra sensors, until a rider can pair a 4th (Brian, #790). Both headlines stay for the gates' own triggers. Radar's copy stays factual, with no safety fear.
 
 ### Outcomes
 

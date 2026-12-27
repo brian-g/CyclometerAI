@@ -17,10 +17,12 @@ struct EntitlementsModelTests {
         let start: LockIsolated<Date?>
         let unlocked: LockIsolated<Bool>
         let purchaseResult: LockIsolated<PurchaseResult>
+        /// Whether StoreKit lists a purchase as soon as it's made. It can lag (#790).
+        let listsPurchaseAtOnce = LockIsolated(true)
         /// Nil: the App Store can't be reached.
         let price: LockIsolated<String?>
-        let changes: AsyncStream<Void>
-        let change: AsyncStream<Void>.Continuation
+        let changes: AsyncStream<EntitlementsModel.Change>
+        let change: AsyncStream<EntitlementsModel.Change>.Continuation
         let model: EntitlementsModel
 
         init(
@@ -34,7 +36,7 @@ struct EntitlementsModelTests {
             let unlocked = LockIsolated(false)
             let purchaseResult = LockIsolated(PurchaseResult.unlocked)
             let price = LockIsolated<String?>("$9.99")
-            let (changes, change) = AsyncStream<Void>.makeStream()
+            let (changes, change) = AsyncStream<EntitlementsModel.Change>.makeStream()
             self.now = now
             self.start = start
             self.unlocked = unlocked
@@ -44,8 +46,8 @@ struct EntitlementsModelTests {
             self.change = change
             model = EntitlementsModel(sources: .init(
                 isUnlocked: { unlocked.value },
-                purchase: {
-                    if purchaseResult.value == .unlocked { unlocked.setValue(true) }
+                purchase: { [listsPurchaseAtOnce] in
+                    if purchaseResult.value == .unlocked, listsPurchaseAtOnce.value { unlocked.setValue(true) }
                     return purchaseResult.value
                 },
                 restore: { unlocked.setValue(true) },
@@ -108,6 +110,38 @@ struct EntitlementsModelTests {
 
         try await fixture.model.restore()
         #expect(await fixture.model.state() == .unlocked)
+    }
+
+    @Test("A purchase unlocks at once, though StoreKit doesn't list it yet (#790)")
+    func purchaseStoreKitHasNotListed() async throws {
+        let fixture = Fixture(now: Self.date(5, 1), storedStart: Self.date(3, 1))
+        fixture.listsPurchaseAtOnce.setValue(false)
+        #expect(try await fixture.model.purchase() == .unlocked)
+        #expect(await fixture.model.state() == .unlocked)
+        #expect(await fixture.model.fullAccess(atRideStart: Self.date(5, 1)))
+
+        // Once StoreKit lists it, StoreKit is the only answer again.
+        fixture.unlocked.setValue(true)
+        #expect(await fixture.model.state() == .unlocked)
+        fixture.unlocked.setValue(false)
+        #expect(await fixture.model.state() == .free)
+    }
+
+    @Test("Subscribers hear an unlock StoreKit doesn't list yet, and its refund (#790)")
+    func unlistedUnlockReachesSubscribers() async throws {
+        let fixture = Fixture(now: Self.date(5, 1), storedStart: Self.date(3, 1))
+        fixture.listsPurchaseAtOnce.setValue(false)
+        await fixture.model.listen()
+        var updates = fixture.model.updates().makeAsyncIterator()
+        #expect(await updates.next() == .free)
+
+        _ = try await fixture.model.purchase()
+        #expect(await updates.next() == .unlocked)
+        fixture.change.yield(.refunded)
+        #expect(await updates.next() == .free)
+        // Ask to Buy approved.
+        fixture.change.yield(.unlocked)
+        #expect(await updates.next() == .unlocked)
     }
 
     @Test("A cancelled or pending purchase unlocks nothing")
@@ -192,9 +226,9 @@ struct EntitlementsModelTests {
         #expect(await updates.next() == .trial(daysRemaining: 1))
 
         // A change that moves nothing sends nothing; the day turning does.
-        fixture.change.yield()
+        fixture.change.yield(.other)
         fixture.now.setValue(Self.date(3, 29, 0))
-        fixture.change.yield()
+        fixture.change.yield(.other)
         #expect(await updates.next() == .free)
 
         // A purchase reaches subscribers without waiting on StoreKit's own update.

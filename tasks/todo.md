@@ -5257,3 +5257,30 @@ Branch `feat/667-services-locked` → PR into `feat/monetization-main`.
 - `/code-review` of #801 raised six findings, all fixed but one part: a Strava route already in the Start Sheet
   as the trial ends stays usable for that ride.
 - The first full run ended with an incomplete result bundle and no app crash; the rerun passed.
+
+---
+
+## #790 — Radar pairing paywall (2026-12-26)
+
+Branch `feat/790-radar-pairing-paywall` → PR into `feat/monetization-main`.
+
+The 3-sensor limit can't be reached (one sensor per role: heart rate, speed, cadence), so it moves to a follow-up
+issue (Brian).
+
+### Plan
+
+- [x] S11 and S02: Pair on a radar while Free opens the paywall; a paired radar shows a lock and "Unlock to use"
+- [x] Presentations from outside the tab close the new paywall
+- [x] "Unlimited sensors" leaves the paywall's list (Brian)
+- [x] UX, Monetization (TCA.md has no per-feature entry to change)
+- [x] Brian runs it: found that a purchase could leave the app Free; fixed, and his second run was good
+- [x] Follow-up issue #802; #790's title and criteria trimmed
+- [x] Tests, then the full suite
+
+### Review
+
+- A purchase left the app Free until a paywall was opened again: the state after it came from StoreKit's
+  `currentEntitlements`, which can lag the purchase. `EntitlementsModel` now counts a verified unlock at once, until
+  StoreKit lists it or it's refunded. This applied to every lock, not only radar.
+- An incremental `build-for-testing` succeeded without recompiling the edited tests, so the first run was of the old
+  ones. A build in its own derived data, without the compile cache, had them.
