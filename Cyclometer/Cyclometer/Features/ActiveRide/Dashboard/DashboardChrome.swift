@@ -118,34 +118,68 @@ struct DashboardPageIndicator: View {
 
 /// The floating glass ride controls (S05). Sensors sits beside Bell, as in the Sketch frame
 /// "Sxx - Route overlay" (#466).
+///
+/// A row along the bottom, or a stack in the iPhone Duo's status column (#797). The stack grows
+/// upward from Bell, so Finish goes above Resume: Resume then takes Pause's place, as it does in
+/// the row, and a second tap on Pause never lands on Finish.
 struct RideControls: View {
     let store: StoreOf<ActiveRideFeature>
+    var axis = Axis.horizontal
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let sensorsNeedingAttention = store.sensorHealth.devicesNeedingAttention
-        HStack(spacing: Spacing.sm) {
-            if store.isPaused {
-                RideControlButton("Resume", systemImage: "play.fill") { store.send(.resumeTapped) }
-                    .transition(controlTransition)
-                RideControlButton("Finish", systemImage: "stop.fill") { store.send(.finishTapped) }
-                    .transition(controlTransition)
-            } else {
-                RideControlButton("Pause", systemImage: "pause.fill") { store.send(.pauseTapped) }
-                    .transition(controlTransition)
+        Group {
+            switch axis {
+            case .horizontal:
+                HStack(spacing: Spacing.sm) {
+                    pauseOrResume
+                    finish
+                    Spacer()
+                    sensors(sensorsNeedingAttention)
+                    bell
+                }
+                .padding(.horizontal, Spacing.lg)
+            case .vertical:
+                VStack(spacing: Spacing.sm) {
+                    finish
+                    pauseOrResume
+                        .padding(.bottom, Spacing.lg)
+                    sensors(sensorsNeedingAttention)
+                    bell
+                }
             }
-
-            Spacer()
-
-            if !sensorsNeedingAttention.isEmpty {
-                SensorsButton(devices: sensorsNeedingAttention) { store.send(.sensorsButtonTapped) }
-                    .transition(controlTransition)
-            }
-            RideControlButton("Ring Bell", systemImage: "bell.fill") { store.send(.bellTapped) }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.75), value: store.isPaused)
         .animation(.spring(response: 0.35, dampingFraction: 0.75), value: sensorsNeedingAttention.isEmpty)
-        .padding(.horizontal, Spacing.lg)
+    }
+
+    @ViewBuilder private var pauseOrResume: some View {
+        if store.isPaused {
+            RideControlButton("Resume", systemImage: "play.fill") { store.send(.resumeTapped) }
+                .transition(controlTransition)
+        } else {
+            RideControlButton("Pause", systemImage: "pause.fill") { store.send(.pauseTapped) }
+                .transition(controlTransition)
+        }
+    }
+
+    @ViewBuilder private var finish: some View {
+        if store.isPaused {
+            RideControlButton("Finish", systemImage: "stop.fill") { store.send(.finishTapped) }
+                .transition(controlTransition)
+        }
+    }
+
+    @ViewBuilder private func sensors(_ devices: [SensorHealthFeature.Device]) -> some View {
+        if !devices.isEmpty {
+            SensorsButton(devices: devices) { store.send(.sensorsButtonTapped) }
+                .transition(controlTransition)
+        }
+    }
+
+    private var bell: some View {
+        RideControlButton("Ring Bell", systemImage: "bell.fill") { store.send(.bellTapped) }
     }
 
     /// Reduce Motion swaps the scale animation for a plain fade.
@@ -184,19 +218,45 @@ struct RideControlButton: View {
 /// S07's Add and Done (#141), Sketch "S07 - Dashboard Customization". They flank the Dynamic
 /// Island, centred in the band above the safe area, so they never sit on a top-row widget's remove
 /// button. Add opens S08 (#142).
+///
+/// The iPhone Duo has no such band beside its status column, so there they stack in the column,
+/// above the ride controls (#797).
 struct DashboardEditControls: View {
     let store: StoreOf<ActiveRideFeature>
+    var axis = Axis.horizontal
 
     var body: some View {
+        Group {
+            switch axis {
+            case .horizontal: islandBand
+            case .vertical:
+                VStack(spacing: Spacing.sm) {
+                    add
+                    done
+                }
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private var add: some View {
+        EditModeButton(title: "Add Widget", systemImage: "plus") {
+            store.send(.addWidgetTapped)
+        }
+    }
+
+    private var done: some View {
+        EditModeButton(title: "Done", systemImage: "checkmark", isProminent: true) {
+            store.send(.dashboardEditingDoneTapped, animation: .default)
+        }
+    }
+
+    private var islandBand: some View {
         GeometryReader { proxy in
             HStack {
-                EditModeButton(title: "Add Widget", systemImage: "plus") {
-                    store.send(.addWidgetTapped)
-                }
+                add
                 Spacer()
-                EditModeButton(title: "Done", systemImage: "checkmark", isProminent: true) {
-                    store.send(.dashboardEditingDoneTapped, animation: .default)
-                }
+                done
             }
             .padding(.horizontal, Spacing.xl)
             // At least a tap target tall: without an island or notch, the hidden status bar
@@ -206,7 +266,6 @@ struct DashboardEditControls: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .ignoresSafeArea(edges: .top)
         }
-        .transition(.opacity)
     }
 }
 
@@ -279,6 +338,15 @@ private func chromePreviewStore(
         pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")]
     ))
     .frame(maxHeight: .infinity, alignment: .bottom)
+    .background(Color.cyBgSecondary)
+}
+
+#Preview("Controls — Column, Paused, Sensor Missing") {
+    RideControls(store: chromePreviewStore(
+        recordingState: .paused,
+        pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")]
+    ), axis: .vertical)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     .background(Color.cyBgSecondary)
 }
 

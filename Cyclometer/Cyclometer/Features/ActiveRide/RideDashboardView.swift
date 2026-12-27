@@ -11,6 +11,9 @@ struct RideDashboardView: View {
     @State private var pagerSize = CGSize.zero
     /// A book fold across the pager, which two-up splits the spread at (`DashboardSpreadView`).
     @State private var pagerFold: CGRect?
+    /// The iPhone Duo's status column, which the ride controls move into (#797).
+    @State private var controlsColumn: RideControlsColumn?
+    @Environment(\.hasSideStatusColumn) private var hasSideStatusColumn
 
     private var spreads: DashboardSpreads {
         DashboardSpreads(pageCount: store.dashboardLayout.pages.count, pagerSize: pagerSize)
@@ -76,20 +79,43 @@ struct RideDashboardView: View {
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 DashboardPageIndicator(store: store, spreads: spreads)
-                RideControls(store: store)
+                if controlsColumn == nil {
+                    RideControls(store: store)
+                }
             }
             .padding(.bottom, -1 * Spacing.cornerMd)
         }
+        // In the Duo's status column the controls stack under the status bar instead, with S07's
+        // Add and Done above them (#797).
         .overlay {
-            if store.isEditingDashboard {
+            if let controlsColumn {
+                VStack(spacing: Spacing.xl) {
+                    if store.isEditingDashboard {
+                        DashboardEditControls(store: store, axis: .vertical)
+                    }
+                    RideControls(store: store, axis: .vertical)
+                }
+                .frame(width: controlsColumn.width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controlsColumn.alignment)
+                .ignoresSafeArea(edges: .horizontal)
+            }
+        }
+        .overlay {
+            if store.isEditingDashboard, controlsColumn == nil {
                 DashboardEditControls(store: store)
             }
         }
         // S07 (#141): Done is the only way out of edit mode — no drag-down minimise — and its
         // controls take the status bar's place beside the Dynamic Island, as on SpringBoard.
         .interactiveDismissDisabled(store.isEditingDashboard)
-        .statusBarHidden(store.isEditingDashboard)
+        // In a side column the status bar isn't in their way, and hiding it would give the column
+        // to the grid (#797). Asked of the system, not of `controlsColumn`, which a hidden status
+        // bar leaves without an inset to measure.
+        .statusBarHidden(store.isEditingDashboard && !hasSideStatusColumn)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: RideControlsColumn?.self) {
+            RideControlsColumn(safeArea: $0.safeAreaInsets)
+        } action: { controlsColumn = $0 }
         // Ride effects (timer/HR/radar/location) are started by AppFeature when
         // the ride begins and live for the whole ride, so they keep running when
         // this dashboard is minimized to the accessory strip. Do NOT start them
