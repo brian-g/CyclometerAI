@@ -121,7 +121,8 @@ struct DashboardPageIndicator: View {
 ///
 /// A row along the bottom, or a stack in the iPhone Duo's status column (#797). The stack grows
 /// upward from Bell, so Finish goes above Resume: Resume then takes Pause's place, as it does in
-/// the row, and a second tap on Pause never lands on Finish.
+/// the row, and a second tap on Pause never lands on Finish. Sensors keeps its place there while
+/// hidden, so a sensor dropping or reconnecting never moves the buttons above it under a tap.
 struct RideControls: View {
     let store: StoreOf<ActiveRideFeature>
     var axis = Axis.horizontal
@@ -147,7 +148,11 @@ struct RideControls: View {
                     finish
                     pauseOrResume
                         .padding(.bottom, gaps.group - gaps.button)
-                    sensors(sensorsNeedingAttention)
+                    ZStack {
+                        // Sizes the empty place as a button.
+                        bell.hidden()
+                        sensors(sensorsNeedingAttention)
+                    }
                     bell
                 }
             }

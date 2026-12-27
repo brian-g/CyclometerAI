@@ -47,6 +47,27 @@ struct RideControlsColumnTests {
     @Test("The tallest stack fits what a Live Activity leaves of the column")
     @MainActor
     func tallestStackFitsBesideALiveActivity() {
+        let host = sideControls(isSensorMissing: true, isEditing: true)
+
+        // The outer display: 678 pt, less 34 at the bottom and 259 of island and status icons.
+        let left: CGFloat = 385
+        #expect(host.sizeThatFits(in: CGSize(width: 84, height: left)).height <= left)
+        // With room for them, the full gaps, which don't fit there.
+        #expect(host.sizeThatFits(in: CGSize(width: 84, height: 678)).height > left)
+    }
+
+    @Test("Sensors keeps its place while hidden, so it never moves Pause, Resume or Finish")
+    @MainActor
+    func sensorsPlaceIsKept() {
+        let column = CGSize(width: 84, height: 678)
+        let without = sideControls(isSensorMissing: false, isEditing: false).sizeThatFits(in: column)
+        let with = sideControls(isSensorMissing: true, isEditing: false).sizeThatFits(in: column)
+        #expect(without.height == with.height)
+    }
+
+    /// The side column's stack on a paused ride.
+    @MainActor
+    private func sideControls(isSensorMissing: Bool, isEditing: Bool) -> UIHostingController<DashboardSideControls> {
         let storage = FileStorage.inMemory
         let store = withDependencies {
             $0.defaultFileStorage = storage
@@ -54,10 +75,12 @@ struct RideControlsColumnTests {
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock {
-                $0.pairedSensors = [PairedSensor(peripheralID: UUID(0), role: .radar, displayName: "Varia RTL515")]
+                $0.pairedSensors = isSensorMissing
+                    ? [PairedSensor(peripheralID: UUID(0), role: .radar, displayName: "Varia RTL515")]
+                    : []
             }
             var state = ActiveRideFeature.State(recordingState: .paused)
-            state.isEditingDashboard = true
+            state.isEditingDashboard = isEditing
             return Store(initialState: state) {
                 ActiveRideFeature()
             } withDependencies: {
@@ -65,12 +88,6 @@ struct RideControlsColumnTests {
                 $0.persistenceClient = .mock()
             }
         }
-        let host = UIHostingController(rootView: DashboardSideControls(store: store))
-
-        // The outer display: 678 pt, less 34 at the bottom and 259 of island and status icons.
-        let left: CGFloat = 385
-        #expect(host.sizeThatFits(in: CGSize(width: 84, height: left)).height <= left)
-        // With room for them, the full gaps, which don't fit there.
-        #expect(host.sizeThatFits(in: CGSize(width: 84, height: 678)).height > left)
+        return UIHostingController(rootView: DashboardSideControls(store: store))
     }
 }

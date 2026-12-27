@@ -5158,3 +5158,5 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
 - [x] Full suite: 4,020 passed, 0 failed, 9 skipped, 12 expected failures; no snapshot reference changed
 - [x] Review fix: another app's Live Activity pushes the status icons down the column, onto Add when editing while paused
       with a sensor missing. The stack's gaps now tighten when the full ones don't fit (`DashboardSideControls`)
+- [x] Review: Sensors showing or hiding moved Pause, Resume and Finish. Its place is now always kept (Brian's choice)
+- [x] Full suite after the review changes: 4,023 passed, 0 failed, 9 skipped, 12 expected failures
