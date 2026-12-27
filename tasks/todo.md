@@ -5156,3 +5156,5 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
 - [x] Add and Done move into the column too, above the ride controls (Brian)
 - [x] Brian ran it on the Duo simulator (looks good)
 - [x] Full suite: 4,020 passed, 0 failed, 9 skipped, 12 expected failures; no snapshot reference changed
+- [x] Review fix: another app's Live Activity pushes the status icons down the column, onto Add when editing while paused
+      with a sensor missing. The stack's gaps now tighten when the full ones don't fit (`DashboardSideControls`)

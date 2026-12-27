@@ -20,6 +20,13 @@ struct RideControlsColumn: Equatable {
     }
 
     var alignment: Alignment { edge == .leading ? .bottomLeading : .bottomTrailing }
+
+    /// How far down the column the island and status icons reach, which a Live Activity in the
+    /// island extends. The side safe area runs the full height and doesn't say; the container's
+    /// corner on this side does.
+    func statusHeight(in corners: RectangleCornerInsets) -> CGFloat {
+        edge == .leading ? corners.topLeading.height : corners.topTrailing.height
+    }
 }
 
 extension EnvironmentValues {

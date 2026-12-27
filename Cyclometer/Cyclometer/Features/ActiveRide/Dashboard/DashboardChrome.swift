@@ -125,6 +125,8 @@ struct DashboardPageIndicator: View {
 struct RideControls: View {
     let store: StoreOf<ActiveRideFeature>
     var axis = Axis.horizontal
+    /// The vertical stack's gaps.
+    var gaps = SideControlGaps.regular
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -141,10 +143,10 @@ struct RideControls: View {
                 }
                 .padding(.horizontal, Spacing.lg)
             case .vertical:
-                VStack(spacing: Spacing.sm) {
+                VStack(spacing: gaps.button) {
                     finish
                     pauseOrResume
-                        .padding(.bottom, Spacing.lg)
+                        .padding(.bottom, gaps.group - gaps.button)
                     sensors(sensorsNeedingAttention)
                     bell
                 }
@@ -224,13 +226,15 @@ struct RideControlButton: View {
 struct DashboardEditControls: View {
     let store: StoreOf<ActiveRideFeature>
     var axis = Axis.horizontal
+    /// The vertical stack's gaps.
+    var gaps = SideControlGaps.regular
 
     var body: some View {
         Group {
             switch axis {
             case .horizontal: islandBand
             case .vertical:
-                VStack(spacing: Spacing.sm) {
+                VStack(spacing: gaps.button) {
                     add
                     done
                 }
@@ -303,6 +307,43 @@ private struct EditModeButton: View {
     }
 }
 
+// MARK: - Side column
+
+/// The gaps in the side column's stack: between two buttons, and between two groups of them.
+struct SideControlGaps {
+    let button: CGFloat
+    let group: CGFloat
+
+    static let regular = SideControlGaps(button: Spacing.sm, group: Spacing.xl)
+    static let tight = SideControlGaps(button: Spacing.xs, group: Spacing.sm)
+}
+
+/// The ride controls stacked in the iPhone Duo's status column, with S07's Add and Done above them
+/// while editing (#797).
+///
+/// The gaps tighten when the full ones don't fit the height offered. Another app's Live Activity
+/// stretches the island and pushes the status icons down the column, and editing while paused with
+/// a sensor missing then put Add under them.
+struct DashboardSideControls: View {
+    let store: StoreOf<ActiveRideFeature>
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            stack(gaps: .regular)
+            stack(gaps: .tight)
+        }
+    }
+
+    private func stack(gaps: SideControlGaps) -> some View {
+        VStack(spacing: gaps.group) {
+            if store.isEditingDashboard {
+                DashboardEditControls(store: store, axis: .vertical, gaps: gaps)
+            }
+            RideControls(store: store, axis: .vertical, gaps: gaps)
+        }
+    }
+}
+
 // MARK: - Previews
 
 /// A riding store with sample values, for the chrome previews.
@@ -346,6 +387,28 @@ private func chromePreviewStore(
         recordingState: .paused,
         pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")]
     ), axis: .vertical)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    .background(Color.cyBgSecondary)
+}
+
+#Preview("Side Controls — Editing, Paused, Sensor Missing") {
+    DashboardSideControls(store: chromePreviewStore(
+        recordingState: .paused,
+        pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")],
+        isEditing: true
+    ))
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    .background(Color.cyBgSecondary)
+}
+
+#Preview("Side Controls — Tight, Beside a Live Activity") {
+    DashboardSideControls(store: chromePreviewStore(
+        recordingState: .paused,
+        pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")],
+        isEditing: true
+    ))
+    // What a Live Activity leaves of the outer display's column.
+    .frame(height: 385, alignment: .bottom)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     .background(Color.cyBgSecondary)
 }

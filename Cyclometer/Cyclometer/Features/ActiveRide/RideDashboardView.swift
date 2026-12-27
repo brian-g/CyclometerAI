@@ -89,14 +89,12 @@ struct RideDashboardView: View {
         // Add and Done above them (#797).
         .overlay {
             if let controlsColumn {
-                VStack(spacing: Spacing.xl) {
-                    if store.isEditingDashboard {
-                        DashboardEditControls(store: store, axis: .vertical)
-                    }
-                    RideControls(store: store, axis: .vertical)
+                GeometryReader { proxy in
+                    DashboardSideControls(store: store)
+                        .frame(width: controlsColumn.width)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controlsColumn.alignment)
+                        .padding(.top, controlsColumn.statusHeight(in: proxy.containerCornerInsets))
                 }
-                .frame(width: controlsColumn.width)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: controlsColumn.alignment)
                 .ignoresSafeArea(edges: .horizontal)
             }
         }
