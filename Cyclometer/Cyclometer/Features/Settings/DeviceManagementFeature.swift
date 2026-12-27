@@ -367,7 +367,7 @@ struct DeviceManagementFeature {
                 //
                 // Free roles only: see `freeUnambiguousRoles`.
                 let alsoClaims = Self.freeUnambiguousRoles(
-                    of: device.kinds, excluding: id, in: state.preferences
+                    of: device.kinds, excluding: id, in: state
                 )
 
                 if capabilities.requiresRoleSelection {
@@ -453,7 +453,7 @@ struct DeviceManagementFeature {
                 // Re-affirming a role the peripheral already holds is a no-op in `apply`.
                 let kinds = state.devices.first { $0.id == id }?.kinds ?? []
                 let alsoClaims = Self.freeUnambiguousRoles(
-                    of: kinds, excluding: id, in: state.preferences
+                    of: kinds, excluding: id, in: state
                 )
                 return commit(roles.union(alsoClaims), to: id, in: &state)
 
@@ -673,11 +673,16 @@ struct DeviceManagementFeature {
     /// A free role costs nothing to claim and saves a second trip through the list, so it
     /// still rides along. Moving an occupied one onto the combo stays what it always was:
     /// a deliberate Pair tap on that row once the incumbent is gone.
+    ///
+    /// Radar never rides along while Free (#790): claimed here, it would skip the paywall a Pair
+    /// tap opens. One this peripheral already holds keeps its record, as `apply` only touches the
+    /// profiles it's handed.
     private static func freeUnambiguousRoles(
-        of kinds: Set<SensorKind>, excluding id: UUID, in preferences: AppPreferences
+        of kinds: Set<SensorKind>, excluding id: UUID, in state: State
     ) -> Set<SensorRole> {
         unambiguousRoles(of: kinds).filter { role in
-            let held = preferences.pairedSensor(for: role)
+            if role == .radar, !state.entitlement.hasFullAccess { return false }
+            let held = state.preferences.pairedSensor(for: role)
             return held == nil || held?.peripheralID == id
         }
     }

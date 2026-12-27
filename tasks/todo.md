@@ -5284,3 +5284,6 @@ issue (Brian).
   StoreKit lists it or it's refunded. This applied to every lock, not only radar.
 - An incremental `build-for-testing` succeeded without recompiling the edited tests, so the first run was of the old
   ones. A build in its own derived data, without the compile cache, had them.
+- `/code-review` of #805, two fixed: a resumed first ride records the trial's start if the kill came before it was
+  stored, and a combo sensor's role choice no longer claims its radar while Free. One left for Brian: how a trial
+  start adopted from the purchase date gives way to a real one arriving later from iCloud.

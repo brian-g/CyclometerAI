@@ -1248,6 +1248,66 @@ struct DeviceManagementFeatureTests {
         #expect(log.value == [])
     }
 
+    /// Paired for speed alone, say while another radar held the role: its row isn't locked, and
+    /// choosing a role must not claim the radar the paywall sells.
+    @Test("While Free, choosing a role for a combo that is also a radar leaves the radar unpaired")
+    func freeRoleChoiceLeavesTheRadar() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let combo = DiscoveredDevice(
+            id: Self.pairedID, name: "Varia RCT715", kinds: [.speedCadence, .radar],
+            roles: [.speed], connectionState: .active, capabilities: Self.combo
+        )
+        let store = makeStore(
+            devices: [combo],
+            pairedSensors: [PairedSensor(peripheralID: Self.pairedID, role: .speed, displayName: "Varia RCT715")],
+            bleCSCClient: Self.recordingClient(into: log),
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.rowTapped(Self.pairedID))
+        await store.send(.roleDialog(.presented(.chose(peripheralID: Self.pairedID, roles: [.cadence]))))
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensors == [
+            PairedSensor(peripheralID: Self.pairedID, role: .cadence, displayName: "Varia RCT715")
+        ])
+        #expect(log.value == [
+            .setPairedSensors([Self.pairedID: [.cadence]]),
+            .setRoles(Self.pairedID, [.cadence])
+        ])
+    }
+
+    /// The radar stream can report the peripheral after its Pair tap, which then saw only a cadence
+    /// sensor and opened no paywall.
+    @Test("While Free, a radar discovered mid-pairing is not claimed with the CSC role")
+    func freeRadarSeenAfterThePairTapIsLeft() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            devices: Self.rowToPair(name: "Varia RCT715"),
+            bleCSCClient: Self.recordingClient(into: log),
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.pairButtonTapped(Self.availableID))
+        await store.send(.devicesUpdated(.radar, [Self.radar(id: Self.availableID, name: "Varia RCT715")]))
+        await store.send(.devicesUpdated(.speedCadence, [
+            Self.sensor(
+                id: Self.availableID, name: "Varia RCT715", state: .active,
+                capabilities: CSCCapabilities(supportsWheelRevolutions: false, supportsCrankRevolutions: true)
+            )
+        ]))
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensors == [
+            PairedSensor(peripheralID: Self.availableID, role: .cadence, displayName: "Varia RCT715")
+        ])
+        #expect(!log.value.contains(.setRadarPaired(Self.availableID)))
+    }
+
     @Test("Unlocked, a radar pairs as it does in the trial")
     func unlockedRadarPairs() async {
         let log = LockIsolated<[ClientCall]>([])

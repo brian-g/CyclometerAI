@@ -885,6 +885,9 @@ struct AppFeature {
                     .run { [entitlements, persistenceClient, guess = state.entitlement.hasFullAccess] send in
                         guard let startedAt = try? await persistenceClient.fetchRide(summary.rideId).startedAt
                         else { return }
+                        // The first ride can be killed before its start was recorded: the client can
+                        // wait on the App Store. Does nothing when the trial has a start.
+                        await entitlements.recordFirstRide(startedAt)
                         await Self.resolveRideAccess(
                             rideId: summary.rideId, startedAt: startedAt, guess: guess, entitlements, send
                         )
