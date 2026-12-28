@@ -170,6 +170,8 @@ struct RidesFeature {
             /// Send the ride to Strava (#632), from a row's Sync swipe or S15's Synced To row:
             /// `AppFeature` queues it.
             case uploadToStrava(rideId: UUID)
+            /// A ride waits on Strava being reconnected, from S15's Synced To row.
+            case reconnectStrava
             /// Write the ride's workout to Apple Health, from S15's Synced To row (#632).
             case addToAppleHealth(rideId: UUID)
             /// The rider asked to reset a store that failed to open (#206). `AppFeature`
@@ -309,6 +311,10 @@ struct RidesFeature {
             case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))),
                  .detail(.presented(.delegate(.uploadToStrava(let id)))):
                 return .send(.delegate(.uploadToStrava(rideId: id)))
+
+            case .path(.element(id: _, action: .ride(.delegate(.reconnectStrava)))),
+                 .detail(.presented(.delegate(.reconnectStrava))):
+                return .send(.delegate(.reconnectStrava))
 
             case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))),
                  .detail(.presented(.delegate(.addToAppleHealth(let id)))):

@@ -105,6 +105,32 @@ struct RideDetailSyncedToTests {
         #expect(syncedTo?.capsules == [Capsule(destination: .appleHealth, isSent: false), Capsule(destination: .service(.strava), isSent: true)])
     }
 
+    @Test("Queued with Strava disconnected: Strava grey, and the line says it isn't connected",
+          arguments: [SyncStatus.pending, .uploading, .processing], [true, false])
+    func waitingOnReconnect(_ status: SyncStatus, keepsRecord: Bool) async {
+        // Strava dropping the account keeps its record; the rider disconnecting removes it.
+        let account = keepsRecord ? Self.account(isDisconnected: true) : nil
+        let store = makeStore(stats: Self.stats(strava: RideSyncRecord(service: .strava, status: status)), account: account)
+        #expect(store.state.syncedTo?.capsules.last == Capsule(destination: .service(.strava), isSent: false))
+        #expect(store.state.syncedTo?.status == .notConnected)
+
+        // Reconnect and the capsule both lead to S12.1.
+        await store.send(.syncRetryTapped)
+        await store.receive(.delegate(.reconnectStrava))
+        await store.send(.syncedToTapped(.service(.strava)))
+        await store.receive(.delegate(.reconnectStrava))
+    }
+
+    @Test("While Free, a ride waiting on a reconnect opens the paywall")
+    func waitingOnReconnectWhileFree() async {
+        let store = makeStore(stats: Self.stats(strava: RideSyncRecord(service: .strava, status: .pending)), account: nil,
+                              initialEntitlement: .free)
+        #expect(store.state.syncedTo?.capsules.last == Capsule(destination: .service(.strava), isSent: false, isLocked: true))
+        store.exhaustivity = .off
+        await store.send(.syncRetryTapped)
+        #expect(store.state.destination?.paywall != nil)
+    }
+
     @Test("Apple Health is filled for our workout, another source's, or one owed", arguments: [(HealthWorkoutPresence?, Bool)]([
         (.ours, false), (.otherSource, false), (HealthWorkoutPresence.absent, true), (nil, true),
     ]))

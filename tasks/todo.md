@@ -5319,3 +5319,29 @@ Branch `fix/806-late-trial-start` → PR into `feat/monetization-main`.
 - Rerun with yesterday's leftover simulator clones shut down, on parallel clones: 4,204 passed, 0 failed, 9 skipped,
   12 expected failures. The one "not run" is `sheetOpenClearsTheRoute`'s random `UUID()` argument, listed under an id
   that differs from the one that ran and passed. Why the seven failed on one simulator isn't confirmed.
+
+---
+
+## Trainer rides on Strava, and telling the rider when Strava is disconnected (2026-12-27)
+
+Branch `fix/strava-reconnect-and-trainer` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `IndoorRide`: wheel sensor ≥ 500 m with trusted GPS inside 75 m; `trainer=1` on the upload
+- [x] Alert "Ride Not Sent to Strava" when Strava refuses the account, once nothing else is up; Reconnect opens S12.1
+- [x] S15's Synced To draws a ride waiting on a reconnect as unsent, with Reconnect
+- [x] Finish Ride with Strava already disconnected queues the ride when the last choice was to send
+- [x] PRD.md §8.12, UX.md §S10 and §S15
+- [x] Brian ran it on the phone: worked
+- [x] Full `CyclometerTests`, new snapshot references recorded
+- [x] `/code-review`: five findings fixed, and "Don't Send" on the alert for a rider who revoked access on purpose (Brian)
+
+### Review
+
+- Full suite, before the review fixes: 4,233 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- Full suite with "Don't Send": 4,243 passed, 1 failed, 9 skipped, 12 expected failures. The failure,
+  `testRideDashboardBanner` in light, passed when its suite was rerun; its image wasn't kept, so the cause isn't confirmed.
+- "Don't Send" drops only `pending` rides. One Strava may already have keeps its record, which stops a second copy.
+- The rider disconnecting Strava themselves mid-upload raises no alert; only Strava dropping the account does.
+- Rides already on Strava aren't changed: Indoor Cycling is ticked there by hand.

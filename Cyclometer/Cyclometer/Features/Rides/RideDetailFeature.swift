@@ -198,16 +198,20 @@ struct RideDetailFeature {
             let inHealth = stats.isHealthWorkoutOwed || healthPresence == .ours || healthPresence == .otherSource
             let record = stravaRecord
             let offersStrava = record != nil || preferences.stravaAccount != nil
+            let needsReconnect = record?.status.isOwed == true && preferences.stravaAccount == nil
             guard inHealth || record != nil || offersStrava else { return nil }
             let isFree = !entitlement.hasFullAccess
             var capsules = [SyncedTo.Capsule(destination: .appleHealth, isSent: inHealth, isLocked: isFree && !inHealth && !isHealthPresencePending)]
             if offersStrava {
-                // Filled from the moment it's queued: S15 shows no progress, S12.1 does.
-                let isSent = record.map { $0.status != .failed } ?? false
+                // Filled from the moment it's queued: S15 shows no progress, S12.1 does. Not while
+                // it waits on the rider to reconnect, which nothing else on S15 would say.
+                let isSent = record.map { $0.status != .failed && !needsReconnect } ?? false
                 capsules.append(SyncedTo.Capsule(destination: .service(.strava), isSent: isSent, isLocked: isFree && !isSent))
             }
             let status: SyncedTo.Status? = if record?.status == .failed {
                 .failed(record?.errorMessage ?? String(localized: "Couldn't upload to Strava"))
+            } else if needsReconnect {
+                .notConnected
             } else if isStravaActivityDeleted && record == nil {
                 .deletedOnStrava
             } else {
@@ -238,6 +242,8 @@ struct RideDetailFeature {
         enum Status: Equatable {
             /// Strava's own reason, with Retry.
             case failed(String)
+            /// Queued, but Strava isn't connected: the ride goes once the rider reconnects.
+            case notConnected
             /// The activity was deleted on Strava, so the ride can go again.
             case deletedOnStrava
         }
@@ -264,7 +270,7 @@ struct RideDetailFeature {
         /// A Synced To capsule (#632): an unfilled one sends the ride there at once, a filled one
         /// opens it, a locked one opens the paywall.
         case syncedToTapped(SyncDestination)
-        /// Retry on the status line under a failed upload.
+        /// Retry on the status line under a failed upload, or Reconnect under one waiting on it.
         case syncRetryTapped
         /// The tapped activity is gone from Strava, and its record was removed.
         case stravaActivityDeleted
@@ -285,6 +291,9 @@ struct RideDetailFeature {
             case rideEdited(id: UUID, title: String, notes: String)
             /// Send the ride to Strava (#632): `AppFeature` queues it.
             case uploadToStrava(rideId: UUID)
+            /// The ride waits on Strava being reconnected: `AppFeature` opens S12.1, whose connect
+            /// sends it.
+            case reconnectStrava
             /// Write the ride's workout to Apple Health (#632): `AppFeature` marks it owed and
             /// writes it.
             case addToAppleHealth(rideId: UUID)
@@ -525,6 +534,9 @@ struct RideDetailFeature {
                     state.destination = .paywall(PaywallFeature.State(feature: destination.gatedFeature))
                     return .none
                 }
+                if destination == .service(.strava), state.syncedTo?.status == .notConnected {
+                    return .send(.delegate(.reconnectStrava))
+                }
                 switch destination {
                 case .appleHealth where capsule.isSent:
                     return .run { [openURL] _ in await openURL(Self.healthAppURL) }
@@ -568,12 +580,13 @@ struct RideDetailFeature {
                 }
 
             case .syncRetryTapped:
-                guard state.stravaRecord?.status == .failed else { return .none }
+                let needsReconnect = state.syncedTo?.status == .notConnected
+                guard needsReconnect || state.stravaRecord?.status == .failed else { return .none }
                 guard state.entitlement.hasFullAccess else {
                     state.destination = .paywall(PaywallFeature.State(feature: .services))
                     return .none
                 }
-                return .send(.delegate(.uploadToStrava(rideId: state.summary.id)))
+                return .send(.delegate(needsReconnect ? .reconnectStrava : .uploadToStrava(rideId: state.summary.id)))
 
             case .stravaActivityDeleted:
                 // The live record goes too, from the store's own write; this covers the copy the

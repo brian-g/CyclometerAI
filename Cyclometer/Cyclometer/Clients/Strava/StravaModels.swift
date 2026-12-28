@@ -12,6 +12,8 @@ struct StravaUpload: Equatable, Sendable {
     /// The ride's UUID. Strava doesn't use it to catch a second upload of the same file, but its
     /// activity carries it (as `<uuid>.gpx`), so an upload whose answer was lost can be found (#663).
     var externalID: String
+    /// Ridden on a trainer (`IndoorRide`): Strava marks the activity as indoor.
+    var isTrainer = false
 }
 
 /// The id Strava gives an upload, polled until the activity exists.

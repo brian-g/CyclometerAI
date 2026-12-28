@@ -157,12 +157,19 @@ struct RideSummaryFeature {
         }
 
         /// What closing commits, one entry per capsule the rider could choose: remembered for the
-        /// next ride, and acted on for this one. A service waiting on Reconnect isn't in it: it
-        /// can't take the ride, and its last choice stays for when it can. Nor is a locked one (#793).
+        /// next ride, and acted on for this one. A service waiting on Reconnect isn't in it: the
+        /// rider can't toggle it, and its last choice stays. Nor is a locked one (#793).
         var syncChoices: [SyncDestination: Bool] {
             Dictionary(uniqueKeysWithValues: syncRows.filter { !$0.needsReconnect && !$0.isLocked }.map {
                 ($0.destination, $0.isChosen)
             })
+        }
+
+        /// Whether closing queues the ride for Strava. A disconnected account counts when the rider's
+        /// last choice was to send: the ride waits for a reconnect, and `AppFeature` says so, rather
+        /// than being skipped without a word.
+        var sendsToStrava: Bool {
+            syncRows.contains { $0.destination == .service(.strava) && $0.isChosen && !$0.isLocked }
         }
     }
 
@@ -170,7 +177,7 @@ struct RideSummaryFeature {
     struct SyncRow: Equatable, Identifiable {
         let destination: SyncDestination
         /// The rider's toggle on this sheet, else their last choice. Drawn unchosen while
-        /// `needsReconnect`, and not acted on.
+        /// `needsReconnect`; Strava's still queues the ride (`sendsToStrava`).
         let isChosen: Bool
         /// The account can't sign requests (`ConnectedService.isDisconnected`): the capsule
         /// reconnects instead of toggling.

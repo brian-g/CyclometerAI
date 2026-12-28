@@ -419,26 +419,40 @@ struct RideSummaryPresentationTests {
         #expect(store.state.preferences.syncDestinationDefaults == [.appleHealth: true, .service(.strava): false])
     }
 
-    @Test("a Strava account waiting on Reconnect isn't queued, and its remembered choice is kept")
-    func disconnectedStravaKeepsChoice() async {
-        let records = LockIsolated(0)
+    /// Skipping it left the rider thinking the ride had gone.
+    @Test("with Strava waiting on Reconnect, a ride the rider's last choice sends is queued, and S10 gone, they're told",
+          arguments: [true, false])
+    func disconnectedStravaQueuesAndTells(isStravaChosen: Bool) async {
+        let records = LockIsolated<[RideSyncRecord]>([])
         var disconnected = Self.stravaNoUploadScope
         disconnected.isDisconnected = true
+        var state: AppFeature.State {
+            var state = presenting(title: "Morning Loop", persistedTitle: "Morning Loop")
+            state.hasCheckedForResumableRide = true
+            return state
+        }
         let store = makeStore(
-            presenting(title: "Morning Loop", persistedTitle: "Morning Loop"),
+            state,
             seed: {
                 $0.connectedServices = [disconnected]
-                $0.syncDestinationDefaults = [.service(.strava): true]
+                $0.syncDestinationDefaults = [.service(.strava): isStravaChosen]
             },
-            persistenceClient: .mock(onSaveSyncRecord: { _, _ in records.withValue { $0 += 1 } })
+            persistenceClient: .mock(onSaveSyncRecord: { _, record in records.withValue { $0.append(record) } })
         )
         store.exhaustivity = .off
 
         await store.send(.rideSummary(.dismiss))
         await store.finish()
+        await store.skipReceivedActions()
 
-        #expect(records.value == 0)
-        #expect(store.state.preferences.syncDestinationDefaults == [.appleHealth: true, .service(.strava): true])
+        #expect(records.value == (isStravaChosen
+            ? [RideSyncRecord(service: .strava, status: .pending, errorMessage: SyncReason.notConnected)] : []))
+        #expect(store.state.preferences.syncDestinationDefaults == [.appleHealth: true, .service(.strava): isStravaChosen])
+        // The sheet is still sliding away, where an alert wouldn't show.
+        #expect(store.state.stravaReconnect == nil)
+
+        await store.send(.summaryDismissalCompleted)
+        #expect(store.state.stravaReconnect == (isStravaChosen ? .rideNotSentToStrava : nil))
     }
 
     // MARK: While Free (#793)

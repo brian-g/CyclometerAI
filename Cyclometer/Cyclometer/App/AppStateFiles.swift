@@ -16,6 +16,7 @@ enum AppStateFiles {
     static let riderProfile = file("rider-profile.json")
     static let pendingRideEnd = file("pending-ride-end.json")
     static let stravaUploadsHeldUntil = file("strava-uploads-held-until.json")
+    static let isStravaReconnectDue = file("strava-reconnect-due.json")
 
     private static func file(_ name: String) -> URL {
         let url = URL.applicationSupportDirectory.appending(component: name)

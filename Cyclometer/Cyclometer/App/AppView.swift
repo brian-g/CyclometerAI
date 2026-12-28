@@ -114,6 +114,10 @@ struct AppView: View {
             // Asked once after the unlock, when nothing else is up.
             .alert($store.scope(state: \.healthBackfill, action: \.healthBackfill))
 
+            // ── Strava disconnected ──────────────────────────────────────────────
+            // A ride was sent and Strava refused the account.
+            .alert($store.scope(state: \.stravaReconnect, action: \.stravaReconnect))
+
             // ── Active Ride Dashboard (#333) ─────────────────────────────────────
             // A system zoom presentation, as Apple Music's player does it: it expands from
             // the accessory, and a drag down anywhere collapses it back in. Hand-built

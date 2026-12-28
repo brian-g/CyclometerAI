@@ -57,7 +57,7 @@ struct AppStateFilesTests {
     @Test func noStateFileLivesInDocuments() {
         let files = [
             AppStateFiles.appPreferences, AppStateFiles.riderProfile,
-            AppStateFiles.pendingRideEnd, AppStateFiles.stravaUploadsHeldUntil,
+            AppStateFiles.pendingRideEnd, AppStateFiles.stravaUploadsHeldUntil, AppStateFiles.isStravaReconnectDue,
         ]
         for file in files {
             #expect(file.deletingLastPathComponent().standardizedFileURL == URL.applicationSupportDirectory.standardizedFileURL)
