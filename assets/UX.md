@@ -1787,7 +1787,7 @@ Sections appear on screen in the order listed below.
   - When the app next becomes active, within ten minutes of the share, it shows the Routes tab on the **Strava** tab, pops to the list, and opens the route as a row tap does, so Back lands on the Strava list. Its 404 alert, offline fallback and "Couldn't Reach Strava" apply; without `read_all`, a shared route's 404 reads "Can't Open Route" with the footer's `read_all` line (a row's still reads "Route Not on Strava": without `read_all` the list holds public routes only). Later than ten minutes, or over onboarding, the share is dropped and the app opens where the rider left it
   - During a ride, or while its S10 is waiting or up, the tab doesn't change under the dashboard: the route waits, however long the ride, and opens once S10 closes (Finish Ride or Delete). A later share replaces it
   - Strava not connected: §S12.1 opens on the Settings tab with "Connect Strava to open the route you shared." under the button; connecting opens the route. A connect missing a permission raises §S12.1's permissions alert first, and the route opens when the alert closes. Leaving S12.1 or changing tab first drops it, and S12.1 stops giving the reason
-  - While Free (#667): the paywall opens on the Routes tab ("Send rides to Strava and more"). Unlocking there opens the route, or S12.1 first as above; closing it drops the route. A Strava route's S20 left open as the trial ends closes. The shared route is also dropped under the Start Sheet or a sheet holding unsaved edits, which the paywall doesn't close
+  - While Free (#667): the paywall opens on the Routes tab ("Send rides to Strava and more"). Unlocking there opens the route, or S12.1 first as above; closing it drops the route. A Strava route's S20 left open as the trial ends closes. The shared route is also dropped under the Start Sheet, the store reset's alert or a sheet holding unsaved edits, which the paywall doesn't close. With "Ride Not Sent to Strava" up, the route waits for the answer, then the paywall opens; Reconnect opens S12.1 instead, whose connect opens the route
 - Route filter action — Opens a sheet that contains basic filter options: distance slider (min, max), elevation gain slider (max). 
 
 ### Open UX Questions
@@ -1932,7 +1932,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
 - **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667). Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+Each gate opens the sheet from its own trigger (#790–#793, #667). Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

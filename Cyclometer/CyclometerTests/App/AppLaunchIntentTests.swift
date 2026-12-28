@@ -193,6 +193,32 @@ struct AppLaunchIntentTests {
         await store.finish(timeout: effectDrainTimeout)
     }
 
+    /// Closed for the sheet while still coming up, the alert would keep the sheet from ever showing.
+    @Test("Start Ride at launch never raises Strava's alert on its way to the sheet", arguments: startCommands)
+    func startRideHoldsStravasAlert(_ command: IntentCommand) async {
+        let store = makeStore()
+        store.state.$isStravaReconnectDue.withLock { $0 = true }
+
+        await store.send(.intent(command))
+        await store.send(.task)
+        await store.receive(\.resumableRideCheckFinished)
+        #expect(store.state.stravaReconnect == nil)
+        if case .startRide(routeID: _?) = command {
+            await store.receive(\.intent)
+            #expect(store.state.stravaReconnect == nil)
+            await store.receive(\.intentStartRouteResolved)
+        } else {
+            await store.receive(\.intent)
+        }
+        #expect(store.state.startSheet != nil)
+        #expect(store.state.stravaReconnect == nil)
+
+        // Still due: asked once the sheet has closed.
+        await store.send(.startSheet(.dismiss))
+        #expect(store.state.stravaReconnect == .rideNotSentToStrava)
+        await store.skipInFlightEffects(strict: false)
+    }
+
     // MARK: - HealthKit
 
     @Test("A HealthKit request that never returns can't hold up the resume check")

@@ -70,12 +70,29 @@ struct StravaReconnectAlertTests {
         await store.skipInFlightEffects(strict: false)
     }
 
-    @Test("a waiting ride's retry says so when another request found Strava disconnected", arguments: [true, false])
-    func retryFindsItDisconnected(isDisconnected: Bool) async {
-        let store = makeStore(isDisconnected: isDisconnected)
+    @Test("a waiting ride's retry says so when another request found Strava disconnected")
+    func retryFindsItDisconnected() async {
+        let store = makeStore()
+        store.dependencies.persistenceClient = .mock(
+            ridesOwedSync: [OwedSync(rideId: Self.rideId, record: RideSyncRecord(service: .strava, status: .pending))]
+        )
         await store.send(.syncQueue(.resume))
-        #expect(store.state.stravaReconnect == (isDisconnected ? .rideNotSentToStrava : nil))
-        await store.skipInFlightEffects(strict: false)
+        await store.receive(\.syncQueue.owedFetched)
+        #expect(store.state.stravaReconnect == .rideNotSentToStrava)
+    }
+
+    /// The ride went, or was deleted, before its retry was due, and then Strava dropped the account.
+    @Test("a retry left over from a ride that no longer waits says nothing")
+    func leftoverRetrySaysNothing() async {
+        let clock = TestClock()
+        let store = makeStore(isDisconnected: false)
+        store.dependencies.continuousClock = clock
+        await store.send(.syncQueue(.jobFinished(rideId: Self.rideId, outcome: .waiting)))
+        store.state.settings.$preferences.withLock { $0.connectedServices = [RideDetailSyncedToTests.account(isDisconnected: true)] }
+        await clock.advance(by: SyncQueueFeature.retryDelays[0])
+        await store.receive(\.syncQueue.owedFetched)
+        #expect(store.state.stravaReconnect == nil)
+        #expect(!store.state.isStravaReconnectDue)
     }
 
     @Test("an upload that can pass by itself says nothing")

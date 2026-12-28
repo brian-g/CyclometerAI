@@ -5375,3 +5375,31 @@ Branch `feat/791-obscured-pages` → PR into `feat/monetization-main`.
 - `/code-review`, open for Brian: with the ride minimized, auto-end closes a paywall opened from a tab, even
   mid-purchase. That was so before #791; UX.md §S23 now says it.
 - Full suite after the fix: 4,259 passed, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## Auto-end waits for a purchase in a tab's paywall (2026-12-28)
+
+Branch `fix/auto-end-tab-purchase` → PR into `feat/monetization-main`. From #811's review; Brian chose to hold
+only while a purchase or restore is running.
+
+### Plan
+
+- [x] `PaywallFeature.State.isBusy`: a purchase or restore running, or its alert still up
+- [x] `isFinishAlertBlocked` counts a busy paywall on any tab; an idle one still closes
+- [x] Tests for all eight places a tab can show the paywall; UX.md §S23
+- [x] Brian ran it: works
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Full suite (with `CyclometerUITests`): 4,268 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- The alert counts because auto-end tries again every second: it would close the alert as it appeared.
+- A purchase waiting on Ask to Buy doesn't hold auto-end: approval can take days, and the unlock arrives by itself.
+- Siri's End Ride still closes the paywall, even mid-purchase: the rider asked for it.
+- `/code-review` found nothing in the auto-end change, and three bugs in #809's "Ride Not Sent to Strava" alert, fixed here:
+  - Siri's Start Ride with a route, at a cold launch with the alert due, left the Start Sheet set but not showing, and
+    Start Ride dead until a relaunch. The alert now waits until the sheet has closed.
+  - While Free, a route shared from Strava was lost under the alert. It now waits for the answer.
+  - The alert could show with no ride waiting. It now checks the queue first.
+- Full suite after the fixes: 4,275 passed, 0 failed, 9 skipped, 12 expected failures.

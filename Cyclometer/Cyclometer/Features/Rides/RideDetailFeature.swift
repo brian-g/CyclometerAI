@@ -114,6 +114,12 @@ struct RideDetailFeature {
             return edit.hasChanges
         }
 
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool {
+            guard case let .paywall(paywall) = destination else { return false }
+            return paywall.isBusy
+        }
+
         /// Closes every sheet S15 has up, so one from outside the tab can show (#691).
         mutating func closePresentations() {
             destination = nil

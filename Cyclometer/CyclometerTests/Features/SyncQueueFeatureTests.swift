@@ -388,6 +388,7 @@ struct SyncQueueFeatureTests {
 
             await store.send(.enqueue(rideId: Self.rideId))
             await store.send(.resume)
+            await store.receive(\.owedFetched)
             await store.finish()
 
             #expect(log.uploads.value.isEmpty)

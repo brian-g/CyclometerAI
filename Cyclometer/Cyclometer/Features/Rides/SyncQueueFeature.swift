@@ -127,7 +127,8 @@ struct SyncQueueFeature {
                 state.isRetryPending = false
                 // A hold saved before a relaunch: resumed when it resets, not on the next `.active`.
                 if let heldUntil = state.heldUntil, heldUntil > date.now { return resume(after: heldUntil) }
-                guard holdReason(state) == nil else { return .none }
+                // Read even when Strava can't take uploads: `AppFeature` tells the rider about a ride
+                // still waiting on an account Strava dropped.
                 return .run { [persistenceClient] send in
                     do {
                         await send(.owedFetched(try await persistenceClient.fetchRidesOwedSync()))
@@ -137,7 +138,7 @@ struct SyncQueueFeature {
                 }
 
             case .owedFetched(let owed):
-                // Read again: the fetch was a suspension, and a 429 can have landed meanwhile.
+                // Checked after the fetch, a suspension: a 429 can have landed meanwhile.
                 guard holdReason(state) == nil else { return .none }
                 let rideIds = owed
                     .filter { $0.record.service == .strava && !state.inFlight.contains($0.rideId) }
