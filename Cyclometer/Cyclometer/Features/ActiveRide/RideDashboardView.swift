@@ -82,7 +82,7 @@ struct RideDashboardView: View {
         }
         .overlay {
             if store.isEditingDashboard {
-                DashboardEditControls(store: store)
+                DashboardEditControls(store: store, spreads: spreads)
             }
         }
         // S07 (#141): Done is the only way out of edit mode — no drag-down minimise — and its
@@ -100,6 +100,11 @@ struct RideDashboardView: View {
         }
         .sheet(isPresented: $store.isSensorsSheetPresented.sending(\.sensorsSheetPresentationChanged)) {
             SensorsSheet { store.sensorHealth.devices }
+        }
+        // S08 presents it itself while it's up: a view already showing a sheet can't show another.
+        .sheet(item: store.isAddWidgetPresented
+            ? .constant(nil) : $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
         }
     }
 

@@ -124,8 +124,8 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 ```
 
 `PaywallFeature` (S23, #788) has no one parent: each gate presents it with `@Presents` from its own
-trigger: S10, S15 (`Destination.paywall`), S14, S12.1 and the Routes tab so far (#793, #667), then
-#790–#792. It needs no delegate, since `AppFeature`'s entitlement subscription
+trigger: S10, S15 (`Destination.paywall`), S14, S12.1, the Routes tab, S11 and the dashboard so far
+(#793, #667, #790, #791), then #792. It needs no delegate, since `AppFeature`'s entitlement subscription
 carries an unlock everywhere.
 
 Radar and location are not child features: `ActiveRideFeature` consumes their clients
@@ -1027,7 +1027,7 @@ Cyclometer/
 │   │   ├── ActiveRideFeature.swift        // parent reducer for the ride
 │   │   ├── RideDashboardView.swift        // S05 dashboard
 │   │   ├── ActiveRideAccessoryView.swift  // S05.3 accessory
-│   │   ├── Dashboard/                     // DashboardPageView, DashboardGridLayout, DashboardWidget, DashboardChrome (grabber, banner, controls — #352), DashboardEditChrome (S07), AddWidgetSheet (S08)
+│   │   ├── Dashboard/                     // DashboardPageView, DashboardGridLayout, DashboardWidget, DashboardChrome (grabber, banner, controls — #352), DashboardEditChrome (S07), AddWidgetSheet (S08), ObscuredDashboardPage (pages past the Free tier's, #791)
 │   │   │                                  // (protocol + catalog) — #139; each widget folder has its adapter
 │   │   ├── Speed/                         // SpeedFeature, SpeedWidgetView (W1), AverageSpeed (W2),
 │   │   │                                  // Duration (W3), Distance (W6), PaceWidgetView (W11),

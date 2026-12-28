@@ -43,6 +43,9 @@ enum Spacing {
     static let watermarkDot: CGFloat = unit        //  4 — dashboard watermark: a reading alone in its run, which a line can't draw
     static let gaugeMarker: CGFloat = 3            //  3 — speed gauge: the average and max ticks across its arc (Sketch "W1 - Speed (2x2) option b", #534)
 
+    // Blur radii
+    static let obscuredBlur: CGFloat = 14          // 14 — a dashboard page past the Free tier's (Sketch "S05 - Obscured", #791)
+
     // Corner radii
     static let cornerSm: CGFloat = unit      //  4
     static let cornerMd: CGFloat = unit * 3  // 12

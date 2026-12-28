@@ -186,11 +186,17 @@ struct RideControlButton: View {
 /// button. Add opens S08 (#142).
 struct DashboardEditControls: View {
     let store: StoreOf<ActiveRideFeature>
+    let spreads: DashboardSpreads
 
     var body: some View {
         GeometryReader { proxy in
             HStack {
                 EditModeButton(title: "Add Widget", systemImage: "plus") {
+                    // Two-up, a dashboard left on an obscured page 2 and then unfolded shows page 1
+                    // live beside it: Add is for that one, not the paywall (#791).
+                    if store.isVisiblePageObscured {
+                        store.send(.dashboardPageChanged(spreads.firstPageBeside(store.visibleDashboardPage)))
+                    }
                     store.send(.addWidgetTapped)
                 }
                 Spacer()
@@ -299,7 +305,7 @@ private func chromePreviewStore(
 }
 
 #Preview("Edit Controls") {
-    DashboardEditControls(store: chromePreviewStore(isEditing: true))
+    DashboardEditControls(store: chromePreviewStore(isEditing: true), spreads: DashboardSpreads(pageCount: 1, isTwoUp: false))
         .background(Color.cyBgSecondary)
 }
 

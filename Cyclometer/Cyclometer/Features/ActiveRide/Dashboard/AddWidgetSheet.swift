@@ -32,6 +32,10 @@ struct AddWidgetSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
         }
+        // From Empty page while Free (#791).
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
     }
 }
 

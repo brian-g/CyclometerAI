@@ -39,4 +39,9 @@ struct DashboardSpreads: Equatable {
     func firstPage(of spread: Int) -> Int {
         spread * pagesPerSpread
     }
+
+    /// The first page on screen with `page`: itself, unless two-up shows another to its left.
+    func firstPageBeside(_ page: Int) -> Int {
+        firstPage(of: spread(containing: page))
+    }
 }

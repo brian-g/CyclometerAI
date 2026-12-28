@@ -49,6 +49,21 @@ struct AppEntitlementTests {
         }
     }
 
+    @Test("An unlock bought mid-ride brings the obscured dashboard pages back as they were")
+    func unlockRestoresDashboardPages() async {
+        var ride = ActiveRideFeature.State(recordingState: .active)
+        ride.hasFullAccess = false
+        let store = TestStore(initialState: AppFeature.State(activeRide: ride, entitlement: .free)) {
+            AppFeature()
+        }
+        store.exhaustivity = .off
+        let layout = store.state.activeRide?.dashboardLayout
+        #expect(store.state.activeRide?.obscuredPageIDs.isEmpty == false)
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(store.state.activeRide?.obscuredPageIDs.isEmpty == true)
+        #expect(store.state.activeRide?.dashboardLayout == layout)
+    }
+
     @Test("A resolution for another ride, or one that would undo an unlock, changes nothing")
     func staleResolutionIgnored() async {
         let ride = ActiveRideFeature.State(rideId: UUID(1), recordingState: .active)

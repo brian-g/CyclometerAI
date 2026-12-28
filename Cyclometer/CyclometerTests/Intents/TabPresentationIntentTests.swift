@@ -344,7 +344,7 @@ struct TabPresentationIntentTests {
 
     /// The dashboard's own sheets.
     enum DashboardSheet: String, CaseIterable, CustomTestStringConvertible {
-        case addWidget, sensors, widgetDetail
+        case addWidget, sensors, widgetDetail, paywall
 
         var testDescription: String { rawValue }
 
@@ -355,6 +355,7 @@ struct TabPresentationIntentTests {
                 ride.isAddWidgetPresented = true
             case .sensors: ride.isSensorsSheetPresented = true
             case .widgetDetail: ride.isWidgetDetailPresented = true
+            case .paywall: ride.paywall = PaywallFeature.State(feature: .extraDashboardPages)
             }
         }
     }

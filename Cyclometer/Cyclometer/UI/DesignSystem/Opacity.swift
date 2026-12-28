@@ -24,4 +24,7 @@ enum Opacity {
     /// text at WCAG AA over any wallpaper; `LiveActivityContrastTests` holds it there. Sketch's
     /// 67% doesn't.
     static let liveActivityCard: Double = 0.85
+    /// The page-coloured wash over an obscured dashboard page's blur (#791), so the unlock offer
+    /// reads over any widget, a map included.
+    static let obscuredPage: Double = 0.6
 }
