@@ -5345,3 +5345,28 @@ Branch `fix/strava-reconnect-and-trainer` → PR into `feat/monetization-main`.
 - "Don't Send" drops only `pending` rides. One Strava may already have keeps its record, which stops a second copy.
 - The rider disconnecting Strava themselves mid-upload raises no alert; only Strava dropping the account does.
 - Rides already on Strava aren't changed: Indoor Cycling is ticked there by hand.
+
+---
+
+## #791 — Dashboard pages beyond 1 are obscured while Free (2026-12-28)
+
+Branch `feat/791-obscured-pages` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `obscuredPageIDs` from the ride's `hasFullAccess`; the layout is never touched
+- [x] `ObscuredDashboardPage`: the page blurred under the offer
+- [x] Paywall from the offer's Unlock, S07's Add on an obscured page, and S08's Empty page (over S08)
+- [x] Auto-end waits for the paywall; End Ride counts it as a dashboard sheet
+- [x] UX.md §S05, §S07, §S08, §S23; Monetization.md §4; TCA.md
+- [x] Simulator: blur over the live map, all three paywall routes, pages back mid-ride
+- [x] Handed to Brian to try: "Looks good"
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Full suite (with `CyclometerUITests`): 4,257 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- The blur stays at Sketch's 14 pt, where a 2×2 speed number is still just readable.
+- `accessibilityHidden` on the blurred page didn't hide its cells: each cell sets its own `false`, and that wins. The
+  cells read `isDashboardPageObscured` instead, and a test pins it.
+- Not checked: Reduce Transparency, iPhone Duo two-up, text above AX3, a real purchase mid-ride.

@@ -122,10 +122,11 @@ private struct DashboardMoveActions: ViewModifier {
     let onMove: (DashboardGrid.Cell) -> Void
 
     @Environment(\.isEditingDashboard) private var isEditing
+    @Environment(\.isDashboardPageObscured) private var isObscured
 
     func body(content: Content) -> some View {
         content
-            .accessibilityHidden(isEditing)
+            .accessibilityHidden(isEditing || isObscured)
             .overlay {
                 if isEditing {
                     Color.clear

@@ -180,6 +180,29 @@ struct WidgetAccessibilityTests {
         try ElementChecks.doubleTapOpensTheSheet(widget)
     }
 
+    /// An obscured page (#791) reads as the unlock offer: none of the readings blurred under it.
+    @Test func obscuredPageReadsOnlyTheOffer() throws {
+        let page = DashboardPage(placements: [
+            WidgetPlacement(SpeedDashboardWidget.self, size: .twoByTwo, row: 0, column: 0),
+            WidgetPlacement(PaceDashboardWidget.self, size: .oneByOne, row: 2, column: 0),
+        ])
+        let store = withDependencies {
+            $0.defaultFileStorage = .inMemory
+            $0.persistenceClient = .mock()
+        } operation: {
+            Store(initialState: ActiveRideFeature.State(recordingState: .active)) { EmptyReducer<ActiveRideFeature.State, ActiveRideFeature.Action>() }
+        }
+        let host = try Host(ObscuredDashboardPage(page: page, store: store), height: 600)
+        defer { host.tearDown() }
+
+        let readings = try host.readings().map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(readings == [
+            "More Dashboard Pages",
+            "This page is saved. Unlock Acme Ride to use it again.",
+            "Unlock",
+        ])
+    }
+
     @Test(arguments: TappableWidget.withoutMap)
     func editModeIsNotAButton(_ widget: TappableWidget) throws {
         try ElementChecks.editModeIsNotAButton(widget)

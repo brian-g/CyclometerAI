@@ -402,6 +402,12 @@ struct ActiveRideFeature {
         var dashboardLayout: DashboardLayout {
             isEditingDashboard ? preferences.dashboardLayout : preferences.dashboardLayout.prunedEmptyPages()
         }
+        /// The pages past the Free tier's, while the ride is Free (#791): still saved, but drawn under
+        /// the unlock offer. Counted in the layout as shown, so emptying page 1 brings page 2 forward.
+        var obscuredPageIDs: Set<DashboardPage.ID> {
+            guard !hasFullAccess else { return [] }
+            return Set(dashboardLayout.pages.dropFirst(Limits.freeDashboardPages).map(\.id))
+        }
         /// S07 edit mode (#141): widgets wiggle and can be removed, and the dashboard can't be
         /// minimised until Done. New pages come only from S08's "Empty page" (UX.md §S05
         /// "Customization" 5), not by themselves.
@@ -425,8 +431,10 @@ struct ActiveRideFeature {
         var isFinishAlertBlocked = false
         /// Any of the dashboard's sheets is up. The Finish alert can't show over one (#691).
         var isShowingSheet: Bool {
-            isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented
+            isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented || paywall != nil
         }
+        /// The paywall, from an obscured page or from adding one while Free (#791).
+        @Presents var paywall: PaywallFeature.State?
         @Presents var finishAlert: AlertState<Action.FinishAlert>?
         /// The rider could swipe the dashboard down now: it isn't in edit mode, and neither the
         /// Finish alert nor one of its sheets is over it. A Spotlight result minimizes it only then
@@ -472,6 +480,9 @@ struct ActiveRideFeature {
         case addWidgetSelected(widgetID: String, size: WidgetSize)
         /// S08's "Empty page" (#142): a blank page after the one the rider is on.
         case addEmptyPageTapped
+        /// An obscured page's Unlock (#791).
+        case unlockPagesTapped
+        case paywall(PresentationAction<PaywallFeature.Action>)
         /// S08 (#517): the rider expanded or collapsed a section.
         case addWidgetCollapsedCategoriesChanged(Set<WidgetCategory>)
         /// The toolbar's Sensors button (#464, #466), shown while a paired sensor is missing or low.
@@ -697,6 +708,11 @@ struct ActiveRideFeature {
                 return .none
             case .addWidgetTapped:
                 guard state.isEditingDashboard else { return .none }
+                // Add adds to the rider's page, and an obscured one takes nothing (#791).
+                guard !state.obscuredPageIDs.contains(state.dashboardLayout.pages[state.visibleDashboardPage].id) else {
+                    state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                    return .none
+                }
                 state.addWidgetCell = nil
                 state.isAddWidgetPresented = true
                 return .none
@@ -746,11 +762,22 @@ struct ActiveRideFeature {
                 let index = state.visibleDashboardPage
                 let page = state.dashboardLayout.pages[index]
                 // The rider is already on a blank page; another beside it would be pruned unused.
-                guard !page.placements.isEmpty,
-                      setDashboardLayout(state.dashboardLayout.insertingBlankPage(id: uuid(), after: page.id), in: &state)
+                guard !page.placements.isEmpty else { return .none }
+                // Over S08, which stays open: unlocked, the rider taps Empty page again.
+                guard state.hasFullAccess else {
+                    state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                    return .none
+                }
+                guard setDashboardLayout(state.dashboardLayout.insertingBlankPage(id: uuid(), after: page.id), in: &state)
                 else { return .none }
                 state.dashboardPage = index + 1
                 state.isAddWidgetPresented = false
+                return .none
+            case .unlockPagesTapped:
+                guard !state.hasFullAccess else { return .none }
+                state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                return .none
+            case .paywall:
                 return .none
             case .addWidgetCollapsedCategoriesChanged(let collapsed):
                 state.$preferences.withLock { $0.collapsedWidgetCategories = collapsed }
@@ -839,8 +866,10 @@ struct ActiveRideFeature {
                 // pause behind an alert nobody sees, which also holds off every auto-resume. The
                 // ride stays active and still stopped, so the next tick after the sheet closes
                 // tries again. Held the same way while the dashboard is minimized and can't open
-                // (#711): `AppFeature` opens it for the alert otherwise.
-                guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked
+                // (#711): `AppFeature` opens it for the alert otherwise. And while the paywall is up
+                // (#791): closing it would cancel the purchase it is finishing.
+                guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked,
+                      state.paywall == nil
                 else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))
@@ -1284,6 +1313,7 @@ struct ActiveRideFeature {
             }
         }
         .ifLet(\.$finishAlert, action: \.finishAlert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
         // The charts' inputs, once a second rather than on every reading (#776). After the ride's own
         // `Reduce`, so this second's altitude sample is in; and on every tick, paused or not, since the
         // sensors keep reading through a pause and the charts keep moving with them.
@@ -1553,6 +1583,8 @@ struct ActiveRideFeature {
     private static func presentFinishAlert(_ state: inout State) {
         state.isAddWidgetPresented = false
         state.isSensorsSheetPresented = false
+        // Never one on screen: auto-end and End Ride wait for it (#791).
+        state.paywall = nil
         state.finishAlert = AlertState {
             TextState("Finish Ride")
         } actions: {

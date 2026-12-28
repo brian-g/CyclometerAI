@@ -61,7 +61,7 @@ Nothing the rider set up during the trial is deleted. Everything returns the mom
 | Item | Behavior after trial |
 |---|---|
 | Sensors beyond 3 | Stay paired. The rider chooses which 3 are active (prompted on the next ride start). The rest show a lock and "Unlock to use." Not built (#802): see §2 "Counting rules". |
-| Dashboard pages beyond 1 | Saved and obscured. Page 1 stays active. Obscured pages are restored on unlock. Each Obscured page is overlayed with a layer that obscures the dashboard and has information to purchase on top. See S05 - Obscured in Sketch. |
+| Dashboard pages beyond 1 | Saved and obscured. Page 1 stays active. Obscured pages are restored on unlock. Each Obscured page is overlayed with a layer that obscures the dashboard and has information to purchase on top. See S05 - Obscured in Sketch, and UX.md §S05 "Obscured pages" for what was built (#791). |
 | Radar | Stays paired, with a lock and "Unlock to use" in Manage Sensors (#790). The radar column (W7) shows a lock state with an unlock prompt. No radar alerts. |
 | AR glasses | Stay paired, no output. Lock shown in Settings → Sensors. |
 | Weather | The weather widget shows a lock state. No WeatherKit calls. |

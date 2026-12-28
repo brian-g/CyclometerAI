@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-28 — Dashboard pages while Free (#791): §S05 "Obscured pages" is new; §S07's Add and §S08's Empty page open the paywall.  
 **Updated:** 2026-12-27 — Strava disconnected with a ride to send: §S10's Finish Ride queues the ride and an alert says it wasn't sent; §S15's Synced To draws it unsent, with Reconnect.  
 **Updated:** 2026-12-26 — Radar while Free (#790): on §S11 and §S02, Pair on a radar opens the paywall, and a paired radar shows a lock and "Unlock to use". §S23 no longer lists "Unlimited sensors".  
 **Updated:** 2026-12-26 — Services while Free (#667): §S15's unsent Synced To capsules lock; §S14's Sync swipe and §S12.1's Connect, Reconnect and Retry open the paywall; Strava's routes (§S19, §S05.2) and segments (§S15) hide, as with Strava not connected; a Strava route shared to the app opens the paywall.  
@@ -189,6 +190,7 @@ Units should always be set baseline aligned with their corresponding values.
 - `turnOverlay` (0.9) — the centred turn instruction's card (`TurnInstructionOverlay`, Sketch `Sxx - Route overlay`).
 - `unavailable` (0.4) — an §S08 Add Widget entry the current page can't take.
 - `liveActivityCard` (0.85) — the §S22 Live Activity's `bgPrimary` card on the Lock Screen. The least that keeps its text at WCAG AA over any wallpaper (`LiveActivityContrastTests`).
+- `obscuredPage` (0.6) — the `bgSecondary` wash over an obscured dashboard page's blur (§S05 "Obscured pages", #791).
 
 ### Navigation Pattern
 The navigation in the app will follow standard iOS application guidelines patterns. In this case, the application to model is the Apple Music app. The bottom TabView should have the following 3 items:
@@ -578,6 +580,14 @@ The grid always occupies the full screen height between the Dynamic Island and t
 **Multiple pages** The dashboard supports multiple swipeable pages, each with its own independent widget layout. Pages are managed through the customisation flow (S07). The paging indicator is always visible, one dot per page, even when only one page is defined.
 
 **Two pages side by side** When the dashboard is wider than tall, as on an open iPhone Duo, each screen shows two pages side by side, each half the width (#747). They pair as 1–2, 3–4 and so on. An odd last page stands alone in the left half, beside empty space. A swipe moves a whole spread, and the paging indicator shows one dot per spread. When the device is partly folded like a book, each page takes its own side of the fold and the fold stays empty, so no widget crosses the hinge. The decision follows the dashboard's shape, never the device model.
+
+**Obscured pages** (assets/Monetization.md §4; Sketch "S05 - Obscured"; built #791). With the trial over and no Lifetime Unlock, page 1 stays live and every page after it is obscured. The factory layout has 5 pages, so a rider who never customized sees pages 2–5 obscured.
+- The page is drawn as it is, blurred (14 pt) under a 60% `bgSecondary` wash, so the text reads over any widget, a map included. With Reduce Transparency on it is plain `bgSecondary`
+- Centred on it: "More Dashboard Pages" (`largeTitle`), "This page is saved. Unlock Acme Ride to use it again." (`title3`) and **Unlock** (`glassProminent`, `primary`, large), which opens the paywall (§S23). No price: the paywall has it. This copy replaces Sketch's "Free Trial Expired", which a refunded rider would also see (Brian, #791)
+- Its widgets take no taps or long press, and VoiceOver reads only the offer. A swipe still pages, and a drag down still minimizes the ride
+- Only the page is covered: the radar lane, turn instructions, banners, page dots and ride controls stay as they are. Side by side, page 1 is live beside an obscured page 2
+- The layout isn't changed. An unlock brings the pages back at once, mid-ride too; a trial that ends mid-ride waits for the next ride
+- A rider who empties page 1 loses it on Done, as always, and page 2 moves up and is live: one page either way (Brian, #791)
 
 **Side safe areas** The grid bleeds into the top and bottom safe areas only, never the sides. On iPhone Duo the status bar and Dynamic Island sit in a column on the trailing edge, so the grid ends where that column begins, and only the dashboard background fills the space beneath it (#747). It sits in the bottom toolbar's row, centred on the screen, its bottom flush with the buttons' bottom edge (#447). The factory default shows two paging dots, signalling that multi-page use is a first-class pattern, not an edge case. The widgets for the second page are TBD for this document. 
 
@@ -1143,6 +1153,8 @@ As built (#141): Add (`plus`) and Done (`checkmark`) are glass capsules the Dyna
 
 As built (#367): a press held a quarter of a second on a widget lifts it — it stops wiggling, grows 5% and draws above the rest — and a drag carries it, remove button and all. A swipe that moves before the hold ends still pages. On release the widget's top-left goes to the nearest cell: it moves there if the spot is empty once it has left it, or swaps with a widget of the same size whose top-left is there. Any other drop — onto a different-size widget, half onto a same-size one, off the grid — springs back. The widget keeps its size, it can't be dragged to another page, and nothing shifts to make room. Moves save at once. In edit mode VoiceOver reads each widget as one element, "Speed, row 1, full width", with Move Up, Down, Left and Right actions; each goes to the nearest spot that way a drag could drop it, jumping a widget in the way, and is offered only when there is one.
 
+While Free (#791, §S05 "Obscured pages"): an obscured page stays obscured in edit mode, with no wiggle, remove buttons or slots. Add on one opens the paywall (§S23), "Build more dashboard pages", instead of S08.
+
 ### Open UX Questions
 
 - [ ] Reflow (#367): when a 2×2 is dropped onto a row holding two 1×1s, do the 1×1s move down, swap, or is the drop refused? (Refused today.)
@@ -1175,6 +1187,8 @@ As built (#517): every heading — Page and each category — is `.headline`, up
 - **Route:** Map, Directions, Route Elevation, Climb, Distance Remaining, ETA
 
 A category with nothing to list isn't drawn, so Power is hidden for now. A widget that needs a sensor is listed only while one is paired for that role. Today that is Cadence, which needs a cadence sensor, and Power's widgets will be gated on a power meter in the same way. Heart always shows, because Watch heart rate arrives through HealthKit and has no pairing record. A widget already on a page stays there if its sensor is unpaired.
+
+While Free (#791): **Empty page** opens the paywall (§S23) over the sheet, which stays open. After an unlock the rider taps it again.
 
 ### Open UX Questions
 
@@ -1918,7 +1932,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
 - **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667). Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+Each gate opens the sheet from its own trigger (#790–#793, #667). During a ride (#791), auto-end waits for it to close, since closing it would cancel a purchase. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 
