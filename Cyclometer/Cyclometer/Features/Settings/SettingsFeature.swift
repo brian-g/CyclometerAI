@@ -87,6 +87,12 @@ struct SettingsFeature {
             deviceManagement.roleDialog != nil || deviceManagement.collisionAlert != nil
         }
 
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool {
+            (deviceManagement.paywall?.isBusy ?? false) || (debugPaywall?.isBusy ?? false)
+                || path.contains { $0.hasBusyPaywall }
+        }
+
         /// Closes S12.1's alert and paywall, and S11's and Debug's paywalls, so a presentation from
         /// outside the tab can show (#691). The sensor prompts are `hasUnfinishedPresentation`'s, and stay.
         mutating func closePresentations() {
@@ -574,6 +580,13 @@ extension SettingsFeature.Path.State: Equatable {}
 extension SettingsFeature.Path.Action: Equatable {}
 
 extension SettingsFeature.Path.State {
+    /// See `AppFeature.State.hasBusyTabPaywall`.
+    var hasBusyPaywall: Bool {
+        switch self {
+        case .stravaAccount(let account): account.paywall?.isBusy ?? false
+        }
+    }
+
     /// Closes what the pushed screen has presented (#691). A switch, so a screen added to the
     /// stack has to say what it closes.
     mutating func closePresentations() {

@@ -31,6 +31,10 @@ struct PaywallFeature {
             guard case .loaded = price else { return false }
             return inFlight == nil
         }
+
+        /// A purchase or restore is running, or its alert is waiting to be read. Auto-end waits for
+        /// both: it tries again every second, so it would close the alert as it appeared.
+        var isBusy: Bool { inFlight != nil || alert != nil }
     }
 
     enum Price: Equatable {

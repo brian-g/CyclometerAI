@@ -124,6 +124,8 @@ struct RoutesFeature {
 
         /// See `AppFeature.State.closeTabPresentations()` (#691).
         var hasUnfinishedPresentation: Bool { path.hasUnfinishedPresentation }
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool { (paywall?.isBusy ?? false) || path.hasBusyPaywall }
 
         /// Back to the list alone (#747): no route in the detail column, nothing pushed over it.
         mutating func showList() {

@@ -463,6 +463,87 @@ struct TabPresentationIntentTests {
         await store.skipInFlightEffects(strict: false)
     }
 
+    /// Every paywall a tab can have up.
+    enum TabPaywall: String, CaseIterable, CustomTestStringConvertible {
+        case ridesList, rideInDetail, rideOnRidesStack, rideOnRoutesStack, routesList, account, sensors, debug
+
+        var testDescription: String { rawValue }
+
+        func open(_ paywall: PaywallFeature.State, in state: inout AppFeature.State) {
+            var ride = RideDetailFeature.State(summary: TabPresentationIntentTests.ride)
+            ride.destination = .paywall(paywall)
+            switch self {
+            case .ridesList: state.rides.paywall = paywall
+            case .rideInDetail: state.rides.detail = ride
+            case .rideOnRidesStack: state.rides.path.append(.ride(ride))
+            case .rideOnRoutesStack: state.routes.path.append(.ride(ride))
+            case .routesList: state.routes.paywall = paywall
+            case .account:
+                var account = AccountsFeature.State()
+                account.paywall = paywall
+                state.settings.path.append(.stravaAccount(account))
+            case .sensors: state.settings.deviceManagement.paywall = paywall
+            case .debug: state.settings.debugPaywall = paywall
+            }
+        }
+
+        func action(_ action: PaywallFeature.Action, in state: AppFeature.State) -> AppFeature.Action {
+            switch self {
+            case .ridesList: .rides(.paywall(.presented(action)))
+            case .rideInDetail: .rides(.detail(.presented(.destination(.presented(.paywall(action))))))
+            case .rideOnRidesStack:
+                .rides(.path(.element(id: state.rides.path.ids.first!, action: .ride(.destination(.presented(.paywall(action)))))))
+            case .rideOnRoutesStack:
+                .routes(.path(.element(id: state.routes.path.ids.first!, action: .ride(.destination(.presented(.paywall(action)))))))
+            case .routesList: .routes(.paywall(.presented(action)))
+            case .account:
+                .settings(.path(.element(id: state.settings.path.ids.first!, action: .stravaAccount(.paywall(.presented(action))))))
+            case .sensors: .settings(.deviceManagement(.paywall(.presented(action))))
+            case .debug: .settings(.debugPaywall(.presented(action)))
+            }
+        }
+    }
+
+    /// Auto-end tries again every second, so letting go as the purchase finishes would close its
+    /// alert before the rider could read it.
+    @Test("Auto-end waits for a tab's purchase and its alert, then closes the paywall",
+          arguments: TabPaywall.allCases)
+    func autoEndWaitsForATabsPurchase(_ tab: TabPaywall) async {
+        var paywall = PaywallFeature.State(feature: .services)
+        paywall.inFlight = .purchase
+        let store = makeRideStore(.active, tabs: { tab.open(paywall, in: &$0) })
+        // Any action brings the hold into step.
+        await store.send(.activeRide(.widgetDetailPresentationChanged(false)))
+
+        await store.send(.activeRide(.autoEndTriggered))
+        #expect(store.state.activeRide?.recordingState == .active)
+        #expect(store.state.hasBusyTabPaywall)
+
+        await store.send(tab.action(.purchaseFailed, in: store.state))
+        await store.send(.activeRide(.autoEndTriggered))
+        #expect(store.state.activeRide?.recordingState == .active)
+        #expect(!store.state.isDashboardPresented)
+
+        await store.send(tab.action(.alert(.dismiss), in: store.state))
+        await store.send(.activeRide(.autoEndTriggered))
+        await store.receive(\.activeRide.finishTapped)
+        #expect(store.state.isDashboardPresented)
+        #expect(!store.state.hasTabPresentation)
+        #expect(store.state.activeRide?.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("A restore is busy; a purchase waiting on approval isn't, as it can take days")
+    func busyPaywall() {
+        var paywall = PaywallFeature.State(feature: .services)
+        #expect(!paywall.isBusy)
+        paywall.inFlight = .restore
+        #expect(paywall.isBusy)
+        paywall.inFlight = nil
+        paywall.isAwaitingApproval = true
+        #expect(!paywall.isBusy)
+    }
+
     @Test("Start Ride with a ride in progress closes the tab's presentation and opens the dashboard",
           arguments: startCommands)
     func startWithARideOpensTheDashboard(_ command: IntentCommand) async {

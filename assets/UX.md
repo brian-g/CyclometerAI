@@ -1932,7 +1932,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
 - **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667). Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+Each gate opens the sheet from its own trigger (#790–#793, #667). Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

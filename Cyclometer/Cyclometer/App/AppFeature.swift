@@ -139,6 +139,12 @@ struct AppFeature {
                 || settings.hasUnfinishedPresentation
         }
 
+        /// A tab's paywall has a purchase or restore running, or its alert up. Only auto-end waits on
+        /// it, as no rider asked for that: a command to start or end a ride closes the paywall.
+        var hasBusyTabPaywall: Bool {
+            rides.hasBusyPaywall || routes.hasBusyPaywall || settings.hasBusyPaywall
+        }
+
         /// Anything `closeTabPresentations` would close is up. Asked of it, so the two can't differ.
         var hasTabPresentation: Bool {
             var closed = self
@@ -160,9 +166,11 @@ struct AppFeature {
         /// with the dashboard up, which `AppFeature` sees to (#711).
         var isFinishAlertRaised: Bool { activeRide?.finishAlert != nil }
         /// The minimized dashboard can't open for the Finish alert: a tab's sheet holds the rider's
-        /// unfinished work (`openDashboardFromOutside`). Auto-end waits while it does (#711).
+        /// unfinished work (`openDashboardFromOutside`), or a tab's paywall is busy. Auto-end waits
+        /// while it does (#711).
         var isFinishAlertBlocked: Bool {
-            activeRide != nil && !isDashboardPresented && hasUnfinishedTabPresentation
+            activeRide != nil && !isDashboardPresented
+                && (hasUnfinishedTabPresentation || hasBusyTabPaywall)
         }
 
         // ── Screen power management (#110) ───────────────────────────────────────

@@ -427,7 +427,7 @@ struct ActiveRideFeature {
         /// which reports it here so End Ride's intent can tell (#691).
         var isWidgetDetailPresented = false
         /// The Finish alert has nowhere to show: the dashboard is minimized, and a tab's sheet holding
-        /// the rider's unfinished work keeps it from opening (#711). Set by `AppFeature`.
+        /// the rider's unfinished work, or a tab's busy paywall, keeps it from opening (#711). Set by `AppFeature`.
         var isFinishAlertBlocked = false
         /// Any of the dashboard's sheets is up. The Finish alert can't show over one (#691).
         var isShowingSheet: Bool {

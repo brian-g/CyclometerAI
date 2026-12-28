@@ -39,6 +39,12 @@ extension RideRoutePath.State {
         return ride.hasUnfinishedPresentation
     }
 
+    /// See `AppFeature.State.hasBusyTabPaywall`.
+    var hasBusyPaywall: Bool {
+        guard case let .ride(ride) = self else { return false }
+        return ride.hasBusyPaywall
+    }
+
     /// S20 with its alert up. The alert's only button closes S20 (the route is gone from Strava,
     /// or its expired copy couldn't be fetched), so closing the alert alone would leave S20 on a
     /// route it can no longer show (#691).
@@ -62,6 +68,9 @@ extension RideRoutePath.State {
 extension StackState<RideRoutePath.State> {
     /// A screen on the stack holds a presentation an outside one mustn't close (#691).
     var hasUnfinishedPresentation: Bool { contains { $0.hasUnfinishedPresentation } }
+
+    /// See `AppFeature.State.hasBusyTabPaywall`.
+    var hasBusyPaywall: Bool { contains { $0.hasBusyPaywall } }
 
     /// Closes the first S20 on a Strava route, and whatever was pushed above it (#667).
     mutating func closeStravaRoutes() {

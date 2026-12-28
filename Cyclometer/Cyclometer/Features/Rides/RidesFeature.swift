@@ -61,6 +61,10 @@ struct RidesFeature {
         var hasUnfinishedPresentation: Bool {
             (detail?.hasUnfinishedPresentation ?? false) || path.hasUnfinishedPresentation
         }
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool {
+            (paywall?.isBusy ?? false) || (detail?.hasBusyPaywall ?? false) || path.hasBusyPaywall
+        }
         mutating func closePresentations() {
             paywall = nil
             detail?.closePresentations()
