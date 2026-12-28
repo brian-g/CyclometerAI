@@ -332,6 +332,68 @@ struct AppSharedRouteTests {
         #expect(store.state.selectedTab == .rides)
     }
 
+    /// A sheet can't show over a root alert, and stays set with nothing on screen.
+    @Test("Under the store reset's alert, which the paywall can't open over, the route is dropped")
+    func storeResetDropsTheRoute() async {
+        let (store, _) = makeStore(connected: false, inbox: nil) {
+            $0.hasCheckedForResumableRide = true
+            $0.entitlement = .free
+            $0.storeReset = .confirmReset(.available)
+        }
+
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
+        #expect(store.state.routes.paywall == nil)
+        #expect(store.state.heldSharedStravaRouteID == nil)
+        #expect(store.state.storeReset != nil)
+        await store.finish()
+    }
+
+    /// A store at launch, while Free, with the alert a quit left unanswered up and a route shared.
+    private func shareUnderStravaAlert() async -> TestStoreOf<AppFeature> {
+        let (store, _) = makeStore(connected: false, inbox: nil, entitlements: .free) {
+            $0.entitlement = .free
+            $0.$isStravaReconnectDue.withLock { $0 = true }
+        }
+        await store.send(.sharedRouteReceived(Self.shared(ago: 60), hasFullAccess: false))
+        await store.send(.resumableRideCheckFinished(foundResumableRide: false))
+        #expect(store.state.stravaReconnect == .rideNotSentToStrava)
+
+        await store.receive(\.sharedRouteReceived)
+        #expect(store.state.stravaReconnect == .rideNotSentToStrava)
+        #expect(store.state.routes.paywall == nil)
+        #expect(store.state.heldSharedStravaRouteID == Self.routeID)
+        return store
+    }
+
+    @Test("With \"Ride Not Sent to Strava\" up, the paywall waits for the answer", arguments: [
+        PresentationAction<AppFeature.Action.StravaReconnect>.dismiss, .presented(.dontSend),
+    ])
+    func paywallWaitsForTheStravaAlert(_ answer: PresentationAction<AppFeature.Action.StravaReconnect>) async {
+        let store = await shareUnderStravaAlert()
+
+        await store.send(.stravaReconnect(answer))
+        #expect(store.state.stravaReconnect == nil)
+        #expect(!store.state.isStravaReconnectDue)
+        #expect(store.state.selectedTab == .routes)
+        #expect(store.state.routes.paywall != nil)
+        #expect(store.state.routes.sharedStravaRouteIDAwaitingUnlock == Self.routeID)
+        #expect(store.state.heldSharedStravaRouteID == nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    @Test("Reconnect on that alert opens S12.1, whose connect opens the route")
+    func reconnectKeepsTheSharedRoute() async {
+        let store = await shareUnderStravaAlert()
+
+        await store.send(.stravaReconnect(.presented(.reconnect)))
+        #expect(store.state.selectedTab == .settings)
+        #expect(store.state.settings.path.count == 1)
+        #expect(store.state.routes.paywall == nil)
+        #expect(store.state.pendingSharedStravaRouteID == Self.routeID)
+        #expect(store.state.heldSharedStravaRouteID == nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
     @Test("Before the launch's look for a killed ride answers, the paywall waits for it", arguments: [false, true])
     func paywallWaitsForTheResumeCheck(foundRide: Bool) async {
         let (store, _) = makeStore(connected: true, inbox: nil, entitlements: .free) { $0.entitlement = .free }

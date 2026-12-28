@@ -92,7 +92,7 @@ struct AppFeature {
         /// A tab's is waited for, never closed: closing a paywall would cancel the purchase it is
         /// finishing.
         var canPresentRootAlert: Bool {
-            hasCheckedForResumableRide && !isRideOrSummaryUp && startSheet == nil
+            hasCheckedForResumableRide && !isStartRideArriving && !isRideOrSummaryUp && startSheet == nil
                 && onboarding == nil && storeReset == nil && healthBackfill == nil && stravaReconnect == nil
                 && !hasUnfinishedTabPresentation && !hasTabPresentation
         }
@@ -101,7 +101,8 @@ struct AppFeature {
         /// leaves S12.1 or changes tab without connecting.
         var pendingSharedStravaRouteID: String? = nil
         /// A route shared from Strava during a ride or its S10, held until S10 closes (#678): the
-        /// tab doesn't change under the dashboard. A later share replaces it.
+        /// tab doesn't change under the dashboard. While Free, also one shared with "Ride Not Sent to
+        /// Strava" up, held until that's answered. A later share replaces it.
         var heldSharedStravaRouteID: String? = nil
 
         // ── Store recovery (#206) ────────────────────────────────────────────────
@@ -130,6 +131,10 @@ struct AppFeature {
         /// once the answer is in, so it's decided against the recovered ride rather than racing
         /// the dashboard's cover onto the screen. The latest wins: a launch comes from one.
         var heldLaunchIntent: IntentCommand? = nil
+        /// A Start Ride command is on its way to the Start Sheet: held for the launch's answer and
+        /// sent again, or its route is being looked up. No root alert until it lands: closed for the
+        /// sheet while still coming up, one would keep the sheet from ever showing.
+        var isStartRideArriving = false
 
         // ── Tab presentations (#691) ─────────────────────────────────────────────
         /// A tab presentation that something opening from outside the tabs waits on rather than
@@ -605,6 +610,7 @@ struct AppFeature {
 
             case .intent(.startRide(let routeID)):
                 guard let routeID else { return startRideFromIntent(&state, route: nil) }
+                state.isStartRideArriving = true
                 return .run { [persistenceClient] send in
                     // The name as the library has it now, not as Siri resolved it.
                     let route: RouteReference?
@@ -621,6 +627,7 @@ struct AppFeature {
                 return startRideFromIntent(&state, route: route)
 
             case .intent(.openStartSheet):
+                state.isStartRideArriving = false
                 // A press names no route, so a sheet already up keeps the one the rider chose.
                 guard state.activeRide != nil || state.startSheet == nil else { return .none }
                 return startRideFromIntent(&state, route: nil)
@@ -932,6 +939,7 @@ struct AppFeature {
                 state.hasCheckedForResumableRide = true
                 let held = state.heldLaunchIntent
                 state.heldLaunchIntent = nil
+                state.isStartRideArriving = held?.startsRide == true
                 var replay: Effect<Action> = held.map { .send(.intent($0)) } ?? .none
                 // A Strava route shared while Free waited for this answer (#667). Received afresh,
                 // asking again what the rider has. A resumed ride keeps holding it until its S10 closes.
@@ -1232,26 +1240,43 @@ struct AppFeature {
             case .syncQueue(.enqueue):
                 // The rider just asked for this ride to go.
                 if state.preferences.stravaAccount == nil { state.$isStravaReconnectDue.withLock { $0 = true } }
-            case .syncQueue(.jobFinished(_, outcome: .waitingOnRider)), .syncQueue(.resume):
+            case .syncQueue(.jobFinished(_, outcome: .waitingOnRider)):
                 // Only when Strava dropped the account, which keeps its record: a rider who tapped
-                // Disconnect mid-upload knows. Several rides refused together ask once. A `resume`
-                // that finds it dropped is a waiting ride's retry, after another request (Strava's
-                // routes, say) was the one refused: no job runs then to say so.
+                // Disconnect mid-upload knows. Several rides refused together ask once.
                 if state.settings.stravaNeedsReconnect { state.$isStravaReconnectDue.withLock { $0 = true } }
+            case .syncQueue(.owedFetched(let owed)):
+                // A waiting ride's retry, after another request (Strava's routes, say) was the one
+                // refused: no job runs then to say so. The ride can have gone, or been deleted, before
+                // its retry came, so only when one still waits.
+                if state.settings.stravaNeedsReconnect, owed.contains(where: { $0.record.service == .strava }) {
+                    state.$isStravaReconnectDue.withLock { $0 = true }
+                }
             case .stravaReconnect(let answer):
                 state.$isStravaReconnectDue.withLock { $0 = false }
+                // Closed here, for the paywall of a shared route that waited for the answer.
+                state.stravaReconnect = nil
                 switch answer {
                 case .presented(.reconnect):
                     Self.openStravaAccount(&state)
+                    // The same connect opens the route.
+                    if let stravaRouteID = state.heldSharedStravaRouteID {
+                        state.heldSharedStravaRouteID = nil
+                        state.pendingSharedStravaRouteID = stravaRouteID
+                    }
                 case .presented(.dontSend):
                     // Off as if they had turned S10's capsule off, which they can't while it reconnects.
                     state.settings.$preferences.withLock { $0.syncDestinationDefaults[.service(.strava)] = false }
-                    return .send(.syncQueue(.dropWaiting))
+                    return .merge(
+                        .send(.syncQueue(.dropWaiting)),
+                        Self.releaseHeldSharedRoute(&state, isSummaryClosing: false)
+                    )
                 case .dismiss:
                     break
                 }
+                let sharedRoute = Self.releaseHeldSharedRoute(&state, isSummaryClosing: false)
                 // Reconnected while it was up: the ride goes now, as below.
-                if state.preferences.stravaAccount != nil { return .send(.syncQueue(.resume)) }
+                guard state.preferences.stravaAccount != nil else { return sharedRoute }
+                return .merge(sharedRoute, .send(.syncQueue(.resume)))
             case .rides(.delegate(.reconnectStrava)), .routes(.delegate(.reconnectStrava)):
                 Self.openStravaAccount(&state)
             default:
@@ -1436,6 +1461,7 @@ struct AppFeature {
     /// - A rider who hasn't finished onboarding gets no sheet: the app opens on onboarding.
     /// - Otherwise the sheet opens through `presentStartSheet`, as Start Ride and Use Route do.
     private func startRideFromIntent(_ state: inout State, route: RouteReference?) -> Effect<Action> {
+        state.isStartRideArriving = false
         if state.activeRide != nil {
             Self.openDashboardFromOutside(&state)
             return .none
@@ -1527,9 +1553,17 @@ struct AppFeature {
         _ stravaRouteID: String, hasFullAccess: Bool, in state: inout State
     ) -> Effect<Action> {
         guard hasFullAccess else {
-            // The Start Sheet, or a sheet holding the rider's unfinished work, is in the paywall's
-            // way. The route is dropped rather than close either.
-            guard state.startSheet == nil, !state.hasUnfinishedTabPresentation else { return .none }
+            // The Start Sheet, the store reset's alert, or a sheet holding the rider's unfinished
+            // work, is in the paywall's way. The route is dropped rather than close any of them.
+            guard state.startSheet == nil, state.storeReset == nil, !state.hasUnfinishedTabPresentation
+            else { return .none }
+            // "Ride Not Sent to Strava" is too, and the route waits for its answer. Closing it for
+            // the paywall isn't safe: at launch it can still be coming up, and the paywall would
+            // never show.
+            guard state.stravaReconnect == nil else {
+                state.heldSharedStravaRouteID = stravaRouteID
+                return .none
+            }
             dropPendingSharedRoute(&state)
             state.closeTabPresentations()
             state.selectedTab = .routes
@@ -1550,9 +1584,10 @@ struct AppFeature {
         return openSharedRoute(stravaRouteID, in: &state)
     }
 
-    /// The route held through a ride and its S10, now that S10 has closed (#678). While Free it opens
-    /// the paywall, a sheet that can't be counted on to show while S10's is still closing, so it
-    /// waits for `summaryDismissalCompleted` (#667).
+    /// The route held through a ride and its S10, now that S10 has closed (#678), or held until "Ride
+    /// Not Sent to Strava" was answered. While Free it opens the paywall, a sheet that can't be
+    /// counted on to show while S10's is still closing, so it waits for `summaryDismissalCompleted`
+    /// (#667).
     private static func releaseHeldSharedRoute(_ state: inout State, isSummaryClosing: Bool = true) -> Effect<Action> {
         guard let stravaRouteID = state.heldSharedStravaRouteID,
               state.entitlement.hasFullAccess || !isSummaryClosing else { return .none }
@@ -1778,6 +1813,9 @@ private extension IntentCommand {
         case .pauseRide, .resumeRide, .toggleRidePause, .endRide, .routeLibraryChanged: false
         }
     }
+
+    /// Opens the Start Sheet, or the dashboard of a ride already going.
+    var startsRide: Bool { presents && !revealsTab }
 
     /// A Spotlight result, which brings a tab forward (`revealTab`).
     var revealsTab: Bool {

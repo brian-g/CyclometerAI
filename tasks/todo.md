@@ -5397,3 +5397,9 @@ only while a purchase or restore is running.
 - The alert counts because auto-end tries again every second: it would close the alert as it appeared.
 - A purchase waiting on Ask to Buy doesn't hold auto-end: approval can take days, and the unlock arrives by itself.
 - Siri's End Ride still closes the paywall, even mid-purchase: the rider asked for it.
+- `/code-review` found nothing in the auto-end change, and three bugs in #809's "Ride Not Sent to Strava" alert, fixed here:
+  - Siri's Start Ride with a route, at a cold launch with the alert due, left the Start Sheet set but not showing, and
+    Start Ride dead until a relaunch. The alert now waits until the sheet has closed.
+  - While Free, a route shared from Strava was lost under the alert. It now waits for the answer.
+  - The alert could show with no ride waiting. It now checks the queue first.
+- Full suite after the fixes: 4,275 passed, 0 failed, 9 skipped, 12 expected failures.
