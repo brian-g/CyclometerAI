@@ -5335,10 +5335,13 @@ Branch `fix/strava-reconnect-and-trainer` → PR into `feat/monetization-main`.
 - [x] PRD.md §8.12, UX.md §S10 and §S15
 - [x] Brian ran it on the phone: worked
 - [x] Full `CyclometerTests`, new snapshot references recorded
-- [ ] `/code-review`
+- [x] `/code-review`: five findings fixed, and "Don't Send" on the alert for a rider who revoked access on purpose (Brian)
 
 ### Review
 
-- Full suite: 4,233 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- Full suite, before the review fixes: 4,233 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- Full suite with "Don't Send": 4,243 passed, 1 failed, 9 skipped, 12 expected failures. The failure,
+  `testRideDashboardBanner` in light, passed when its suite was rerun; its image wasn't kept, so the cause isn't confirmed.
+- "Don't Send" drops only `pending` rides. One Strava may already have keeps its record, which stops a second copy.
 - The rider disconnecting Strava themselves mid-upload raises no alert; only Strava dropping the account does.
 - Rides already on Strava aren't changed: Indoor Cycling is ticked there by hand.

@@ -17,10 +17,13 @@ extension AlertState where Action == AppFeature.Action.StravaReconnect {
         ButtonState(action: .reconnect) {
             TextState("Reconnect")
         }
+        ButtonState(role: .destructive, action: .dontSend) {
+            TextState("Don't Send")
+        }
         ButtonState(role: .cancel) {
             TextState("Not Now")
         }
     } message: {
-        TextState("Strava is no longer connected. Reconnect, and your ride will upload.")
+        TextState("Strava is no longer connected. Reconnect, and your ride will upload. Don't Send also turns Strava off for your next rides.")
     }
 }

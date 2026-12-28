@@ -88,6 +88,35 @@ struct SyncQueueFeatureTests {
         }
     }
 
+    /// One Strava may already have keeps its record: it stops a second copy (#663).
+    @Test("Dropping what waits deletes only the rides that never reached Strava, and stops the retry")
+    func dropWaiting() async {
+        let log = Log()
+        let clock = TestClock()
+        let deleted = LockIsolated<[UUID]>([])
+        let store = makeStore(
+            account: Self.account(isDisconnected: true), strava: strava(statuses: [], log: log), log: log,
+            owed: [
+                OwedSync(rideId: Self.rideId, record: RideSyncRecord(service: .strava, status: .pending)),
+                OwedSync(rideId: Self.otherRideId, record: RideSyncRecord(service: .strava, status: .processing, remoteUploadId: "42")),
+                OwedSync(rideId: UUID(1), record: RideSyncRecord(service: .strava, status: .uploading)),
+            ],
+            clock: clock
+        )
+        store.dependencies.persistenceClient.deleteSyncRecord = { id, _ in deleted.withValue { $0.append(id) } }
+        await store.send(.jobFinished(rideId: Self.rideId, outcome: .waiting)) {
+            $0.retryAttempt = 1
+            $0.isRetryPending = true
+        }
+        await store.send(.dropWaiting) {
+            $0.retryAttempt = 0
+            $0.isRetryPending = false
+        }
+        await store.finish()
+        #expect(deleted.value == [Self.rideId])
+        await clock.advance(by: SyncQueueFeature.retryDelays[0])
+    }
+
     /// `StravaClient.mock`, with each upload, poll and lookup logged.
     private func strava(
         uploadID: String = "42",

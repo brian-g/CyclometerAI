@@ -144,6 +144,26 @@ struct StravaReconnectAlertTests {
         #expect(store.state.stravaReconnect == (isDue ? .rideNotSentToStrava : nil))
     }
 
+    @Test("Don't Send turns Strava off, drops the waiting ride and doesn't open S12.1")
+    func dontSend() async {
+        let deleted = LockIsolated<[UUID]>([])
+        let store = makeStore()
+        store.state.settings.$preferences.withLock { $0.syncDestinationDefaults[.service(.strava)] = true }
+        store.dependencies.persistenceClient = .mock(
+            ridesOwedSync: [OwedSync(rideId: Self.rideId, record: RideSyncRecord(service: .strava, status: .pending))],
+            onDeleteSyncRecord: { id, _ in deleted.withValue { $0.append(id) } }
+        )
+        await store.send(refuse())
+        await store.send(.stravaReconnect(.presented(.dontSend)))
+        await store.receive(\.syncQueue.dropWaiting)
+        await store.finish()
+        #expect(deleted.value == [Self.rideId])
+        #expect(!store.state.preferences.isSyncChosen(.service(.strava)))
+        #expect(store.state.stravaReconnect == nil)
+        #expect(!store.state.isStravaReconnectDue)
+        #expect(store.state.settings.path.isEmpty)
+    }
+
     @Test("Reconnect opens S12.1, from the alert and from S15 on either tab", arguments: [
         AppFeature.Action.stravaReconnect(.presented(.reconnect)),
         .rides(.delegate(.reconnectStrava)), .routes(.delegate(.reconnectStrava)),

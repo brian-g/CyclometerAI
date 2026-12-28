@@ -257,6 +257,8 @@ struct AppFeature {
 
         enum StravaReconnect: Equatable {
             case reconnect
+            /// For a rider who removed the app on Strava on purpose: without it, every ride asks again.
+            case dontSend
         }
 
         enum StoreReset: Equatable {
@@ -1230,7 +1232,16 @@ struct AppFeature {
                 if state.settings.stravaNeedsReconnect { state.$isStravaReconnectDue.withLock { $0 = true } }
             case .stravaReconnect(let answer):
                 state.$isStravaReconnectDue.withLock { $0 = false }
-                if case .presented(.reconnect) = answer { Self.openStravaAccount(&state) }
+                switch answer {
+                case .presented(.reconnect):
+                    Self.openStravaAccount(&state)
+                case .presented(.dontSend):
+                    // Off as if they had turned S10's capsule off, which they can't while it reconnects.
+                    state.settings.$preferences.withLock { $0.syncDestinationDefaults[.service(.strava)] = false }
+                    return .send(.syncQueue(.dropWaiting))
+                case .dismiss:
+                    break
+                }
                 // Reconnected while it was up: the ride goes now, as below.
                 if state.preferences.stravaAccount != nil { return .send(.syncQueue(.resume)) }
             case .rides(.delegate(.reconnectStrava)), .routes(.delegate(.reconnectStrava)):

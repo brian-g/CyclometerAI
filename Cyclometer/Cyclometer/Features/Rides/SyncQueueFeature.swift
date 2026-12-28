@@ -69,6 +69,8 @@ struct SyncQueueFeature {
         /// Picks up every record left with work to do.
         case resume
         case owedFetched([OwedSync])
+        /// The rider chose not to send what is waiting ("Ride Not Sent to Strava").
+        case dropWaiting
         case jobFinished(rideId: UUID, outcome: JobOutcome)
     }
 
@@ -144,6 +146,27 @@ struct SyncQueueFeature {
                 logger.info("strava resume: \(rideIds.count, privacy: .public) upload(s)")
                 state.inFlight.formUnion(rideIds)
                 return upload(rideIds, canLookUp: canLookUp(state))
+
+            case .dropWaiting:
+                // No retry left to find the account disconnected and ask the rider again.
+                state.isRetryPending = false
+                state.retryAttempt = 0
+                return .merge(
+                    .cancel(id: CancelID.retry),
+                    .cancel(id: CancelID.heldResume),
+                    .run { [persistenceClient] _ in
+                        do {
+                            // Only `pending` never reached Strava. Any other may have, and its record is
+                            // what stops a second copy if the rider sends it again (#663).
+                            for owed in try await persistenceClient.fetchRidesOwedSync()
+                            where owed.record.service == .strava && owed.record.status == .pending {
+                                try await persistenceClient.deleteSyncRecord(owed.rideId, .strava)
+                            }
+                        } catch {
+                            logger.error("strava queue couldn't be dropped: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                )
 
             case let .jobFinished(rideId, outcome):
                 state.inFlight.remove(rideId)
