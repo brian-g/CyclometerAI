@@ -1153,7 +1153,7 @@ As built (#141): Add (`plus`) and Done (`checkmark`) are glass capsules the Dyna
 
 As built (#367): a press held a quarter of a second on a widget lifts it — it stops wiggling, grows 5% and draws above the rest — and a drag carries it, remove button and all. A swipe that moves before the hold ends still pages. On release the widget's top-left goes to the nearest cell: it moves there if the spot is empty once it has left it, or swaps with a widget of the same size whose top-left is there. Any other drop — onto a different-size widget, half onto a same-size one, off the grid — springs back. The widget keeps its size, it can't be dragged to another page, and nothing shifts to make room. Moves save at once. In edit mode VoiceOver reads each widget as one element, "Speed, row 1, full width", with Move Up, Down, Left and Right actions; each goes to the nearest spot that way a drag could drop it, jumping a widget in the way, and is offered only when there is one.
 
-While Free (#791, §S05 "Obscured pages"): an obscured page stays obscured in edit mode, with no wiggle, remove buttons or slots. Add on one opens the paywall (§S23), "Build more dashboard pages", instead of S08.
+While Free (#791, §S05 "Obscured pages"): an obscured page stays obscured in edit mode, with no wiggle, remove buttons or slots. Add on one opens the paywall (§S23), "Build more dashboard pages", instead of S08. Side by side, Add is for page 1, the live one, even when the rider was on page 2 before unfolding.
 
 ### Open UX Questions
 
@@ -1932,7 +1932,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
 - **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667). During a ride (#791), auto-end waits for it to close, since closing it would cancel a purchase. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+Each gate opens the sheet from its own trigger (#790–#793, #667). Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

@@ -203,6 +203,45 @@ struct WidgetAccessibilityTests {
         ])
     }
 
+    /// #791: a dashboard left on an obscured page 2, then unfolded, shows page 1 live beside it, so
+    /// Add is for page 1. One-up, only the obscured page is on screen, and Add is for that.
+    @Test(arguments: [
+        (200, [.dashboardPageChanged(0), .addWidgetTapped]),
+        (600, [.dashboardPageChanged(1), .addWidgetTapped]),
+    ] as [(CGFloat, [ActiveRideFeature.Action])])
+    func addIsForTheLivePageOnScreen(height: CGFloat, expected: [ActiveRideFeature.Action]) throws {
+        let sent = LockIsolated<[ActiveRideFeature.Action]>([])
+        let store = withDependencies {
+            $0.defaultFileStorage = .inMemory
+            $0.persistenceClient = .mock()
+        } operation: {
+            var state = ActiveRideFeature.State(recordingState: .active)
+            state.$preferences.withLock {
+                $0.dashboardLayout = DashboardLayout(pages: [
+                    DashboardPage(placements: [WidgetPlacement(PaceDashboardWidget.self, size: .oneByOne, row: 0, column: 0)]),
+                    DashboardPage(placements: [WidgetPlacement(SpeedDashboardWidget.self, size: .oneByOne, row: 0, column: 0)]),
+                ])
+            }
+            state.hasFullAccess = false
+            state.isEditingDashboard = true
+            state.dashboardPage = 1
+            // Records what the button sends and changes nothing, so S08 never opens over the host.
+            return Store(initialState: state) {
+                Reduce<ActiveRideFeature.State, ActiveRideFeature.Action> { _, action in
+                    sent.withValue { $0.append(action) }
+                    return .none
+                }
+            }
+        }
+        // 393 pt wide: two-up at 200 pt tall, one-up at 600.
+        let host = try Host(RideDashboardView(store: store), height: height)
+        defer { host.tearDown() }
+
+        sent.setValue([])
+        #expect(try host.element(labeled: "Add Widget").accessibilityActivate())
+        #expect(sent.value == expected)
+    }
+
     @Test(arguments: TappableWidget.withoutMap)
     func editModeIsNotAButton(_ widget: TappableWidget) throws {
         try ElementChecks.editModeIsNotAButton(widget)
@@ -651,6 +690,13 @@ private final class Host {
         try #require(!elements.isEmpty, AccessibilityAutomation.emptyTree)
         try #require(elements.count == 1, "\(elements.count) accessibility elements; a tappable widget must be one")
         return elements[0]
+    }
+
+    /// The first element labelled `label`, on a screen with others.
+    func element(labeled label: String) throws -> NSObject {
+        let elements = Self.elements(in: controller.view)
+        try #require(!elements.isEmpty, AccessibilityAutomation.emptyTree)
+        return try #require(elements.first { $0.accessibilityLabel == label })
     }
 
     /// Every element's label and value, one line each, as VoiceOver reads them.

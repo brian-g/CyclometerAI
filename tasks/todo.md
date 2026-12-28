@@ -5370,3 +5370,8 @@ Branch `feat/791-obscured-pages` → PR into `feat/monetization-main`.
 - `accessibilityHidden` on the blurred page didn't hide its cells: each cell sets its own `false`, and that wins. The
   cells read `isDashboardPageObscured` instead, and a test pins it.
 - Not checked: Reduce Transparency, iPhone Duo two-up, text above AX3, a real purchase mid-ride.
+- `/code-review` fix: with two pages side by side, Add opened the paywall when the rider had been on page 2 before
+  unfolding. It now goes to page 1, the live one. Not tried on an iPhone Duo simulator.
+- `/code-review`, open for Brian: with the ride minimized, auto-end closes a paywall opened from a tab, even
+  mid-purchase. That was so before #791; UX.md §S23 now says it.
+- Full suite after the fix: 4,259 passed, 0 failed, 9 skipped, 12 expected failures.

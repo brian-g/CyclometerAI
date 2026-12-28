@@ -450,6 +450,10 @@ struct ActiveRideFeature {
         var visibleDashboardPage: Int {
             min(max(dashboardPage, 0), dashboardLayout.pages.count - 1)
         }
+        /// The page the rider is on is obscured (#791), so S07's Add opens the paywall.
+        var isVisiblePageObscured: Bool {
+            obscuredPageIDs.contains(dashboardLayout.pages[visibleDashboardPage].id)
+        }
     }
 
     enum Action: Equatable {
@@ -709,7 +713,7 @@ struct ActiveRideFeature {
             case .addWidgetTapped:
                 guard state.isEditingDashboard else { return .none }
                 // Add adds to the rider's page, and an obscured one takes nothing (#791).
-                guard !state.obscuredPageIDs.contains(state.dashboardLayout.pages[state.visibleDashboardPage].id) else {
+                guard !state.isVisiblePageObscured else {
                     state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
                     return .none
                 }

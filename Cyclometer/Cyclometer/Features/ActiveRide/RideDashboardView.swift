@@ -82,7 +82,7 @@ struct RideDashboardView: View {
         }
         .overlay {
             if store.isEditingDashboard {
-                DashboardEditControls(store: store)
+                DashboardEditControls(store: store, spreads: spreads)
             }
         }
         // S07 (#141): Done is the only way out of edit mode — no drag-down minimise — and its
