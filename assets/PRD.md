@@ -1144,7 +1144,8 @@ export. A deletion on Strava must show in the app within 48 hours (§6.3), and r
 - The file is the ride's GPX (§8.7), gzipped: `data_type=gpx.gz`, `sport_type=Ride`, `name` and `description` from
   S10, `external_id` the ride's UUID. A ride on a trainer adds `trainer=1`, which marks the activity as indoor. It is
   detected, not asked: the wheel sensor covered 500 m or more while every trusted GPS position stayed within 75 m,
-  corner to corner. A ride without a wheel sensor is never marked. Its `gpxtpx` heart rate and cadence are read by Strava; the `cyc:` extensions
+  corner to corner, counting only the wheel's distance between the first and last of them, so a ride whose GPS stopped
+  isn't taken for one. A ride without a wheel sensor is never marked. Its `gpxtpx` heart rate and cadence are read by Strava; the `cyc:` extensions
   are ignored. `POST /api/v3/uploads` answers before Strava has processed the file, so the app polls
   `GET /api/v3/uploads/:id` — after 1, 2, 4 and then every 8 seconds, for two minutes — until `activity_id` arrives,
   stores it as `RideSyncRecord.remoteActivityId`, and marks the record synced

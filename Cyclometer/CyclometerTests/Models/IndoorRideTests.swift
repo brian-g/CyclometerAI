@@ -8,10 +8,10 @@ struct IndoorRideTests {
 
     /// A second of riding `north` metres from the start.
     private static func point(_ second: Int, north: Double = 0, mps: Double = 5, source: SensorSource = .bleWheel,
-                              trusted: Bool = true) -> TrackPointDTO {
+                              trusted: Bool = true, accuracy: Double = 10) -> TrackPointDTO {
         TrackPointDTO(
             rideId: UUID(0), timestamp: Date(timeIntervalSinceReferenceDate: Double(second)),
-            latitude: 36 + north / 110_970, longitude: -79, horizontalAccuracyMeters: 10,
+            latitude: 36 + north / 110_970, longitude: -79, horizontalAccuracyMeters: accuracy,
             speedMPS: mps, speedSource: source, heartRateSource: .none, isPositionTrusted: trusted
         )
     }
@@ -34,6 +34,16 @@ struct IndoorRideTests {
     @Test("Nothing recorded: not indoor")
     func noPoints() {
         #expect(!IndoorRide.isIndoor([]))
+    }
+
+    @Test("A ride whose GPS stops soon after the start went somewhere: not indoor")
+    func gpsStops() {
+        #expect(!IndoorRide.isIndoor((0..<600).map { Self.point($0, north: Double(min($0, 10)) * 5, trusted: $0 <= 10) }))
+    }
+
+    @Test("Fixes too vague to show a move, as with Precise Location off: not indoor")
+    func vagueFixes() {
+        #expect(!IndoorRide.isIndoor((0..<600).map { Self.point($0, trusted: $0 % 60 == 0, accuracy: 3_000) }))
     }
 
     @Test("From 500 m of wheel distance", arguments: [(99, false), (100, true)])
