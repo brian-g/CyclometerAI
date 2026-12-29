@@ -2476,6 +2476,32 @@ struct ActiveRideFeatureStateMachineTests {
         #expect(store.state.finishAlert != nil)
     }
 
+    /// Its tick can land as the paywall slides away, and the Finish alert forgets the Add (#814).
+    @Test("Auto-end waits for the Add an unlock goes on to")
+    func autoEndWaitsForTheAdd() async {
+        let store = makeStore(
+            state: {
+                var state = ActiveRideFeature.State(recordingState: .active)
+                state.hasFullAccess = false
+                state.isEditingDashboard = true
+                state.isAddWidgetPresented = true
+                state.addAwaitingUnlock = .emptyPage
+                return state
+            }(),
+            isAutoPauseEnabled: false
+        )
+        store.dependencies.uuid = .incrementing
+        let pages = store.state.dashboardLayout.pages.count
+        await store.send(.autoEndTriggered)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        await store.send(.accessResolved(hasFullAccess: true))
+        await store.receive(\.addEmptyPageTapped)
+        #expect(store.state.dashboardLayout.pages.count == pages + 1)
+        await store.send(.autoEndTriggered)
+        await store.receive(\.finishTapped)
+        #expect(store.state.finishAlert != nil)
+    }
+
     /// #700: a widget's detail sheet is the widget's own, so the Finish alert can't close it or
     /// show over it. Auto-end waits rather than pause the ride behind an alert nobody sees, and
     /// goes ahead on the first tick after the sheet closes.

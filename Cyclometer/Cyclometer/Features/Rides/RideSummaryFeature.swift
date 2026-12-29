@@ -419,6 +419,13 @@ struct RideSummaryFeature {
                 return reconnectStrava(&state)
 
             case .finishTapped:
+                // Tapped before the unlock's answer: closing reads the choices at once, and the ride
+                // still goes where the locked capsule was sending it (#814). A disconnected Strava
+                // is `AppFeature`'s to ask about: no sign-in starts as S10 closes.
+                if state.hasFullAccess, let destination = state.syncAwaitingUnlock {
+                    state.syncAwaitingUnlock = nil
+                    state.syncToggles[destination] = true
+                }
                 return .run { [dismiss] _ in await dismiss() }
 
             case .deleteTapped:

@@ -5464,3 +5464,8 @@ Branch `fix/814-unlock-finishes-action` → PR into `feat/monetization-main`. Th
 - Known limit: if S10's unsaved-track alert appears as the paywall closes, Strava's sign-in isn't opened over it. The
   capsule reads Reconnect.
 - Full suite: 4,370 run, 0 failed, 9 skipped, 12 expected failures.
+- `/code-review` found three timing bugs, all fixed:
+  - Finish Ride tapped on S10 before the unlock's answer left the ride unsent.
+  - Auto-end could fire as the dashboard's paywall slid away, and its Finish alert forgot the Add.
+  - With the ride minimized, auto-end could drop a tab's tap, or open the dashboard under Strava's sign-in.
+- Full suite after the fixes: 4,380 run, 0 failed, 9 skipped, 12 expected failures.

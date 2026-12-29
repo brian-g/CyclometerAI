@@ -911,9 +911,10 @@ struct ActiveRideFeature {
                 // ride stays active and still stopped, so the next tick after the sheet closes
                 // tries again. Held the same way while the dashboard is minimized and can't open
                 // (#711): `AppFeature` opens it for the alert otherwise. And while the paywall is up
-                // (#791): closing it would cancel the purchase it is finishing.
+                // (#791): closing it would cancel the purchase it is finishing. And until the Add that
+                // opened it is finished (#814): the Finish alert would forget it.
                 guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked,
-                      state.paywall == nil
+                      state.paywall == nil, state.addAwaitingUnlock == nil
                 else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))

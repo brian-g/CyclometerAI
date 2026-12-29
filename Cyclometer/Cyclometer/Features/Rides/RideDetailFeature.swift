@@ -120,7 +120,7 @@ struct RideDetailFeature {
 
         /// See `AppFeature.State.hasBusyTabPaywall`.
         var hasBusyPaywall: Bool {
-            guard case let .paywall(paywall) = destination else { return false }
+            guard case let .paywall(paywall) = destination else { return syncAwaitingUnlock != nil }
             return paywall.isBusy
         }
 

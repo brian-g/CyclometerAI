@@ -89,7 +89,8 @@ struct SettingsFeature {
 
         /// See `AppFeature.State.hasBusyTabPaywall`.
         var hasBusyPaywall: Bool {
-            (deviceManagement.paywall?.isBusy ?? false) || (debugPaywall?.isBusy ?? false)
+            (deviceManagement.paywall?.isBusy ?? (deviceManagement.radarAwaitingUnlock != nil))
+                || (debugPaywall?.isBusy ?? false)
                 || path.contains { $0.hasBusyPaywall }
         }
 
@@ -585,7 +586,9 @@ extension SettingsFeature.Path.State {
     /// See `AppFeature.State.hasBusyTabPaywall`.
     var hasBusyPaywall: Bool {
         switch self {
-        case .stravaAccount(let account): account.paywall?.isBusy ?? false
+        case .stravaAccount(let account):
+            // The dashboard can't open over the sign-in either.
+            account.paywall?.isBusy ?? (account.tapAwaitingUnlock != nil || account.isConnecting)
         }
     }
 

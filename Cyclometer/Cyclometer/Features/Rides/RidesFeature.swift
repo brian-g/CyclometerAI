@@ -63,7 +63,7 @@ struct RidesFeature {
         }
         /// See `AppFeature.State.hasBusyTabPaywall`.
         var hasBusyPaywall: Bool {
-            (paywall?.isBusy ?? false) || (detail?.hasBusyPaywall ?? false) || path.hasBusyPaywall
+            (paywall?.isBusy ?? (syncAwaitingUnlock != nil)) || (detail?.hasBusyPaywall ?? false) || path.hasBusyPaywall
         }
         mutating func closePresentations() {
             paywall = nil

@@ -1947,7 +1947,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 
 **An unlock finishes the tap that opened the sheet** (Brian, #814): once the sheet has closed, whatever the rider tapped happens, with no second tap. A restore, or an unlock from elsewhere, counts too. Closing without unlocking does nothing, and a later unlock doesn't bring the tap back.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. It also waits for the tap an unlock is finishing, Strava's sign-in included (#814). Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

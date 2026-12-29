@@ -146,8 +146,9 @@ struct AppFeature {
                 || settings.hasUnfinishedPresentation
         }
 
-        /// A tab's paywall has a purchase or restore running, or its alert up. Only auto-end waits on
-        /// it, as no rider asked for that: a command to start or end a ride closes the paywall.
+        /// A tab's paywall has a purchase or restore running, or its alert up, or has closed on a tap an
+        /// unlock is still finishing (#814), Strava's sign-in included. Only auto-end waits on it, as no
+        /// rider asked for that: a command to start or end a ride closes the paywall.
         var hasBusyTabPaywall: Bool {
             rides.hasBusyPaywall || routes.hasBusyPaywall || settings.hasBusyPaywall
         }

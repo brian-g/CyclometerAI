@@ -352,6 +352,30 @@ struct RideSummaryPresentationTests {
         #expect(owed.value == [true])
     }
 
+    /// `entitlements` hasn't answered S10 yet, but the ride's access has been raised.
+    @Test("Finish Ride tapped before the unlock's answer still sends the ride where the locked capsule would (#814)",
+          arguments: [true, false])
+    func finishBeforeTheUnlockAnswers(unlocks: Bool) async {
+        let statuses = LockIsolated<[HealthWorkoutStatus]>([])
+        let store = makeStore(
+            {
+                var state = presenting(title: "Morning Loop", persistedTitle: "Morning Loop")
+                state.rideSummary?.hasFullAccess = unlocks
+                state.rideSummary?.syncAwaitingUnlock = .appleHealth
+                return state
+            }(),
+            seed: { $0.syncDestinationDefaults = [.appleHealth: false] },
+            persistenceClient: .mock(onSetHealthWorkoutStatus: { _, status in statuses.withValue { $0.append(status) } })
+        )
+        store.exhaustivity = .off
+
+        await store.send(.rideSummary(.presented(.finishTapped)))
+        await store.receive(\.rideSummary.dismiss)
+        await store.finish()
+
+        #expect(statuses.value == [unlocks ? .owed : .none])
+    }
+
     @Test("with Strava chosen, the ride is queued after the rename lands, so the upload carries the new name")
     func stravaQueuedAfterRename() async {
         let records = LockIsolated<[UUID]>([])
