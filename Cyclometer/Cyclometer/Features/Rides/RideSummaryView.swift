@@ -19,7 +19,9 @@ struct RideSummaryView: View {
             RideSummaryList(store: store)
         }
         .alert($store.scope(state: \.alert, action: \.alert))
-        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { paywall in
             PaywallView(store: paywall)
         }
         .task { await store.send(.task).finish() }

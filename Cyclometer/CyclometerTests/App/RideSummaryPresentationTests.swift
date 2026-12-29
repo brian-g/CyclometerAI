@@ -159,9 +159,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
-            $0.closingSummaryIDs = [Self.rideId]
+            $0.savingHealthChoiceIDs = [Self.rideId]
         }
-        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
+        await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
         await store.finish()
         #expect(replaced.value == 0)
     }
@@ -192,9 +192,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
-            $0.closingSummaryIDs = [Self.rideId]
+            $0.savingHealthChoiceIDs = [Self.rideId]
         }
-        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
+        await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
         await store.finish()
         #expect(renamed.value == 0)
     }
@@ -214,9 +214,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
-            $0.closingSummaryIDs = [Self.rideId]
+            $0.savingHealthChoiceIDs = [Self.rideId]
         }
-        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
+        await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
         await store.finish()
 
         #expect(notes.value.map(\.0) == [Self.rideId])
@@ -350,6 +350,30 @@ struct RideSummaryPresentationTests {
         await store.finish()
 
         #expect(owed.value == [true])
+    }
+
+    /// `entitlements` hasn't answered S10 yet, but the ride's access has been raised.
+    @Test("Finish Ride tapped before the unlock's answer still sends the ride where the locked capsule would (#814)",
+          arguments: [true, false])
+    func finishBeforeTheUnlockAnswers(unlocks: Bool) async {
+        let statuses = LockIsolated<[HealthWorkoutStatus]>([])
+        let store = makeStore(
+            {
+                var state = presenting(title: "Morning Loop", persistedTitle: "Morning Loop")
+                state.rideSummary?.hasFullAccess = unlocks
+                state.rideSummary?.syncAwaitingUnlock = .appleHealth
+                return state
+            }(),
+            seed: { $0.syncDestinationDefaults = [.appleHealth: false] },
+            persistenceClient: .mock(onSetHealthWorkoutStatus: { _, status in statuses.withValue { $0.append(status) } })
+        )
+        store.exhaustivity = .off
+
+        await store.send(.rideSummary(.presented(.finishTapped)))
+        await store.receive(\.rideSummary.dismiss)
+        await store.finish()
+
+        #expect(statuses.value == [unlocks ? .owed : .none])
     }
 
     @Test("with Strava chosen, the ride is queued after the rename lands, so the upload carries the new name")
@@ -487,13 +511,13 @@ struct RideSummaryPresentationTests {
         store.exhaustivity = .off
 
         await store.send(.rideSummary(.dismiss))
-        #expect(store.state.closingSummaryIDs == [Self.rideId])
-        await store.receive(\.summaryHealthChoiceSaved)
+        #expect(store.state.savingHealthChoiceIDs == [Self.rideId])
+        await store.receive(\.healthChoiceSaved)
         await store.finish()
 
         #expect(statuses.value == [isHealthChosen ? .deferred : .none])
         #expect(written.value == 0)
-        #expect(store.state.closingSummaryIDs.isEmpty)
+        #expect(store.state.savingHealthChoiceIDs.isEmpty)
         #expect(store.state.syncQueue.inFlight.isEmpty)
         #expect(store.state.preferences.syncDestinationDefaults == defaults)
     }

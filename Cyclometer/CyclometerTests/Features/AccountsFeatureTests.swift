@@ -447,7 +447,10 @@ struct AccountsFeatureTests {
     func freeConnectOpensPaywall(isConnected: Bool) async {
         let record = isConnected ? Self.record() : nil
         let store = makeStore(record: record, initialEntitlement: .free)
-        await store.send(.connectTapped) { $0.paywall = PaywallFeature.State(feature: .services) }
+        await store.send(.connectTapped) {
+            $0.tapAwaitingUnlock = .connect
+            $0.paywall = PaywallFeature.State(feature: .services)
+        }
         #expect(store.state.account == record)
     }
 
@@ -455,8 +458,75 @@ struct AccountsFeatureTests {
     func freeRetryOpensPaywall() async {
         let store = makeStore(record: Self.record(), initialEntitlement: .free) { $0.fetchedUploads = [Self.failed] }
         await store.send(.retryTapped(rideId: Self.failed.rideId)) {
+            $0.tapAwaitingUnlock = .retry(rideId: Self.failed.rideId)
             $0.paywall = PaywallFeature.State(feature: .services)
         }
+    }
+
+    // MARK: - An unlock finishes the tap (#814)
+
+    /// The shared entitlement stays Free throughout: the unlock can close the paywall before it updates.
+    @Test("An unlock from Connect or Sign In Again goes on to Strava's sign-in", arguments: [false, true])
+    func unlockFinishesConnect(fromAlert: Bool) async {
+        let store = makeStore(record: nil, initialEntitlement: .free) {
+            if fromAlert { $0.alert = .stravaConnectFailed }
+        }
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(fromAlert ? .alert(.presented(.signInAgain)) : .connectTapped)
+        await store.send(.paywall(.dismiss))
+        #expect(!store.state.isConnecting, "the sheet is still closing")
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: true)) {
+            $0.tapAwaitingUnlock = nil
+            $0.isConnecting = true
+        }
+        await store.receive(\.connectFinished) { $0.isConnecting = false }
+    }
+
+    @Test("An unlock from Retry sends the ride once")
+    func unlockFinishesRetry() async {
+        let store = makeStore(record: Self.record(), initialEntitlement: .free) { $0.fetchedUploads = [Self.failed] }
+        store.dependencies.entitlements = .unlocked
+
+        await store.send(.retryTapped(rideId: Self.failed.rideId)) {
+            $0.tapAwaitingUnlock = .retry(rideId: Self.failed.rideId)
+            $0.paywall = PaywallFeature.State(feature: .services)
+        }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: true)) { $0.tapAwaitingUnlock = nil }
+        await store.receive(.delegate(.uploadToStrava(rideId: Self.failed.rideId)))
+        await store.send(.paywallClosed)
+    }
+
+    @Test("An upload no longer failed by the time of the unlock isn't sent again")
+    func unlockSkipsAnUploadNoLongerFailed() async {
+        let store = makeStore(record: Self.record(), initialEntitlement: .free) {
+            $0.fetchedUploads = [Self.processing]
+            $0.tapAwaitingUnlock = .retry(rideId: Self.processing.rideId)
+        }
+        await store.send(.accessResolved(hasFullAccess: true)) { $0.tapAwaitingUnlock = nil }
+    }
+
+    /// Exhaustive: no sign-in and no upload follows, then or on a later unlock.
+    @Test("Closing the paywall without unlocking does nothing and forgets the tap",
+          arguments: [false, true])
+    func closingForgetsTheTap(isRetry: Bool) async {
+        let tap: AccountsFeature.TapAwaitingUnlock = isRetry ? .retry(rideId: Self.failed.rideId) : .connect
+        let store = makeStore(record: Self.record(), initialEntitlement: .free) {
+            $0.fetchedUploads = [Self.failed]
+            $0.tapAwaitingUnlock = tap
+            $0.paywall = PaywallFeature.State(feature: .services)
+        }
+        store.dependencies.entitlements = .free
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: false)) { $0.tapAwaitingUnlock = nil }
+
+        store.dependencies.entitlements = .unlocked
+        await store.send(.paywallClosed)
     }
 
     @Test("While Free a connected account can still be disconnected")

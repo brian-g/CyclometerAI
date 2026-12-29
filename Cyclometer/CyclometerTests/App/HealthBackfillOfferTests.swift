@@ -193,9 +193,97 @@ struct HealthBackfillOfferTests {
         #expect(store.state.healthBackfill != nil)
     }
 
+    enum Tab: CaseIterable { case rides, routes }
+
+    /// S15's Apple Health tap finishes after the unlock (#814): the ride is still deferred as its
+    /// paywall closes, and the question mustn't offer the ride the rider has just sent.
+    @Test("a ride S15's capsule adds to Health on the unlock isn't counted", arguments: Tab.allCases)
+    func skipsTheRideS15Adds(from tab: Tab) async {
+        let rides = Rides(deferred: 1)
+        let store = makeStore(rides) {
+            var detail = RideDetailFeature.State(summary: RideListSummary(
+                id: UUID(0), title: "Gnarly", startedAt: Date(timeIntervalSince1970: 1_000_000),
+                distanceMeters: 10_000, durationSeconds: 1_800
+            ))
+            detail.stats = RideStats(averageSpeedMPS: 6, maxSpeedMPS: 11, endedAt: Date(timeIntervalSince1970: 1_001_800))
+            detail.healthPresence = .absent
+            // Asked for before the unlock, as the locked capsule leaves it.
+            detail.syncAwaitingUnlock = .appleHealth
+            // The Synced To row shows for an unsent ride only while Strava is connected.
+            detail.$preferences.withLock { $0.connectedServices = [RideDetailSyncedToTests.account()] }
+            switch tab {
+            case .rides: $0.rides.detail = detail
+            case .routes: $0.routes.path[id: 0] = .ride(detail)
+            }
+        }
+        store.dependencies.entitlements = .unlocked
+        // Held, so the ride is still deferred while the question could be asked.
+        let (gate, marked) = AsyncStream<Void>.makeStream()
+        store.dependencies.persistenceClient.setHealthWorkoutStatus = { [deferred = rides.deferred] _, status in
+            for await _ in gate { break }
+            if status == .owed { deferred.setValue(0) }
+        }
+        let s15: (RideDetailFeature.Action) -> AppFeature.Action = {
+            switch tab {
+            case .rides: .rides(.detail(.presented($0)))
+            case .routes: .routes(.path(.element(id: 0, action: .ride($0))))
+            }
+        }
+
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(store.state.isHealthBackfillOfferDue)
+        await store.send(s15(.paywallClosed))
+        switch tab {
+        case .rides: await store.receive(\.rides.detail.presented.accessResolved)
+        case .routes: await store.receive(\.routes.path[id: 0].ride.accessResolved)
+        }
+        switch tab {
+        case .rides: await store.receive(\.rides.detail.presented.delegate)
+        case .routes: await store.receive(\.routes.path[id: 0].ride.delegate)
+        }
+        await allowStrayCallsToLand()
+        #expect(store.state.savingHealthChoiceIDs == [UUID(0)])
+        #expect(store.state.isHealthBackfillOfferDue)
+        #expect(store.state.healthBackfill == nil)
+
+        marked.yield()
+        await store.receive(\.healthChoiceSaved)
+        #expect(store.state.savingHealthChoiceIDs.isEmpty)
+        await store.receive(\.healthBackfillCounted, 0)
+        #expect(store.state.healthBackfill == nil)
+    }
+
+    /// An alert raised under Strava's sign-in never shows, and would keep Start Ride from opening.
+    @Test("it waits for the Strava sign-in an unlock goes on to (#814)")
+    func waitsForStravaSignIn() async {
+        let (gate, signedIn) = AsyncStream<Void>.makeStream()
+        let store = makeStore(Rides(deferred: 1)) {
+            var account = AccountsFeature.State()
+            account.tapAwaitingUnlock = .connect
+            $0.settings.path[id: 0] = .stravaAccount(account)
+        }
+        store.dependencies.entitlements = .unlocked
+        store.dependencies.stravaAuth.connect = {
+            for await _ in gate { break }
+            throw StravaAuthError.cancelled
+        }
+
+        await store.send(.entitlementChanged(.unlocked))
+        #expect(store.state.isHealthBackfillOfferDue, "Connect is waiting on the paywall")
+        await store.send(.settings(.path(.element(id: 0, action: .stravaAccount(.paywallClosed)))))
+        await store.receive(\.settings.path[id: 0].stravaAccount.accessResolved)
+        #expect(store.state.isHealthBackfillOfferDue, "the sign-in is showing")
+        #expect(store.state.healthBackfill == nil)
+
+        signedIn.yield()
+        await store.receive(\.settings.path[id: 0].stravaAccount.connectFinished)
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill != nil)
+    }
+
     enum Obstacle: CaseIterable {
         case launch, ride, pendingSummary, summary, closingSummary, deletingRide, startSheet, onboarding
-        case routesAlert, routesFilter, filePicker
+        case routesAlert, routesFilter, filePicker, syncAwaitingUnlock
     }
 
     @Test("it waits for whatever else is up", arguments: Obstacle.allCases)
@@ -206,11 +294,12 @@ struct HealthBackfillOfferTests {
             case .ride: $0.activeRide = ActiveRideFeature.State(recordingState: .active)
             case .pendingSummary: $0.pendingRideSummary = RideSummaryFeature.State(rideId: UUID(9))
             case .summary: $0.rideSummary = RideSummaryFeature.State(rideId: UUID(9))
-            case .closingSummary: $0.closingSummaryIDs = [UUID(9)]
+            case .closingSummary: $0.savingHealthChoiceIDs = [UUID(9)]
             case .deletingRide: $0.rides.deletingRideIds = [UUID(9)]
             case .routesAlert: $0.routes.alert = AlertState { TextState("Duplicate Route") }
             case .routesFilter: $0.routes.isFilterSheetPresented = true
             case .filePicker: $0.routes.isImporterPresented = true
+            case .syncAwaitingUnlock: $0.rides.syncAwaitingUnlock = UUID(9)
             case .startSheet: $0.startSheet = StartSheetFeature.State(route: nil)
             case .onboarding: $0.onboarding = OnboardingFeature.State(step: .welcome)
             }

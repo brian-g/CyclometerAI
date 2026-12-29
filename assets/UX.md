@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-29 — An unlock finishes the tap that opened the paywall (#814): the rule is in §S23, and §S07, §S08, §S10, §S12.1, §S14 and §S15 say what each finishes.  
 **Updated:** 2026-12-28 — Radar and weather while Free (#792): §W7 and §W10 show locks, and no radar alert fires. §S05.1 and §S20 show one locked Weather row, §S08 doesn't list Weather, and §S15 keeps recorded weather. The radar's row in §S05.1 and the Sensors sheet is locked. No WeatherKit call is made. On §S11 and §S02, an unlock from Pair now finishes the pairing.  
 **Updated:** 2026-12-28 — Dashboard pages while Free (#791): §S05 "Obscured pages" is new; §S07's Add and §S08's Empty page open the paywall.  
 **Updated:** 2026-12-27 — Strava disconnected with a ride to send: §S10's Finish Ride queues the ride and an alert says it wasn't sent; §S15's Synced To draws it unsent, with Reconnect.  
@@ -1161,7 +1162,7 @@ As built (#141): Add (`plus`) and Done (`checkmark`) are glass capsules the Dyna
 
 As built (#367): a press held a quarter of a second on a widget lifts it — it stops wiggling, grows 5% and draws above the rest — and a drag carries it, remove button and all. A swipe that moves before the hold ends still pages. On release the widget's top-left goes to the nearest cell: it moves there if the spot is empty once it has left it, or swaps with a widget of the same size whose top-left is there. Any other drop — onto a different-size widget, half onto a same-size one, off the grid — springs back. The widget keeps its size, it can't be dragged to another page, and nothing shifts to make room. Moves save at once. In edit mode VoiceOver reads each widget as one element, "Speed, row 1, full width", with Move Up, Down, Left and Right actions; each goes to the nearest spot that way a drag could drop it, jumping a widget in the way, and is offered only when there is one.
 
-While Free (#791, §S05 "Obscured pages"): an obscured page stays obscured in edit mode, with no wiggle, remove buttons or slots. Add on one opens the paywall (§S23), "Build more dashboard pages", instead of S08. Side by side, Add is for page 1, the live one, even when the rider was on page 2 before unfolding.
+While Free (#791, §S05 "Obscured pages"): an obscured page stays obscured in edit mode, with no wiggle, remove buttons or slots. Add on one opens the paywall (§S23), "Build more dashboard pages", instead of S08; an unlock there opens S08 for that page, now live (#814). Side by side, Add is for page 1, the live one, even when the rider was on page 2 before unfolding.
 
 ### Open UX Questions
 
@@ -1196,7 +1197,7 @@ As built (#517): every heading — Page and each category — is `.headline`, up
 
 A category with nothing to list isn't drawn, so Power is hidden for now. A widget that needs a sensor is listed only while one is paired for that role. Today that is Cadence, which needs a cadence sensor, and Power's widgets will be gated on a power meter in the same way. Heart always shows, because Watch heart rate arrives through HealthKit and has no pairing record. A widget already on a page stays there if its sensor is unpaired.
 
-While Free (#791): **Empty page** opens the paywall (§S23) over the sheet, which stays open. After an unlock the rider taps it again.
+While Free (#791): **Empty page** opens the paywall (§S23) over the sheet, which stays open. An unlock there adds the page and closes S08, as the tap would have (#814).
 
 While Free (#792): the **Weather** category isn't listed (Brian). A Weather widget already on a page stays there, locked (§W10).
 
@@ -1261,7 +1262,7 @@ A full-height sheet titled **Finish Ride**, presented when the rider confirms Fi
 - **Strava** uploads on Finish Ride, so the name and description edited above go with it. The upload runs in the app, not the sheet: closing S10 never cancels it
 - **Apple Health** is written on Finish Ride, with the services, and only when its row is on (below). Not automatic: once a ride can also go to Strava, an automatic Health write duplicates it — Strava's app imports Health workouts, so the ride could land on Strava twice, and Strava's own workout could come back into Fitness beside this one. Health is a destination the rider picks, like any service
 - Progress and failures are on the ride's S15 Synced To row and S14's Sync swipe, not here: S10 is gone by the time an upload finishes
-- **Locked** (assets/Monetization.md §4, §5; built #793): with the trial over and no Lifetime Unlock, Apple Health and every service capsule show a `lock` in place of the mark, on a clear capsule with a border, and nothing is written, uploaded or queued. A ride begun in the trial finishes unlocked. An unlock while S10 is up turns the capsules back into toggles. Tapping a locked capsule opens the paywall (§S23) with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). The rows read `EntitlementsClient`, never dates or StoreKit
+- **Locked** (assets/Monetization.md §4, §5; built #793): with the trial over and no Lifetime Unlock, Apple Health and every service capsule show a `lock` in place of the mark, on a clear capsule with a border, and nothing is written, uploaded or queued. A ride begun in the trial finishes unlocked. An unlock while S10 is up turns the capsules back into toggles. Tapping a locked capsule opens the paywall (§S23) with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). An unlock there turns that destination on for this ride, even if it was last left off, or opens Strava's sign-in if Strava needs reconnecting (#814). The rows read `EntitlementsClient`, never dates or StoreKit
 
 The sheet specified before this revision, kept for its row details:
 
@@ -1522,7 +1523,7 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
   activities"), with Reconnect to grant it
 - **Disconnect** (destructive), confirmed by an alert: "Disconnect Strava?", "Rides already uploaded stay on Strava.
   Segments and Strava routes shown in Acme Ride are removed." Disconnect revokes access and pops to S12
-- **While Free** (#667): Connect, Reconnect, Sign In Again and an upload's Retry open the paywall ("Send rides to Strava and more"). A connected account stays connected, and Disconnect still works
+- **While Free** (#667): Connect, Reconnect, Sign In Again and an upload's Retry open the paywall ("Send rides to Strava and more"). An unlock there goes on to Strava's sign-in, or sends the upload again (#814). A connected account stays connected, and Disconnect still works
 - Connected footer: "Powered by Strava" mark (Strava's orange version in light mode, its white version in dark)
 - **Uploads** (#632): while connected and something is on its way to Strava or failed, a section under the athlete card, one row per ride: its name, then "Uploading…", "Processing on Strava" (with a spinner), the queue's reason while it waits ("Offline"), or Strava's reason when it failed, with **Retry**. A ride drops out once it is on Strava. The only place an upload's progress shows (Brian)
 - As built (#629): the Permissions lines name Strava's consent-screen labels: "Uploads need “Upload your activities”.",
@@ -1571,7 +1572,7 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
 - Map thumbnail (56×56pt, rounded corners). A static image captured once after the ride ends, or at the next launch if that capture failed (#177), never a live map per row, which would be a performance issue: the recorded track in `brMapTravelPath` over a muted map with points of interest hidden, stored on the ride in light and dark. It is framed so the track fills the square, with its stroke 3pt from the edge on the longer axis (#280). A ride that barely moved is shown at least 200 m across. Place and road names can't be switched off in MapKit's standard style, so a few may show. A ride recorded before #177, or with no GPS track, shows a placeholder.
 - Ride name and date/time, relative within the previous week ("Today at 3:45 PM", "Yesterday at 2:05 PM" in the locale's own pattern; "Tuesday 9:10 AM"), absolute beyond it; the year shows only when it isn't the current one
 - Elapsed time and distance side by side on the trailing edge, each a small `HeroNumber` in the vertical layout with its label beneath (`time`, then the S12 distance unit), as Design.sketch draws them (#248). Time is hours and minutes without seconds ("0:45", "1:18"), truncated rather than rounded. The list is plain (edge to edge), as drawn, and so is S19's
-- Swipe actions: trailing — Delete (`brDestructive`), which deletes the ride's Health workout too (§S10, #452). Leading — Sync (`info`, #632): for a ride whose Strava upload failed, or one never sent while Strava is connected, as §S15's Synced To offers it. It sends the ride at once; not offered for a ride on its way or on Strava, since a second upload would be a second activity. While Free it opens the paywall ("Send rides to Strava and more") instead (#667). Make Route (green) is deferred: making a route from a ride has no issue yet (#248)
+- Swipe actions: trailing — Delete (`brDestructive`), which deletes the ride's Health workout too (§S10, #452). Leading — Sync (`info`, #632): for a ride whose Strava upload failed, or one never sent while Strava is connected, as §S15's Synced To offers it. It sends the ride at once; not offered for a ride on its way or on Strava, since a second upload would be a second activity. While Free it opens the paywall ("Send rides to Strava and more") instead (#667), and an unlock there sends the ride (#814). Make Route (green) is deferred: making a route from a ride has no issue yet (#248)
 
 ### Empty State
 
@@ -1684,7 +1685,7 @@ Sections appear on screen in the order listed below.
     - **No progress on S15** (Brian): a ride pending, uploading or processing is drawn sent. Progress is on §S12.1's Uploads section.
     - **Waiting on a reconnect:** a ride queued while Strava isn't connected is drawn unsent, with "Strava isn't connected" and **Reconnect** on the line under the capsules. Reconnect, or the capsule, opens §S12.1. While Free both open the paywall.
     - **A grey capsule sends at once**, with no confirmation (Brian): Strava is queued, and Apple Health is marked owed and written, as S10's close writes it.
-    - **While Free** (#667): a capsule the ride wasn't sent to is locked, as on S10, and opens the paywall with that destination's headline; so does **Retry**. A sent one still opens Health or Strava. An upload queued before the trial ended finishes sending (Brian). The Strava Segments row hides, and a ride's Strava route keeps its name in the Route row without a link, as after a disconnect.
+    - **While Free** (#667): a capsule the ride wasn't sent to is locked, as on S10, and opens the paywall with that destination's headline; so does **Retry**. An unlock there sends the ride where the tap was sending it, or opens §S12.1 if Strava needs reconnecting (#814). A sent one still opens Health or Strava. An upload queued before the trial ended finishes sending (Brian). The Strava Segments row hides, and a ride's Strava route keeps its name in the Route row without a link, as after a disconnect.
     - **A failed upload:** the Strava capsule is grey, and a line under the capsules gives Strava's reason with **Retry**. No dialog.
     - **Apple Health** is filled for the app's workout (found by its sync identifier), for another source's cycling workout over the ride (an Apple Watch Outdoor Cycle, which the write skipped as a duplicate), and while the workout is owed. Tapping a filled one opens Health: iOS has no public link to one workout.
     - **Strava, filled:** opens the activity in the Strava app, else the web. With `activity:read_all` granted, the activity is checked first (`GET /activities/:id`). A 404 means it was deleted on Strava, so the record is removed, the line reads "Deleted on Strava. Tap Strava to upload it again.", and the capsule is grey. Without that scope a private activity also answers 404, so it isn't checked. Offline, it just opens. Not handled: after the rider connects a different Strava athlete, the old athlete's activities answer 404 too, so they'd read as deleted (Brian, #632: not fixed).
@@ -1944,7 +1945,9 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
 - **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+**An unlock finishes the tap that opened the sheet** (Brian, #814): once the sheet has closed, whatever the rider tapped happens, with no second tap. A restore, or an unlock from elsewhere, counts too. Closing without unlocking does nothing, and a later unlock doesn't bring the tap back.
+
+Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. It also waits for the tap an unlock is finishing, Strava's sign-in included (#814). Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

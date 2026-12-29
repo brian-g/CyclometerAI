@@ -66,13 +66,13 @@ struct AppFeature {
         /// The unlock has landed and the rider hasn't been asked: the last `Reduce` asks once
         /// nothing is in the alert's way.
         var isHealthBackfillOfferDue = false
-        /// Rides whose S10 has closed and whose Apple Health choice isn't saved yet. A ride unlocked
-        /// from its own S10 is still deferred until then, and mustn't be counted.
-        var closingSummaryIDs: Set<UUID> = []
+        /// Rides whose Apple Health choice isn't saved yet: from their S10 as it closes, or from S15's
+        /// capsule (#814). One the rider unlocked for is still deferred until then, and mustn't be counted.
+        var savingHealthChoiceIDs: Set<UUID> = []
 
         /// A ride being deleted would still be counted.
         var canOfferHealthBackfill: Bool {
-            canPresentRootAlert && closingSummaryIDs.isEmpty && rides.deletingRideIds.isEmpty
+            canPresentRootAlert && savingHealthChoiceIDs.isEmpty && rides.deletingRideIds.isEmpty
         }
 
         // ── Strava disconnected with a ride to send ──────────────────────────────
@@ -95,6 +95,8 @@ struct AppFeature {
             hasCheckedForResumableRide && !isStartRideArriving && !isRideOrSummaryUp && startSheet == nil
                 && onboarding == nil && storeReset == nil && healthBackfill == nil && stravaReconnect == nil
                 && !hasUnfinishedTabPresentation && !hasTabPresentation
+                // Strava's sign-in covers the app, and an unlock can start it (#814).
+                && !settings.path.contains(where: \.isConnecting)
         }
 
         /// A route shared from Strava, waiting on S12.1's connect (#678). Dropped when the rider
@@ -144,8 +146,9 @@ struct AppFeature {
                 || settings.hasUnfinishedPresentation
         }
 
-        /// A tab's paywall has a purchase or restore running, or its alert up. Only auto-end waits on
-        /// it, as no rider asked for that: a command to start or end a ride closes the paywall.
+        /// A tab's paywall has a purchase or restore running, or its alert up, or has closed on a tap an
+        /// unlock is still finishing (#814), Strava's sign-in included. Only auto-end waits on it, as no
+        /// rider asked for that: a command to start or end a ride closes the paywall.
         var hasBusyTabPaywall: Bool {
             rides.hasBusyPaywall || routes.hasBusyPaywall || settings.hasBusyPaywall
         }
@@ -261,8 +264,8 @@ struct AppFeature {
         case healthBackfillCounted(Int)
         case healthBackfill(PresentationAction<HealthBackfill>)
         case stravaReconnect(PresentationAction<StravaReconnect>)
-        /// S10's close has saved the ride's Apple Health choice, or found it can't.
-        case summaryHealthChoiceSaved(UUID)
+        /// S10's close, or S15's capsule, has saved the ride's Apple Health choice, or found it can't.
+        case healthChoiceSaved(UUID)
 
         enum HealthBackfill: Equatable {
             case addRides, notNow
@@ -571,8 +574,8 @@ struct AppFeature {
             case .settings(.delegate(.addDeferredRidesToHealth)):
                 return addDeferredRidesToHealth()
 
-            case .summaryHealthChoiceSaved(let id):
-                state.closingSummaryIDs.remove(id)
+            case .healthChoiceSaved(let id):
+                state.savingHealthChoiceIDs.remove(id)
                 return .none
 
             case let .rideAccessResolved(rideId, hasFullAccess):
@@ -803,7 +806,7 @@ struct AppFeature {
                 summary.$preferences.withLock {
                     $0.syncDestinationDefaults.merge(choices) { _, chosen in chosen }
                 }
-                state.closingSummaryIDs.insert(id)
+                state.savingHealthChoiceIDs.insert(id)
                 // A route shared during the ride or on S10 opens now (#678).
                 let held = Self.releaseHeldSharedRoute(&state)
                 // S10 can close before the ride's save answers. Its close then waits for
@@ -1140,13 +1143,15 @@ struct AppFeature {
             // S15's grey Apple Health capsule (#632): owed, then written as S10's close writes it.
             // A failed write stays owed and is retried at the next launch or S10 close (#277).
             case .rides(.delegate(.addToAppleHealth(let id))), .routes(.delegate(.addToAppleHealth(let id))):
-                return .run { [persistenceClient] _ in
+                return .run { [persistenceClient] send in
                     do {
                         try await persistenceClient.setHealthWorkoutStatus(id, .owed)
                     } catch {
                         // Logged in RidePersistenceActor.
+                        await send(.healthChoiceSaved(id))
                         return
                     }
+                    await send(.healthChoiceSaved(id))
                     await RideHealthWorkout.backfill()
                 }
 
@@ -1302,7 +1307,17 @@ struct AppFeature {
     /// sheet closing is seen. Its own property, alert included, or `body` is too long to
     /// type-check.
     private var offerHealthBackfill: some ReducerOf<Self> {
-        Reduce { state, _ in
+        Reduce { state, action in
+            // S15's own delegate, not the tab's that follows it: S15 stops holding the question in
+            // this action (#814).
+            switch action {
+            case .rides(.detail(.presented(.delegate(.addToAppleHealth(let id))))),
+                 .rides(.path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id)))))),
+                 .routes(.path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id)))))):
+                state.savingHealthChoiceIDs.insert(id)
+            default:
+                break
+            }
             guard state.isHealthBackfillOfferDue, state.canOfferHealthBackfill else { return .none }
             state.isHealthBackfillOfferDue = false
             return .run { [persistenceClient] send in
@@ -1669,7 +1684,7 @@ struct AppFeature {
             // Saved whether or not the finalize landed.
             await Self.saveNameAndNotes(id, title: close.title, notes: close.notes, persistenceClient: persistenceClient, send: send)
             guard finalized else {
-                await send(.summaryHealthChoiceSaved(id))
+                await send(.healthChoiceSaved(id))
                 return
             }
             // After the name and notes: the upload reads them from the ride as it starts.
@@ -1678,11 +1693,11 @@ struct AppFeature {
             }
             do {
                 try await persistenceClient.setHealthWorkoutStatus(id, close.healthWorkout)
-                await send(.summaryHealthChoiceSaved(id))
+                await send(.healthChoiceSaved(id))
             } catch {
                 // Logged in RidePersistenceActor. The ride stays as its finalize left it,
                 // so it isn't written here against the rider's row.
-                await send(.summaryHealthChoiceSaved(id))
+                await send(.healthChoiceSaved(id))
                 return
             }
             // Writes this ride's workout if it's owed one, and retries any older ride's

@@ -89,7 +89,8 @@ struct SettingsFeature {
 
         /// See `AppFeature.State.hasBusyTabPaywall`.
         var hasBusyPaywall: Bool {
-            (deviceManagement.paywall?.isBusy ?? false) || (debugPaywall?.isBusy ?? false)
+            (deviceManagement.paywall?.isBusy ?? (deviceManagement.radarAwaitingUnlock != nil))
+                || (debugPaywall?.isBusy ?? false)
                 || path.contains { $0.hasBusyPaywall }
         }
 
@@ -585,7 +586,16 @@ extension SettingsFeature.Path.State {
     /// See `AppFeature.State.hasBusyTabPaywall`.
     var hasBusyPaywall: Bool {
         switch self {
-        case .stravaAccount(let account): account.paywall?.isBusy ?? false
+        case .stravaAccount(let account):
+            // The dashboard can't open over the sign-in either.
+            account.paywall?.isBusy ?? (account.tapAwaitingUnlock != nil || account.isConnecting)
+        }
+    }
+
+    /// Strava's sign-in is showing: an alert from the root can't show over it (#814).
+    var isConnecting: Bool {
+        switch self {
+        case .stravaAccount(let account): account.isConnecting
         }
     }
 
@@ -596,6 +606,7 @@ extension SettingsFeature.Path.State {
         case .stravaAccount(var account):
             account.alert = nil
             account.paywall = nil
+            account.tapAwaitingUnlock = nil
             self = .stravaAccount(account)
         }
     }

@@ -63,10 +63,11 @@ struct RidesFeature {
         }
         /// See `AppFeature.State.hasBusyTabPaywall`.
         var hasBusyPaywall: Bool {
-            (paywall?.isBusy ?? false) || (detail?.hasBusyPaywall ?? false) || path.hasBusyPaywall
+            (paywall?.isBusy ?? (syncAwaitingUnlock != nil)) || (detail?.hasBusyPaywall ?? false) || path.hasBusyPaywall
         }
         mutating func closePresentations() {
             paywall = nil
+            syncAwaitingUnlock = nil
             detail?.closePresentations()
             path.closePresentations()
         }
@@ -119,6 +120,9 @@ struct RidesFeature {
         /// While Free, a row's Sync swipe opens the paywall instead of sending the ride (#667).
         @SharedReader(.entitlement) var entitlement
         @Presents var paywall: PaywallFeature.State?
+        /// The ride whose Sync swipe opened the paywall, sent once an unlock has closed it (#814).
+        /// Kept until `accessResolved`, so the app's own alerts wait for it.
+        var syncAwaitingUnlock: UUID?
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
@@ -164,6 +168,8 @@ struct RidesFeature {
         /// The row's Sync swipe (#632).
         case syncSwiped(UUID)
         case paywall(PresentationAction<PaywallFeature.Action>)
+        case paywallClosed
+        case accessResolved(hasFullAccess: Bool)
         case delegate(Delegate)
 
         @CasePathable
@@ -185,6 +191,7 @@ struct RidesFeature {
     }
 
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.entitlements) var entitlements
 
     private enum CancelID { case reload, capture }
 
@@ -307,9 +314,25 @@ struct RidesFeature {
             case .syncSwiped(let id):
                 guard let ride = state.rides.first(where: { $0.id == id }), state.offersSync(ride) else { return .none }
                 guard state.entitlement.hasFullAccess else {
+                    state.syncAwaitingUnlock = id
                     state.paywall = PaywallFeature.State(feature: .services)
                     return .none
                 }
+                return .send(.delegate(.uploadToStrava(rideId: id)))
+
+            case .paywallClosed:
+                guard state.syncAwaitingUnlock != nil else { return .none }
+                // Asked, not read from `entitlement`: the unlock can close the paywall before that updates.
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let id = state.syncAwaitingUnlock else { return .none }
+                state.syncAwaitingUnlock = nil
+                guard hasFullAccess, let ride = state.rides.first(where: { $0.id == id }), state.offersSync(ride)
+                else { return .none }
                 return .send(.delegate(.uploadToStrava(rideId: id)))
 
             case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))),

@@ -84,6 +84,8 @@ struct RideSummaryFeature {
         var hasFullAccess = true
         /// The paywall, from a locked Sync To capsule (#793).
         @Presents var paywall: PaywallFeature.State?
+        /// The locked capsule that opened the paywall, turned on once an unlock has closed it (#814).
+        var syncAwaitingUnlock: SyncDestination?
         /// The unsaved-track alert (#345), loaded while the paywall covered S10. Shown once it closes:
         /// the notice has no second chance.
         var alertHeldByPaywall: AlertState<Action.Alert>?
@@ -227,6 +229,9 @@ struct RideSummaryFeature {
         case syncDestinationTapped(SyncDestination)
         case reconnectFinished(StravaConnectOutcome)
         case paywall(PresentationAction<PaywallFeature.Action>)
+        /// The paywall is off screen: Strava's sign-in can't show over it (#814).
+        case paywallClosed
+        case accessResolved(hasFullAccess: Bool)
         case finishTapped
         /// The toolbar's trash button (#452). Enabled only once loaded: before that the ride's
         /// finalize hasn't landed, and an unavailable ride is still the next launch's to close out.
@@ -257,6 +262,7 @@ struct RideSummaryFeature {
     @Dependency(\.calendar) var calendar
     @Dependency(\.dismiss) var dismiss
     @Dependency(\.stravaAuth) var stravaAuth
+    @Dependency(\.entitlements) var entitlements
 
     /// How long a ride still owed its finish stats at load is read again for them, once a
     /// second (#650). The backfill starts right after the finalize S10 waited for, and reads
@@ -338,6 +344,7 @@ struct RideSummaryFeature {
             case .syncDestinationTapped(let destination):
                 guard let row = state.syncRows.first(where: { $0.destination == destination }) else { return .none }
                 guard !row.isLocked else {
+                    state.syncAwaitingUnlock = destination
                     state.paywall = PaywallFeature.State(feature: destination.gatedFeature)
                     return .none
                 }
@@ -388,7 +395,37 @@ struct RideSummaryFeature {
                 }
                 return .none
 
+            case .paywallClosed:
+                guard state.syncAwaitingUnlock != nil else { return .none }
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let destination = state.syncAwaitingUnlock else { return .none }
+                state.syncAwaitingUnlock = nil
+                guard hasFullAccess else { return .none }
+                // The unlock can close the paywall before `AppFeature` raises this.
+                state.hasFullAccess = true
+                guard let row = state.syncRows.first(where: { $0.destination == destination }) else { return .none }
+                guard row.needsReconnect else {
+                    // On, not toggled: the rider tapped a lock, not the last choice under it.
+                    state.syncToggles[destination] = true
+                    return .none
+                }
+                // Not over the unsaved-track alert the paywall held back. The capsule offers Reconnect.
+                guard destination == .service(.strava), state.alert == nil else { return .none }
+                return reconnectStrava(&state)
+
             case .finishTapped:
+                // Tapped before the unlock's answer: closing reads the choices at once, and the ride
+                // still goes where the locked capsule was sending it (#814). A disconnected Strava
+                // is `AppFeature`'s to ask about: no sign-in starts as S10 closes.
+                if state.hasFullAccess, let destination = state.syncAwaitingUnlock {
+                    state.syncAwaitingUnlock = nil
+                    state.syncToggles[destination] = true
+                }
                 return .run { [dismiss] _ in await dismiss() }
 
             case .deleteTapped:

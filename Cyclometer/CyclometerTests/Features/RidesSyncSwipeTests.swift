@@ -14,7 +14,7 @@ struct RidesSyncSwipeTests {
     }
 
     private func makeStore(connected: Bool = true, initialEntitlement: EntitlementState = .unlocked,
-                           rides: [RideListSummary]) -> TestStoreOf<RidesFeature> {
+                           rides: [RideListSummary], syncAwaitingUnlock: UUID? = nil) -> TestStoreOf<RidesFeature> {
         let storage = FileStorage.inMemory
         let memory = InMemoryStorage()
         return withDependencies {
@@ -25,7 +25,9 @@ struct RidesSyncSwipeTests {
             $preferences.withLock { $0.connectedServices = connected ? [RideDetailSyncedToTests.account()] : [] }
             @Shared(.entitlement) var entitlement
             $entitlement.withLock { $0 = initialEntitlement }
-            return TestStore(initialState: RidesFeature.State(rides: rides)) {
+            var state = RidesFeature.State(rides: rides)
+            state.syncAwaitingUnlock = syncAwaitingUnlock
+            return TestStore(initialState: state) {
                 RidesFeature()
             } withDependencies: {
                 $0.defaultFileStorage = storage
@@ -94,7 +96,36 @@ struct RidesSyncSwipeTests {
         let store = makeStore(initialEntitlement: .free, rides: [failed])
         #expect(store.state.offersSync(failed))
         await store.send(.syncSwiped(failed.id)) {
+            $0.syncAwaitingUnlock = failed.id
             $0.paywall = PaywallFeature.State(feature: .services)
         }
+    }
+
+    /// The shared entitlement stays Free throughout: the unlock can close the paywall before it updates.
+    @Test("An unlock from the swipe sends that ride once; closing without one sends nothing, then or later (#814)",
+          arguments: [true, false])
+    func paywallClosing(unlocks: Bool) async {
+        let failed = Self.ride(.failed)
+        let store = makeStore(initialEntitlement: .free, rides: [Self.ride(.failed), failed])
+        store.dependencies.entitlements = unlocks ? .unlocked : .free
+
+        await store.send(.syncSwiped(failed.id)) {
+            $0.syncAwaitingUnlock = failed.id
+            $0.paywall = PaywallFeature.State(feature: .services)
+        }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: unlocks)) { $0.syncAwaitingUnlock = nil }
+        if unlocks { await store.receive(.delegate(.uploadToStrava(rideId: failed.id))) }
+
+        store.dependencies.entitlements = .unlocked
+        await store.send(.paywallClosed)
+    }
+
+    @Test("A ride that no longer offers Sync isn't sent by the unlock")
+    func unlockSkipsARideOnItsWay() async {
+        let pending = Self.ride(.pending)
+        let store = makeStore(initialEntitlement: .free, rides: [pending], syncAwaitingUnlock: pending.id)
+        await store.send(.accessResolved(hasFullAccess: true)) { $0.syncAwaitingUnlock = nil }
     }
 }

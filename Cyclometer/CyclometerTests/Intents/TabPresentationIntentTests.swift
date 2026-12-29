@@ -96,6 +96,7 @@ struct TabPresentationIntentTests {
             // While Free (#667): S15's capsules, S14's swipe, a shared Strava route, S12.1's Connect.
             case .ridePaywall:
                 rideDetail.destination = .paywall(PaywallFeature.State(feature: .appleHealth))
+                rideDetail.syncAwaitingUnlock = .appleHealth
                 state.rides.detail = rideDetail
             case .routeWeatherPaywall:
                 // S20's locked Weather row (#792).
@@ -103,12 +104,14 @@ struct TabPresentationIntentTests {
                 state.routes.detail = routeDetail
             case .ridesPaywall:
                 state.rides.paywall = PaywallFeature.State(feature: .services)
+                state.rides.syncAwaitingUnlock = UUID(7)
             case .routesPaywall:
                 state.routes.paywall = PaywallFeature.State(feature: .services)
                 state.routes.sharedStravaRouteIDAwaitingUnlock = "1"
             case .accountPaywall:
                 var account = AccountsFeature.State()
                 account.paywall = PaywallFeature.State(feature: .services)
+                account.tapAwaitingUnlock = .connect
                 state.settings.path.append(.stravaAccount(account))
             case .sensorsPaywall:
                 state.settings.deviceManagement.paywall = PaywallFeature.State(feature: .radar)
@@ -127,8 +130,10 @@ struct TabPresentationIntentTests {
             switch self {
             case .routeMapSheet: return routeDetails.contains { $0.mapSheet != nil }
             case .routeAlert, .routeAlertInDetail: return routeDetails.contains { $0.alert != nil }
-            case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged, .ridePaywall:
+            case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged:
                 return rideDetails.contains { $0.destination != nil }
+            case .ridePaywall:
+                return rideDetails.contains { $0.destination != nil || $0.syncAwaitingUnlock != nil }
             case .rideSegments: return rideDetails.contains { $0.segments.isSheetPresented }
             case .importer: return state.routes.isImporterPresented
             case .filterSheet: return state.routes.isFilterSheetPresented
@@ -139,11 +144,13 @@ struct TabPresentationIntentTests {
                 return state.settings.path.contains { $0.stravaAccount?.alert != nil }
             case .debugPaywall: return state.settings.debugPaywall != nil
             case .routeWeatherPaywall: return routeDetails.contains { $0.paywall != nil }
-            case .ridesPaywall: return state.rides.paywall != nil
+            case .ridesPaywall: return state.rides.paywall != nil || state.rides.syncAwaitingUnlock != nil
             case .routesPaywall:
                 return state.routes.paywall != nil || state.routes.sharedStravaRouteIDAwaitingUnlock != nil
             case .accountPaywall:
-                return state.settings.path.contains { $0.stravaAccount?.paywall != nil }
+                return state.settings.path.contains {
+                    $0.stravaAccount?.paywall != nil || $0.stravaAccount?.tapAwaitingUnlock != nil
+                }
             case .sensorsPaywall:
                 return state.settings.deviceManagement.paywall != nil
                     || state.settings.deviceManagement.radarAwaitingUnlock != nil
@@ -548,6 +555,69 @@ struct TabPresentationIntentTests {
         await store.receive(\.activeRide.finishTapped)
         #expect(store.state.isDashboardPresented)
         #expect(!store.state.hasTabPresentation)
+        #expect(store.state.activeRide?.finishAlert != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    /// Every tab tap an unlock finishes, its paywall just closed (#814).
+    enum TabTap: String, CaseIterable, CustomTestStringConvertible {
+        case syncSwipe, capsuleInDetail, capsuleOnRidesStack, capsuleOnRoutesStack, connect, signIn, pairRadar
+
+        var testDescription: String { rawValue }
+
+        func open(in state: inout AppFeature.State) {
+            var ride = RideDetailFeature.State(summary: TabPresentationIntentTests.ride)
+            ride.syncAwaitingUnlock = .service(.strava)
+            var account = AccountsFeature.State()
+            switch self {
+            case .syncSwipe: state.rides.syncAwaitingUnlock = TabPresentationIntentTests.ride.id
+            case .capsuleInDetail: state.rides.detail = ride
+            case .capsuleOnRidesStack: state.rides.path.append(.ride(ride))
+            case .capsuleOnRoutesStack: state.routes.path.append(.ride(ride))
+            case .connect:
+                account.tapAwaitingUnlock = .connect
+                state.settings.path.append(.stravaAccount(account))
+            case .signIn:
+                account.isConnecting = true
+                state.settings.path.append(.stravaAccount(account))
+            case .pairRadar: state.settings.deviceManagement.radarAwaitingUnlock = UUID(7)
+            }
+        }
+
+        /// The answer that ends the wait: no unlock, or a sign-in the rider cancelled.
+        func end(in state: AppFeature.State) -> AppFeature.Action {
+            switch self {
+            case .syncSwipe: .rides(.accessResolved(hasFullAccess: false))
+            case .capsuleInDetail: .rides(.detail(.presented(.accessResolved(hasFullAccess: false))))
+            case .capsuleOnRidesStack:
+                .rides(.path(.element(id: state.rides.path.ids.first!, action: .ride(.accessResolved(hasFullAccess: false)))))
+            case .capsuleOnRoutesStack:
+                .routes(.path(.element(id: state.routes.path.ids.first!, action: .ride(.accessResolved(hasFullAccess: false)))))
+            case .connect:
+                .settings(.path(.element(id: state.settings.path.ids.first!, action: .stravaAccount(.accessResolved(hasFullAccess: false)))))
+            case .signIn:
+                .settings(.path(.element(id: state.settings.path.ids.first!, action: .stravaAccount(.connectFinished(.cancelled)))))
+            case .pairRadar: .settings(.deviceManagement(.radarAccessResolved(hasFullAccess: false)))
+            }
+        }
+    }
+
+    /// Opening the dashboard would drop the tap the rider has just paid for, or open under the sign-in.
+    @Test("Auto-end waits for the tab tap an unlock is finishing", arguments: TabTap.allCases)
+    func autoEndWaitsForATabsTap(_ tap: TabTap) async {
+        let store = makeRideStore(.active, tabs: tap.open(in:))
+        // Any action brings the hold into step.
+        await store.send(.activeRide(.widgetDetailPresentationChanged(false)))
+
+        await store.send(.activeRide(.autoEndTriggered))
+        #expect(store.state.activeRide?.recordingState == .active)
+        #expect(!store.state.isDashboardPresented)
+        #expect(store.state.hasBusyTabPaywall)
+
+        await store.send(tap.end(in: store.state))
+        await store.send(.activeRide(.autoEndTriggered))
+        await store.receive(\.activeRide.finishTapped)
+        #expect(store.state.isDashboardPresented)
         #expect(store.state.activeRide?.finishAlert != nil)
         await store.skipInFlightEffects(strict: false)
     }
