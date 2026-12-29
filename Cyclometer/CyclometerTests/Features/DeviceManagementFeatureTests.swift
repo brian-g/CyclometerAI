@@ -1220,12 +1220,74 @@ struct DeviceManagementFeatureTests {
 
         await store.send(.pairButtonTapped(Self.radarID)) {
             $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
         }
         await store.finish()
 
         #expect(store.state.collisionAlert == nil)
         #expect(store.state.preferences.pairedSensors == records)
         #expect(log.value == [])
+    }
+
+    /// The tap that opened the paywall is what the rider bought it for (#792). `entitlement` stays Free
+    /// throughout: the unlock can close the paywall before `AppFeature` has heard of it.
+    @Test("Unlocking from Pair pairs the radar")
+    func unlockFinishesThePairing() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")],
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(.pairButtonTapped(Self.radarID))
+        await store.send(.paywall(.dismiss))
+        #expect(store.state.preferences.pairedSensors.isEmpty, "the sheet is still closing")
+        await store.send(.paywallClosed)
+        await store.receive(.radarUnlocked(Self.radarID))
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensor(for: .radar)?.peripheralID == Self.radarID)
+        #expect(store.state.radarAwaitingUnlock == nil)
+        #expect(log.value == [.setRadarPaired(Self.radarID)])
+    }
+
+    @Test("Unlocking from Pair with another radar paired asks before replacing it")
+    func unlockThenReplace() async {
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")],
+            pairedSensors: [Self.pairedRadar],
+            entitlement: .free
+        )
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(.pairButtonTapped(Self.radarID))
+        await store.send(.paywall(.dismiss))
+        await store.send(.paywallClosed)
+        await store.receive(.radarUnlocked(Self.radarID))
+
+        #expect(store.state.collisionAlert != nil)
+        #expect(store.state.preferences.pairedSensors == [Self.pairedRadar])
+    }
+
+    @Test("Closing the paywall without unlocking pairs nothing")
+    func closedPaywallPairsNothing() async {
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")], entitlement: .free
+        )
+        store.dependencies.entitlements = .free
+
+        await store.send(.pairButtonTapped(Self.radarID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
+        }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed) { $0.radarAwaitingUnlock = nil }
+        await store.finish()
+        #expect(store.state.preferences.pairedSensors.isEmpty)
     }
 
     @Test("While Free, a peripheral that is a radar and a cadence sensor opens the paywall too")
@@ -1241,6 +1303,7 @@ struct DeviceManagementFeatureTests {
 
         await store.send(.pairButtonTapped(Self.radarID)) {
             $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
         }
         await store.finish()
 

@@ -46,9 +46,6 @@ struct SensorHealthFeature {
             }
             return devices
         }
-
-        /// The devices the toolbar's Sensors button counts: missing or low.
-        var devicesNeedingAttention: [Device] { devices.filter(\.needsAttention) }
     }
 
     /// One paired device as the ride sees it now.
@@ -64,6 +61,9 @@ struct SensorHealthFeature {
         /// Latched, not live: a sagging cell reads high between transmissions (BLE.md §14.5), so a
         /// live level would flick the Sensors button on and off as it rebounds across 20%.
         var batteryPercent: Int?
+        /// A radar on a Free ride (#792), set by `ActiveRideFeature.State.sensorDevices`: its status
+        /// means nothing to the rider until they unlock.
+        var isLocked = false
 
         var isMissing: Bool { !isConnected }
 
@@ -74,7 +74,8 @@ struct SensorHealthFeature {
             return batteryPercent <= SensorHealthReport.lowBatteryPercent
         }
 
-        var needsAttention: Bool { isMissing || isBatteryLow }
+        /// The toolbar's Sensors button counts these: missing or low.
+        var needsAttention: Bool { !isLocked && (isMissing || isBatteryLow) }
 
         /// "Speed & Cadence" for a combo, as S10 lists one.
         var title: String { roles.map(\.displayName).joined(separator: " & ") }

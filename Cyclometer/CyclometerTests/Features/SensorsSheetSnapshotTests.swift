@@ -33,6 +33,15 @@ final class SensorsSheetSnapshotTests: XCTestCase {
         assertSheet([.sampleRadarLow, .sampleHeartRateHealthy, .sampleComboMissing], scheme: .dark)
     }
 
+    /// While Free (#792).
+    func testSensorsSheetRadarLocked() {
+        assertSheet([.sampleRadarLocked, .sampleHeartRateHealthy], scheme: .light)
+    }
+
+    func testSensorsSheetRadarLockedDark() {
+        assertSheet([.sampleRadarLocked, .sampleHeartRateHealthy], scheme: .dark)
+    }
+
     func testSensorsSheetTwoMissing() {
         assertSheet([.sampleRadarMissing, .sampleComboMissing], scheme: .light)
     }

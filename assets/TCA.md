@@ -87,7 +87,8 @@ the rider profile are not clients: they are JSON documents read through `@Shared
 `@Shared(.riderProfile)` (DataModel.md §3.5, §3.6), kept in Application Support (`AppStateFiles`).
 
 Gates outside a ride read `@SharedReader(.entitlement)`, in memory, which only `AppFeature` writes (#667). A ride and
-its S10 use the ride's own `hasFullAccess`.
+its S10 use the ride's own `hasFullAccess`. S05.1's, S20's and S15's WeatherKit calls ask `entitlements.state()` first, in
+the same effect: at a cold launch the shared value is still a guess, and each call is billed (#792).
 
 ---
 
@@ -124,8 +125,8 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 ```
 
 `PaywallFeature` (S23, #788) has no one parent: each gate presents it with `@Presents` from its own
-trigger: S10, S15 (`Destination.paywall`), S14, S12.1, the Routes tab, S11 and the dashboard so far
-(#793, #667, #790, #791), then #792. It needs no delegate, since `AppFeature`'s entitlement subscription
+trigger: S10, S15 (`Destination.paywall`), S14, S12.1, the Routes tab, S11, the dashboard, S05.1 and S20
+(#793, #667, #790, #791, #792). It needs no delegate, since `AppFeature`'s entitlement subscription
 carries an unlock everywhere.
 
 Radar and location are not child features: `ActiveRideFeature` consumes their clients

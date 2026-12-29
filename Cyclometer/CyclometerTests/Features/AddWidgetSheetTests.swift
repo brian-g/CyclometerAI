@@ -36,10 +36,17 @@ struct AddWidgetSheetTests {
     /// so the HR widgets always are.
     @Test("Cadence is listed only with a cadence sensor paired; every other widget always")
     func sensorGatedListing() {
-        #expect(!CadenceDashboardWidget.isListed(pairedRoles: [.speed, .heartRate]))
-        #expect(CadenceDashboardWidget.isListed(pairedRoles: [.cadence]))
+        #expect(!CadenceDashboardWidget.isListed(pairedRoles: [.speed, .heartRate], hasFullAccess: true))
+        #expect(CadenceDashboardWidget.isListed(pairedRoles: [.cadence], hasFullAccess: true))
         let ungated = DashboardWidgetCatalog.all.filter { $0.id != CadenceDashboardWidget.id }
-        #expect(ungated.allSatisfy { $0.isListed(pairedRoles: []) })
+        #expect(ungated.allSatisfy { $0.isListed(pairedRoles: [], hasFullAccess: true) })
+    }
+
+    @Test("While Free, Weather alone isn't listed (#792)")
+    func freeListing() {
+        let roles = Set(SensorRole.allCases)
+        let hidden = DashboardWidgetCatalog.all.filter { !$0.isListed(pairedRoles: roles, hasFullAccess: false) }
+        #expect(hidden.map { $0.id } == [WeatherDashboardWidget.id])
     }
 
     /// Issue AC: every widget appears, at every size it supports — once.

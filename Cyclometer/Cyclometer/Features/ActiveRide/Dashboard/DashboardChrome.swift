@@ -123,7 +123,7 @@ struct RideControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let sensorsNeedingAttention = store.sensorHealth.devicesNeedingAttention
+        let sensorsNeedingAttention = store.sensorDevices.filter(\.needsAttention)
         HStack(spacing: Spacing.sm) {
             if store.isPaused {
                 RideControlButton("Resume", systemImage: "play.fill") { store.send(.resumeTapped) }

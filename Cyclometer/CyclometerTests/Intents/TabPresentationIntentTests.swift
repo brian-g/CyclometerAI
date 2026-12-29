@@ -29,7 +29,7 @@ struct TabPresentationIntentTests {
         case routeMapSheet, routeAlert, routeAlertInDetail, rideMapSheetOnRoutes, rideMapSheet, ridePasses,
              rideEditUnchanged,
              rideSegments, importer, filterSheet, routesAlert, stravaFilterSheet, stravaAlert, accountAlert,
-             debugPaywall, ridePaywall, ridesPaywall, routesPaywall, accountPaywall,
+             debugPaywall, ridePaywall, routeWeatherPaywall, ridesPaywall, routesPaywall, accountPaywall,
              sensorsPaywall
 
         var testDescription: String { rawValue }
@@ -97,6 +97,10 @@ struct TabPresentationIntentTests {
             case .ridePaywall:
                 rideDetail.destination = .paywall(PaywallFeature.State(feature: .appleHealth))
                 state.rides.detail = rideDetail
+            case .routeWeatherPaywall:
+                // S20's locked Weather row (#792).
+                routeDetail.paywall = PaywallFeature.State(feature: .weather)
+                state.routes.detail = routeDetail
             case .ridesPaywall:
                 state.rides.paywall = PaywallFeature.State(feature: .services)
             case .routesPaywall:
@@ -133,6 +137,7 @@ struct TabPresentationIntentTests {
             case .accountAlert:
                 return state.settings.path.contains { $0.stravaAccount?.alert != nil }
             case .debugPaywall: return state.settings.debugPaywall != nil
+            case .routeWeatherPaywall: return routeDetails.contains { $0.paywall != nil }
             case .ridesPaywall: return state.rides.paywall != nil
             case .routesPaywall:
                 return state.routes.paywall != nil || state.routes.sharedStravaRouteIDAwaitingUnlock != nil
@@ -465,13 +470,16 @@ struct TabPresentationIntentTests {
 
     /// Every paywall a tab can have up.
     enum TabPaywall: String, CaseIterable, CustomTestStringConvertible {
-        case ridesList, rideInDetail, rideOnRidesStack, rideOnRoutesStack, routesList, account, sensors, debug
+        case ridesList, rideInDetail, rideOnRidesStack, rideOnRoutesStack, routesList, account, sensors, debug,
+             routeInDetail, routeOnRidesStack, routeOnRoutesStack
 
         var testDescription: String { rawValue }
 
         func open(_ paywall: PaywallFeature.State, in state: inout AppFeature.State) {
             var ride = RideDetailFeature.State(summary: TabPresentationIntentTests.ride)
             ride.destination = .paywall(paywall)
+            var route = RouteDetailFeature.State(summary: TabPresentationIntentTests.route)
+            route.paywall = paywall
             switch self {
             case .ridesList: state.rides.paywall = paywall
             case .rideInDetail: state.rides.detail = ride
@@ -484,6 +492,9 @@ struct TabPresentationIntentTests {
                 state.settings.path.append(.stravaAccount(account))
             case .sensors: state.settings.deviceManagement.paywall = paywall
             case .debug: state.settings.debugPaywall = paywall
+            case .routeInDetail: state.routes.detail = route
+            case .routeOnRidesStack: state.rides.path.append(.route(route))
+            case .routeOnRoutesStack: state.routes.path.append(.route(route))
             }
         }
 
@@ -500,6 +511,11 @@ struct TabPresentationIntentTests {
                 .settings(.path(.element(id: state.settings.path.ids.first!, action: .stravaAccount(.paywall(.presented(action))))))
             case .sensors: .settings(.deviceManagement(.paywall(.presented(action))))
             case .debug: .settings(.debugPaywall(.presented(action)))
+            case .routeInDetail: .routes(.detail(.presented(.paywall(.presented(action)))))
+            case .routeOnRidesStack:
+                .rides(.path(.element(id: state.rides.path.ids.first!, action: .route(.paywall(.presented(action))))))
+            case .routeOnRoutesStack:
+                .routes(.path(.element(id: state.routes.path.ids.first!, action: .route(.paywall(.presented(action))))))
             }
         }
     }

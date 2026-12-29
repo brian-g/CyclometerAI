@@ -24,6 +24,7 @@ struct StartSheetFeature {
     @Dependency(\.uuid) var uuid
     @Dependency(\.date) var date
     @Dependency(\.weatherClient) var weatherClient
+    @Dependency(\.entitlements) var entitlements
     @Dependency(\.networkStatus) var networkStatus
     @Dependency(\.locationClient) var locationClient
     @Dependency(\.permissionsClient) var permissionsClient
@@ -33,6 +34,8 @@ struct StartSheetFeature {
     @ObservableState
     struct State: Equatable {
         @Shared(.appPreferences) var preferences
+        /// While Free the radar's row is locked (#792). The weather asks `EntitlementsClient` itself.
+        @SharedReader(.entitlement) var entitlement
         /// Live connection status and battery per category, fed by the client streams.
         /// Whether a category is paired at all — and what the sensor is called — comes
         /// from `preferences`, never from here.
@@ -60,6 +63,8 @@ struct StartSheetFeature {
         var isStarting: Bool { pendingRideId != nil }
         /// The row couldn't be written (#344).
         @Presents var alert: AlertState<Action.Alert>?
+        /// The paywall, from the locked Weather row (#792).
+        @Presents var paywall: PaywallFeature.State?
 
         /// The rider's units for the wind.
         var unitSystem: UnitSystem { preferences.preferredUnit }
@@ -106,6 +111,7 @@ struct StartSheetFeature {
                 // so the sheet itself would almost never see it (#391).
                 row.warning = preferences.sensorHealth[record.peripheralID]?.warning
                 if row.warning == .batteryLow, row.isChargedSinceLastRide { row.warning = nil }
+                row.isLocked = row.kind == .radar && !entitlement.hasFullAccess
                 return row
             }
         }
@@ -125,6 +131,12 @@ struct StartSheetFeature {
         case turnByTurnChanged(Bool)
         case weatherLoaded(AttributedForecast)
         case weatherUnavailable(StartSheetWeather.Unavailable)
+        /// The app is Free, so nothing was fetched (#792).
+        case weatherLocked
+        case weatherLockTapped
+        /// The paywall closed with the app unlocked.
+        case weatherUnlocked
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case rideEstimateLoaded(TimeInterval?)
         /// Start Ride's intent, with the sheet already up (#525): the route it named, nil for none.
         /// Back on the sheet itself, then chosen as S05.2 chooses.
@@ -296,15 +308,35 @@ struct StartSheetFeature {
                 state.weather = .unavailable(reason)
                 return .none
 
+            case .weatherLocked:
+                state.weather = .locked
+                return .none
+
+            case .weatherLockTapped:
+                state.paywall = PaywallFeature.State(feature: .weather)
+                return .none
+
+            case .paywall(.dismiss):
+                // Asked, not read from `entitlement`: the unlock can close the paywall before
+                // `AppFeature` has heard of it.
+                return .run { [entitlements] send in
+                    if await entitlements.state().hasFullAccess { await send(.weatherUnlocked) }
+                }
+
+            case .weatherUnlocked:
+                state.weather = .loading
+                return fetchWeather(state.route)
+
             case .rideEstimateLoaded(let estimate):
                 state.rideEstimate = estimate
                 return .none
 
-            case .path, .delegate, .alert:
+            case .path, .delegate, .alert, .paywall:
                 return .none
             }
         }
         .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
         .forEach(\.path, action: \.path)
     }
 
@@ -322,8 +354,15 @@ struct StartSheetFeature {
 
     /// The weather where the ride starts (#149). A newer route cancels an older one's fetch, so a
     /// slow answer for the last start can't land on this one.
+    ///
+    /// Nothing is asked while Free, as each request is billed (#792). The client is asked rather than
+    /// the shared `entitlement`, which is a guess until the launch's first answer.
     private func fetchWeather(_ route: RouteReference?) -> Effect<Action> {
         .run { send in
+            guard await entitlements.state().hasFullAccess else {
+                await send(.weatherLocked)
+                return
+            }
             let start: RouteCoordinate
             do throws(StartSheetWeather.Unavailable) {
                 // A Strava route's start isn't sent to WeatherKit (PRD §8.12, OQ-S4): the rider's
@@ -429,6 +468,8 @@ extension StartSheetFeature.State {
 /// The Start sheet's Weather group (#149).
 enum StartSheetWeather: Equatable {
     case loading
+    /// The app is Free (#792).
+    case locked
     case unavailable(Unavailable)
     case loaded(AttributedForecast)
 
@@ -470,6 +511,8 @@ struct SensorRow: Equatable, Identifiable {
     /// What the sensor's last ride said about it (#391), filled in from
     /// `AppPreferences.sensorHealth`. Shown whatever the status: a sensor still searching may be the dead cell.
     var warning: SensorWarning? = nil
+    /// The radar while Free (#792): it sends no alerts, so its status would mislead.
+    var isLocked = false
 
     var id: Kind { kind }
 

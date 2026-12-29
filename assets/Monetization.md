@@ -62,9 +62,9 @@ Nothing the rider set up during the trial is deleted. Everything returns the mom
 |---|---|
 | Sensors beyond 3 | Stay paired. The rider chooses which 3 are active (prompted on the next ride start). The rest show a lock and "Unlock to use." Not built (#802): see §2 "Counting rules". |
 | Dashboard pages beyond 1 | Saved and obscured. Page 1 stays active. Obscured pages are restored on unlock. Each Obscured page is overlayed with a layer that obscures the dashboard and has information to purchase on top. See S05 - Obscured in Sketch, and UX.md §S05 "Obscured pages" for what was built (#791). |
-| Radar | Stays paired, with a lock and "Unlock to use" in Manage Sensors (#790). The radar column (W7) shows a lock state with an unlock prompt. No radar alerts. |
+| Radar | Stays paired, with a lock and "Unlock to use" in Manage Sensors (#790). The radar column (W7) shows a lock state that opens the paywall. No radar alerts and no pass count (#792). |
 | AR glasses | Stay paired, no output. Lock shown in Settings → Sensors. |
-| Weather | The weather widget shows a lock state. No WeatherKit calls. |
+| Weather | No WeatherKit call from any surface: the ride, the Start Sheet, Route Detail or Ride Detail. The weather widget shows a lock state, the Start Sheet and Route Detail one locked row, and Add Widget doesn't list Weather. Ride Detail keeps the weather recorded during the trial (#792). |
 | Apple Health | No workout is written when S10 closes. The Apple Health row in Sync To (S10) shows a lock. Workouts written during the trial stay in Health. Each ride finished while Free with the rider's remembered Apple Health choice on is marked `isHealthWorkoutDeferred`, so it can be added later (§4.1). |
 | Services | Accounts stay connected (tokens kept). Sync To in Ride Summary (S10) shows the services locked, as do Ride Detail's unsent capsules (S15). No new uploads: one queued before the trial ended finishes sending (Brian, #667). Strava's routes and segments are hidden, as if it weren't connected. |
 
@@ -86,10 +86,10 @@ Show the unlock prompt only when the rider reaches for a locked feature. No payw
 | Trigger | Headline |
 |---|---|
 | Pairing a 4th sensor (can't happen yet, §2) | "Use more than 3 sensors" |
-| Pairing a radar | "Radar alerts on your dashboard" |
+| Pairing a radar / tapping the locked radar column | "Radar alerts on your dashboard" |
 | Pairing AR glasses | "Ride data in your glasses" |
 | Adding a 2nd dashboard page | "Build more dashboard pages" |
-| Turning on weather | "Live weather on your ride" |
+| Tapping a weather lock: the widget, the Start Sheet or Route Detail | "Live weather on your ride" |
 | Tapping the locked Apple Health capsule in Sync To or Synced To | "Save rides to Apple Health" |
 | Connecting a service / tapping a locked Sync To or Synced To capsule / S14's Sync swipe / Retry on a failed upload / opening a shared Strava route | "Send rides to Strava and more" |
 

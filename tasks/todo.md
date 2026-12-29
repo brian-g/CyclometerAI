@@ -5403,3 +5403,34 @@ only while a purchase or restore is running.
   - While Free, a route shared from Strava was lost under the alert. It now waits for the answer.
   - The alert could show with no ride waiting. It now checks the queue first.
 - Full suite after the fixes: 4,275 passed, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## #792: Radar and weather locked while Free (2026-12-28)
+
+Branch `feat/792-radar-weather-locks` → PR into `feat/monetization-main`. Brian chose: one locked row on S05.1 and
+S20; Weather not listed in S08; S15 keeps recorded weather; the radar's rows in S05.1 and the Sensors sheet lock too.
+
+### Plan
+
+- [x] UX.md, Monetization.md §4 and §5, TCA.md
+- [x] Ride: weather, radar alerts, passes and link-loss haptic gated on the ride's `hasFullAccess`
+- [x] W7 and W10 locks; S08 listing; Sensors sheet and button
+- [x] S05.1, S20 and S15: no WeatherKit call while Free; locked rows and paywall
+- [x] Tests, snapshots, previews
+- [x] Simulator run: replaced by Brian's run on his iPhone, with the Varia
+- [x] Handed to Brian to try: the locks pass. Unlocking from Pair in Settings → Sensors didn't pair the radar
+- [x] An unlock from Pair finishes the pairing (S11, S02)
+- [x] Brian tries Pair → unlock again: works
+- [x] Full `CyclometerTests`
+
+### Review
+
+- One gate on the ride's location fixes stops its weather calls: rain ahead and the wind map need a forecast first.
+- Outside a ride, each WeatherKit call asks `EntitlementsClient.state()` first. The shared entitlement is a guess at launch.
+- If a resumed ride turns out to be Free, the next radar frame clears the car and stops its tone. Danger would otherwise repeat for good.
+- Unlocking from Pair now pairs the radar (Brian: an unlock finishes the action that opened the paywall). It waits for the
+  sheet to be gone, so the replace-or-cancel alert can show. Five other triggers still need the second tap: #814.
+- Known limit: a Free ride killed and relaunched has full access until the entitlement answers, so a fix in that gap can
+  fetch one forecast and up to 8 route points.
+- Full suite: 4,331 run, 0 failed, 9 skipped, 12 expected failures.

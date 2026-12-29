@@ -105,7 +105,7 @@ struct RouteDetailList<MapHeader: View>: View {
             if !store.summary.isStravaRoute {
                 RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
                                     now: now, unit: unit, windExposure: store.windExposure,
-                                    narrative: store.weatherNarrative)
+                                    narrative: store.weatherNarrative) { store.send(.weatherLockTapped) }
             }
             // Hidden rather than empty for a route never ridden — UX.md §S20.
             if !store.previousRides.isEmpty {
@@ -175,6 +175,9 @@ struct RouteDetailList<MapHeader: View>: View {
             RouteMapSheet(store: store)
         }
         .alert($store.scope(state: \.alert, action: \.alert))
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
     }
 }
 

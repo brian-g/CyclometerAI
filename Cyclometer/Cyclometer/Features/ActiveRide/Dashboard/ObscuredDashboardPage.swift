@@ -44,7 +44,7 @@ struct ObscuredDashboardPage: View {
             Text("This page is saved. Unlock Acme Ride to use it again.")
                 .font(.title3)
                 .foregroundStyle(Color.cyTextPrimary)
-            Button("Unlock") { store.send(.unlockPagesTapped) }
+            Button("Unlock") { store.send(.unlockTapped(.extraDashboardPages)) }
                 .font(.headline)
                 .buttonStyle(.glassProminent)
                 .tint(.cyPrimary)

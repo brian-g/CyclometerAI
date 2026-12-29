@@ -13,9 +13,11 @@ extension ActiveRideFeature {
     private enum RouteWindCancelID { case estimate }
 
     /// The route whose points may be sent to WeatherKit: the one being ridden, but never a Strava
-    /// route (PRD §8.12, OQ-S4), whose ride has the rider's own forecast and nothing along it.
+    /// route (PRD §8.12, OQ-S4), whose ride has the rider's own forecast and nothing along it. None
+    /// while Free, whose ride makes no requests (#792).
     static func weatherRoute(_ state: State) -> NavigationRoute? {
-        guard let route = state.navigation.activeRoute, !route.isStravaRoute else { return nil }
+        guard state.hasFullAccess, let route = state.navigation.activeRoute, !route.isStravaRoute
+        else { return nil }
         return route
     }
 

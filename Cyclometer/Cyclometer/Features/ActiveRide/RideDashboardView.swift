@@ -99,7 +99,7 @@ struct RideDashboardView: View {
             AddWidgetSheet(store: store, canvas: gridSize)
         }
         .sheet(isPresented: $store.isSensorsSheetPresented.sending(\.sensorsSheetPresentationChanged)) {
-            SensorsSheet { store.sensorHealth.devices }
+            SensorsSheet { store.sensorDevices }
         }
         // S08 presents it itself while it's up: a view already showing a sheet can't show another.
         .sheet(item: store.isAddWidgetPresented
@@ -170,12 +170,39 @@ private struct RadarLane: View {
         if store.isRadarSidebarVisible {
             // Inside the frame: the lane keeps its 24 pt in the layout, and only the column's
             // drawing grows into the safe area, its glyphs still in the leading 24 pt.
-            RadarColumnView(targets: store.radarTargets, isOffline: store.isRadarOffline)
+            RadarColumnView(targets: store.radarTargets, isOffline: store.isRadarOffline, isLocked: !store.hasFullAccess)
                 .ignoresSafeArea(edges: [.vertical, .trailing])
                 .frame(width: Spacing.radarColumnWidth)
                 .frame(maxHeight: .infinity)
                 .dashboardEditLongPress(store: store)
+                .modifier(RadarUnlockTap(store: store))
         }
+    }
+}
+
+/// The locked lane's way to the paywall (#792). Nothing with full access, or in edit mode, where a tap
+/// belongs to the edit controls.
+private struct RadarUnlockTap: ViewModifier {
+    let store: StoreOf<ActiveRideFeature>
+
+    func body(content: Content) -> some View {
+        if store.hasFullAccess {
+            content
+        } else {
+            let isEditing = store.isEditingDashboard
+            content
+                .onTapGesture { unlock() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Radar")
+                .accessibilityValue("Unlock to use")
+                .accessibilityAction { unlock() }
+                .accessibilityAddTraits(isEditing ? [] : .isButton)
+                .accessibilityRemoveTraits(isEditing ? .isButton : [])
+        }
+    }
+
+    private func unlock() {
+        if !store.isEditingDashboard { store.send(.unlockTapped(.radar)) }
     }
 }
 
@@ -235,6 +262,26 @@ private extension DashboardLayout {
                 ActiveRideFeature()
             }
         )
+    }
+}
+
+/// A Free ride (#792): the radar lane shows its lock.
+#Preview("Radar Locked") {
+    withDependencies {
+        $0.defaultFileStorage = .inMemory
+        $0.persistenceClient = .mock()
+    } operation: {
+        var state = ActiveRideFeature.State(
+            recordingState: .active,
+            elapsedSeconds: 2340,
+            distanceMeters: 12300,
+            speed: SpeedFeature.State(speedMPS: 7.89, activeSpeedSource: .gps),
+            isRadarPaired: true,
+            radarConnectionState: .active,
+            wasRadarEverPaired: true
+        )
+        state.hasFullAccess = false
+        return RideDashboardView(store: rideDashboardPreviewStore(initialState: state) { ActiveRideFeature() })
     }
 }
 
