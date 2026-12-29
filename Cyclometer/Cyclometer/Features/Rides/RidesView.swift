@@ -24,6 +24,18 @@ struct RidesView: View {
                 rideList
             }
         }
+        // Around every state of the tab, the empty list included (#789).
+        .safeAreaBar(edge: .top) {
+            if let daysLeft = store.trialBannerDaysLeft {
+                TrialBanner(
+                    daysLeft: daysLeft,
+                    price: store.trialBannerPrice,
+                    onUnlock: { store.send(.trialBannerTapped) },
+                    onDismiss: { store.send(.trialBannerDismissed) }
+                )
+                .task { await store.send(.trialBannerAppeared).finish() }
+            }
+        }
         .navigationTitle("Rides")
         .task { store.send(.task) }
         .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {

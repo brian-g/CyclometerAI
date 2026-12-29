@@ -49,6 +49,8 @@ struct AppSharedRouteTests {
             @Shared(.appPreferences) var preferences
             $preferences.withLock {
                 $0.hasCompletedOnboarding = onboarded
+                // The day-29 sheet (#789) has its own tests.
+                $0.hasSeenTrialEnded = true
                 if connected { $0.connectedServices = [Self.account] }
             }
             var initial = AppFeature.State()

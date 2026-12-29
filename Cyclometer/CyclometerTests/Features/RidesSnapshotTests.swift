@@ -87,11 +87,14 @@ final class RidesSnapshotTests: XCTestCase {
     private func screen(
         rides: [RideListSummary],
         storeStatus: PersistentStoreStatus = .available,
-        isRideInProgress: Bool = true
+        isRideInProgress: Bool = true,
+        trialDaysLeft: Int? = nil
     ) -> some View {
         let storage = FileStorage.inMemory
+        let memory = InMemoryStorage()
         let store = withDependencies {
             $0.defaultFileStorage = storage
+            if trialDaysLeft != nil { $0.defaultInMemoryStorage = memory }
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .imperial }
@@ -104,10 +107,16 @@ final class RidesSnapshotTests: XCTestCase {
             // Seeded like the list: the rows' own reads are effects, never awaited here.
             state.thumbnails = Self.thumbnails.filter { id, _ in rides.contains { $0.id == id } }
             state.hasLoaded = true
+            if let trialDaysLeft {
+                @Shared(.entitlement) var entitlement
+                $entitlement.withLock { $0 = .trial(daysRemaining: trialDaysLeft) }
+                state.trialBannerPrice = "$9.99"
+            }
             return Store(initialState: state) {
                 RidesFeature()
             } withDependencies: {
                 $0.persistenceClient = .mock(rides: rides)
+                $0.entitlements = .mock(.unlocked)
                 $0.defaultFileStorage = storage
             }
         }
@@ -154,6 +163,12 @@ final class RidesSnapshotTests: XCTestCase {
     /// No rides yet: §S14's `ContentUnavailableView` and its Start New Ride action.
     func testEmptyRideHistory() {
         assertBothSchemes(screen(rides: []), named: "empty")
+    }
+
+    /// The trial's last days (#789): the banner pinned under the title, over the list and the empty state.
+    func testRideHistoryTrialBanner() {
+        assertBothSchemes(screen(rides: Self.rides, trialDaysLeft: 10), named: "trial-banner")
+        assertBothSchemes(screen(rides: [], trialDaysLeft: 1), named: "trial-banner-empty")
     }
 
     /// The history store failed to open (#206): the list is replaced, whatever the stand-in

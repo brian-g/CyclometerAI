@@ -52,8 +52,8 @@ extension GatedFeature {
     }
 
     /// Everything else the unlock includes, in the paywall's fixed order: the trigger is the headline,
-    /// so it isn't listed again.
-    static func paywallIncluded(besides trigger: GatedFeature) -> [GatedFeature] {
+    /// so it isn't listed again. All of it with no trigger (#789).
+    static func paywallIncluded(besides trigger: GatedFeature?) -> [GatedFeature] {
         paywallOrder.filter { $0 != trigger }
     }
 

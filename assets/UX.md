@@ -1428,6 +1428,10 @@ a confirmation:
 
 ### Settings Sections
 
+**Unlock Acme Ride** (#789, assets/Monetization.md §3)
+- The first section, a button of its own: "Unlock Acme Ride", with "28 days left in trial" ("1 day left in trial") under it, `subheadline`, `textSecondary`. It opens the paywall (§S23)
+- Shown from a fresh install, before any ride. While Free it stays, without the days. Gone once unlocked. No Sketch frame: this section is the record
+
 **General** (no section header)
 - Units: Metric (km) | Imperial (miles) [Defaults from iOS]
 - Wheel size — an **inline picker** of the presets plus Custom; Custom adds a manual-entry row in millimetres,
@@ -1567,6 +1571,10 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
 > *Refer to `assets/design/Design.sketch` — S14.*
 
 **Wide display (#747):** where there's room for two columns — the inner display of an open iPhone Duo — S14 is the leading column and the ride a row picks (S15) fills the trailing one, the row highlighted. Until a row is tapped the trailing column shows `ContentUnavailableView` "Select a Ride" (`figure.outdoor.cycle`). Links from that S15 (its Route row's S20, and on) push within the trailing column. Picking another row replaces what it shows. Folded, or on any other iPhone, the two collapse to one stack and a row pushes S15 as before. Deleting the ride the trailing column shows closes it.
+
+### Trial Banner (#789)
+- Days 19–28 of the trial, pinned under the title, over the empty state too: "Trial ends in 10 days — Unlock for $9.99", the App Store's price. Until it loads, or offline, "… — Unlock Acme Ride". `subheadline` semibold in `textPrimary` (brand green is under AA at this size) on `bgSecondary`
+- A tap opens the paywall (§S23). The × puts it away for good. Gone once unlocked. No Sketch frame: this section is the record
 
 ### Per-Row Content
 - Map thumbnail (56×56pt, rounded corners). A static image captured once after the ride ends, or at the next launch if that capture failed (#177), never a live map per row, which would be a performance issue: the recorded track in `brMapTravelPath` over a muted map with points of interest hidden, stored on the ride in light and dark. It is framed so the track fills the square, with its stroke 3pt from the edge on the longer axis (#280). A ride that barely moved is shown at least 200 m across. Place and road names can't be switched off in MapKit's standard style, so a few may show. A ride recorded before #177, or with no GPS track, shows a placeholder.
@@ -1898,7 +1906,7 @@ Apple Watch and CarPlay, as built (#712, the `.small` family; no Sketch frame):
 ## S23 — Paywall
 
 **Phase:** M12  
-**Purpose:** The one unlock prompt. It opens only when the rider reaches for a locked feature, never at launch (assets/Monetization.md §5).  
+**Purpose:** The one unlock prompt. It opens only when the rider reaches for a locked feature or for the unlock itself (#789), never at launch (assets/Monetization.md §5).  
 
 No Sketch frame: this section is the record (Brian, #788). As built: `Features/Paywall/` (`PaywallFeature`, `PaywallView`, `GatedFeature+Paywall`).
 
@@ -1920,6 +1928,7 @@ The product name is "Acme Ride", what riders see everywhere else, not §5's "Cyc
 
 | Trigger (`GatedFeature`) | Headline | Its row elsewhere | Symbol |
 |---|---|---|---|
+| none (#789): Settings' row, S14's banner, §S24 | Get everything in Acme Ride | — | `lock.open.fill` |
 | `extraSensors` | Use more than 3 sensors | — (not listed) | `sensor.tag.radiowaves.forward` |
 | `extraDashboardPages` | Build more dashboard pages | More dashboard pages | `rectangle.stack` |
 | `radar` | Radar alerts on your dashboard | Radar alerts | `dot.radiowaves.forward` |
@@ -1928,7 +1937,7 @@ The product name is "Acme Ride", what riders see everywhere else, not §5's "Cyc
 | `appleHealth` | Save rides to Apple Health | Apple Health workouts | `heart.fill` |
 | `services` | Send rides to Strava and more | Strava and more | `arrow.up.forward.app` |
 
-The rows keep this order, without the trigger's. AR glasses have no row: the app doesn't drive any yet (§S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Nor do extra sensors, until a rider can pair a 4th (Brian, #790). Both headlines stay for the gates' own triggers. Radar's copy stays factual, with no safety fear.
+The rows keep this order, without the trigger's. With no trigger all five show, under **INCLUDED** rather than ALSO INCLUDED. AR glasses have no row: the app doesn't drive any yet (§S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Nor do extra sensors, until a rider can pair a 4th (Brian, #790). Both headlines stay for the gates' own triggers. Radar's copy stays factual, with no safety fear.
 
 ### Outcomes
 
@@ -1948,6 +1957,21 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 **An unlock finishes the tap that opened the sheet** (Brian, #814): once the sheet has closed, whatever the rider tapped happens, with no second tap. A restore, or an unlock from elsewhere, counts too. Closing without unlocking does nothing, and a later unlock doesn't bring the tap back.
 
 Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. It also waits for the tap an unlock is finishing, Strava's sign-in included (#814). Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+
+---
+
+## S24 — Trial Ended
+
+**Phase:** M12 (#789)  
+**Purpose:** Tell the rider, once, that the trial is over: what's locked and what stays free (assets/Monetization.md §3).  
+
+No Sketch frame: this section is the record. As built: `Features/TrialEnded/`.
+
+- A sheet at the large detent: "Your Trial Has Ended", `title` bold, centred. **NOW LOCKED** lists what the paywall sells (§S23). **STILL FREE** lists recording rides with your sensors, one dashboard page, ride history, routes and GPX export. Then "Nothing you set up was deleted. It all comes back when you unlock."
+- Pinned at the bottom: **Unlock** and **Continue with Free**, drawn alike, so neither carries more weight. Unlock opens the paywall over the sheet; closing that returns to it, and an unlock closes both. The close button and a swipe are Continue with Free
+- **When:** the first time the app is Free with nothing else on screen. It waits for a ride, minimized or not, its S10, the Start Sheet, onboarding, and any tab's sheet
+- **Once:** never again after the rider closes it. Killing the app with it up isn't closing it
+- Start Ride from Siri, a control or the Home Screen closes it for the Start Sheet, and it comes back after that ride. A route shared from Strava waits for it to close
 
 ---
 

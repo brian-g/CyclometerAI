@@ -124,6 +124,17 @@ struct RidesFeature {
         /// Kept until `accessResolved`, so the app's own alerts wait for it.
         var syncAwaitingUnlock: UUID?
 
+        /// The App Store's price for the trial banner, nil until it answers.
+        var trialBannerPrice: String?
+        /// The trial's last days, when the banner counts them down (Monetization.md §3): 19 to 28.
+        static let trialBannerDays = 1...10
+        /// The days the trial banner counts, or nil when it isn't shown (#789).
+        var trialBannerDaysLeft: Int? {
+            guard case .trial(let daysRemaining) = entitlement, Self.trialBannerDays.contains(daysRemaining),
+                  !preferences.hasDismissedTrialBanner else { return nil }
+            return daysRemaining
+        }
+
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
         /// Whether a row offers the Sync swipe (#632, UX §S14): a failed upload, or a ride never
@@ -169,6 +180,11 @@ struct RidesFeature {
         case syncSwiped(UUID)
         case paywall(PresentationAction<PaywallFeature.Action>)
         case paywallClosed
+        /// The trial banner is on screen (#789): only then is its price asked for.
+        case trialBannerAppeared
+        case trialBannerPriceLoaded(String?)
+        case trialBannerTapped
+        case trialBannerDismissed
         case accessResolved(hasFullAccess: Bool)
         case delegate(Delegate)
 
@@ -319,6 +335,24 @@ struct RidesFeature {
                     return .none
                 }
                 return .send(.delegate(.uploadToStrava(rideId: id)))
+
+            case .trialBannerAppeared:
+                return .run { [entitlements] send in
+                    await send(.trialBannerPriceLoaded(try? await entitlements.displayPrice()))
+                }
+
+            case .trialBannerPriceLoaded(let price):
+                state.trialBannerPrice = price
+                return .none
+
+            case .trialBannerTapped:
+                state.syncAwaitingUnlock = nil
+                state.paywall = PaywallFeature.State(feature: nil)
+                return .none
+
+            case .trialBannerDismissed:
+                state.$preferences.withLock { $0.hasDismissedTrialBanner = true }
+                return .none
 
             case .paywallClosed:
                 guard state.syncAwaitingUnlock != nil else { return .none }

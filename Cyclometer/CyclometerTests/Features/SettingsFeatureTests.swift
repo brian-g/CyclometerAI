@@ -834,4 +834,25 @@ struct SettingsFeatureTests {
         await store.send(.path(.element(id: 0, action: .stravaAccount(.delegate(.uploadToStrava(rideId: rideId))))))
         await store.receive(.delegate(.uploadToStrava(rideId: rideId)))
     }
+
+    // MARK: Unlock Acme Ride (#789)
+
+    @Test("The row shows until the app is unlocked", arguments: [
+        (EntitlementState.trial(daysRemaining: 28), true), (.trial(daysRemaining: 1), true), (.free, true), (.unlocked, false),
+    ])
+    func unlockRowShown(_ entitlement: EntitlementState, _ isShown: Bool) {
+        var state = SettingsFeature.State()
+        state.entitlement = entitlement
+        #expect(state.showsUnlockRow == isShown)
+    }
+
+    /// App Review's way to the purchase, so it can't depend on the Debug menu.
+    @Test("The row opens the paywall with the Debug menu hidden, as in a release build")
+    func unlockRowOpensPaywall() async {
+        var state = SettingsFeature.State()
+        state.isDebugMenuShown = false
+        let store = TestStore(initialState: state) { SettingsFeature() }
+        await store.send(.unlockRowTapped) { $0.paywall = PaywallFeature.State(feature: nil) }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+    }
 }

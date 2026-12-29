@@ -48,9 +48,11 @@ The trial is tracked by the app itself. It does **not** use a $0 "XX-day Trial" 
 - **Mid-ride expiry:** never take a feature away during an active ride. If the trial ends mid-ride, the ride finishes fully unlocked and the new state applies when the next ride starts.
 
 ### Trial UI
-- **Days 1–18:** a quiet "X days left in trial" row in Settings. No banners on the ride dashboard.
-- **Days 19–28:** a dismissible banner on the Rides tab: "Trial ends in X days — Unlock for $9.99."
-- **Day 29, first launch:** a one-time sheet explains what changed and what stays free, with Unlock and "Continue with Free" buttons of equal weight.
+Built in #789; layout in UX.md §S12, §S14 and §S24. Nothing on the ride dashboard, and all of it goes on the unlock.
+
+- **From install:** a quiet Settings row, "Unlock Acme Ride" with "X days left in trial". It shows before the first ride too: App Review starts on a fresh install with nothing locked, so it's the only way to the purchase (Guideline 2.1(b)). It stays while Free, without the days, so Restore Purchase keeps a fixed place (Brian, 2026-12-29).
+- **Days 19–28:** a dismissible banner on the Rides tab: "Trial ends in X days — Unlock for $9.99" (localized price). Dismissed, it stays away.
+- **Day 29, first launch:** a one-time sheet explains what changed and what stays free, with Unlock and "Continue with Free" buttons of equal weight. It waits for a ride and its S10 to close.
 
 ---
 
@@ -81,10 +83,11 @@ Nothing the rider set up during the trial is deleted. Everything returns the mom
 
 ## 5. Paywall moments
 
-Show the unlock prompt only when the rider reaches for a locked feature. No paywall on launch.
+Show the unlock prompt only when the rider reaches for a locked feature, or for the unlock itself (§3 "Trial UI"). No paywall on launch.
 
 | Trigger | Headline |
 |---|---|
+| Settings' Unlock Acme Ride, the Rides banner, the day-29 sheet's Unlock (#789) | "Get everything in Acme Ride" |
 | Pairing a 4th sensor (can't happen yet, §2) | "Use more than 3 sensors" |
 | Pairing a radar / tapping the locked radar column | "Radar alerts on your dashboard" |
 | Pairing AR glasses | "Ride data in your glasses" |
@@ -120,7 +123,7 @@ Radar copy stays factual, not fear-based. Layout and outcomes: UX.md §S23.
 
 **App Store listing:** the store page won't show a trial badge, so put the offer in the copy. Subtitle or first line: "28-day free trial, then $9.99 once. No subscription."
 
-**App Review notes:** "Free download. All features are unlocked for 28 days, starting with the first recorded ride. After that, ride recording with up to 3 sensors and 1 dashboard page remains free. A one-time non-consumable IAP (Lifetime Unlock) unlocks radar, AR glasses, weather, Apple Health workouts, services and unlimited dashboard pages. To test the expired state, use Settings → Debug → Expire Trial (debug builds only)."
+**App Review notes:** "Free download. All features are unlocked for 28 days, starting with the first recorded ride. After that, ride recording with up to 3 sensors and 1 dashboard page remains free. A one-time non-consumable IAP (Lifetime Unlock) unlocks radar, AR glasses, weather, Apple Health workouts, services and unlimited dashboard pages. The purchase and Restore Purchase are in Settings → Unlock Acme Ride from first launch, with nothing locked yet. To test the expired state, use Settings → Debug → Expire Trial (debug builds only)."
 
 ---
 

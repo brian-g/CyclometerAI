@@ -5,8 +5,8 @@ import os
 // Stream live: Console.app / Xcode console, filter subsystem "xyz.acmeapps.ride".
 private let logger = Logger.cyclometer(.purchases)
 
-/// The unlock prompt every locked feature opens (Monetization.md §5, UX.md §S23, #788). Its headline
-/// is the feature the rider tapped. Purchase and restore go through `EntitlementsClient`; the price
+/// The unlock prompt every locked feature opens (Monetization.md §5, UX.md §S23, #788), and the trial's
+/// own surfaces (#789). Its headline is the feature the rider tapped, if any. Purchase and restore go through `EntitlementsClient`; the price
 /// comes from the App Store, never from here.
 ///
 /// It closes itself once the app is unlocked, by its own purchase or restore, or by anything else
@@ -16,14 +16,16 @@ private let logger = Logger.cyclometer(.purchases)
 struct PaywallFeature {
     @ObservableState
     struct State: Equatable {
-        let feature: GatedFeature
+        /// What the rider tapped, or nil when they asked for the unlock itself (#789): Settings' row,
+        /// the Rides banner, the day-29 sheet.
+        let feature: GatedFeature?
         var price: Price = .loading
         var inFlight: InFlight?
         /// A purchase waiting on Ask to Buy or Strong Customer Authentication.
         var isAwaitingApproval = false
         @Presents var alert: AlertState<Never>?
 
-        init(feature: GatedFeature) {
+        init(feature: GatedFeature?) {
             self.feature = feature
         }
 

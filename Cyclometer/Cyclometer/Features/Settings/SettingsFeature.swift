@@ -66,11 +66,14 @@ struct SettingsFeature {
         var deferredHealthRideCount = 0
         /// The row that adds them, once the app has full access: while Free it could add nothing.
         var showsAddDeferredRides: Bool { entitlement.hasFullAccess && deferredHealthRideCount > 0 }
+        /// Unlock Acme Ride, until it is (#789): in the trial, and while Free, where it keeps Restore
+        /// Purchase in reach.
+        var showsUnlockRow: Bool { entitlement != .unlocked }
         /// Settings → Debug (Monetization.md §7). Debug builds only; a snapshot turns it off, so
         /// a reference never shows what a rider never sees.
         var isDebugMenuShown = Self.isDebugBuild
-        /// Settings → Debug → Show Paywall (#788): the sheet as a trigger would open it.
-        @Presents var debugPaywall: PaywallFeature.State?
+        /// Unlock Acme Ride's (#789), or Settings → Debug → Show Paywall's (#788).
+        @Presents var paywall: PaywallFeature.State?
 
         static var isDebugBuild: Bool {
             #if DEBUG
@@ -90,18 +93,18 @@ struct SettingsFeature {
         /// See `AppFeature.State.hasBusyTabPaywall`.
         var hasBusyPaywall: Bool {
             (deviceManagement.paywall?.isBusy ?? (deviceManagement.radarAwaitingUnlock != nil))
-                || (debugPaywall?.isBusy ?? false)
+                || (paywall?.isBusy ?? false)
                 || path.contains { $0.hasBusyPaywall }
         }
 
-        /// Closes S12.1's alert and paywall, and S11's and Debug's paywalls, so a presentation from
+        /// Closes S12.1's alert and paywall, and S11's and this screen's paywalls, so a presentation from
         /// outside the tab can show (#691). The sensor prompts are `hasUnfinishedPresentation`'s, and stay.
         /// S11's takes its Pair tap with it: finished under the new presentation, its prompt couldn't show.
         mutating func closePresentations() {
             for id in path.ids { path[id: id]?.closePresentations() }
             deviceManagement.paywall = nil
             deviceManagement.radarAwaitingUnlock = nil
-            debugPaywall = nil
+            paywall = nil
         }
 
         /// In-progress manual entry. `nil` means the rider is not editing, so the
@@ -292,6 +295,9 @@ struct SettingsFeature {
         case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
         case deferredHealthRidesCounted(Int)
         case addDeferredRidesTapped
+        /// Unlock Acme Ride (#789). In release builds too: on a fresh install it's the only way to
+        /// the purchase.
+        case unlockRowTapped
         case unitSelected(UnitSystem)
         case wheelSelectionChanged(WheelSelection)
         case customCircumferenceChanged(String)
@@ -322,7 +328,7 @@ struct SettingsFeature {
         /// trial, so the next ride starts it.
         case debugTrialDaySet(Int?)
         case debugPaywallTapped(GatedFeature)
-        case debugPaywall(PresentationAction<PaywallFeature.Action>)
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case delegate(Delegate)
 
         @CasePathable
@@ -365,15 +371,26 @@ struct SettingsFeature {
             case .addDeferredRidesTapped:
                 guard state.showsAddDeferredRides else { return .none }
                 return .send(.delegate(.addDeferredRidesToHealth))
+            case .unlockRowTapped:
+                guard state.showsUnlockRow else { return .none }
+                state.paywall = PaywallFeature.State(feature: nil)
+                return .none
             case .appBecameActive:
                 state.isSystemLiveActivityEnabled = liveActivityClient.isEnabled()
                 return .none
             case .debugTrialDaySet(let day):
                 guard state.isDebugMenuShown else { return .none }
+                // A new trial shows its banner and day-29 sheet again (#789).
+                if day == nil {
+                    state.$preferences.withLock {
+                        $0.hasDismissedTrialBanner = false
+                        $0.hasSeenTrialEnded = false
+                    }
+                }
                 return .run { [entitlements] _ in await entitlements.debugSetTrialDay(day) }
             case .debugPaywallTapped(let feature):
                 guard state.isDebugMenuShown else { return .none }
-                state.debugPaywall = PaywallFeature.State(feature: feature)
+                state.paywall = PaywallFeature.State(feature: feature)
                 return .none
             case .healthProfileFetched(let restingBPM, let maxBPM, let zoneCeilingsBPM):
                 state.healthRestingBPM = restingBPM
@@ -544,12 +561,12 @@ struct SettingsFeature {
                         logger.error("Strava disconnect: \(error.localizedDescription, privacy: .public)")
                     }
                 }
-            case .deviceManagement, .path, .debugPaywall, .delegate:
+            case .deviceManagement, .path, .paywall, .delegate:
                 return .none
             }
         }
         .forEach(\.path, action: \.path)
-        .ifLet(\.$debugPaywall, action: \.debugPaywall) {
+        .ifLet(\.$paywall, action: \.paywall) {
             PaywallFeature()
         }
     }

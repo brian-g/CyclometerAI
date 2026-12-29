@@ -82,11 +82,11 @@ struct AppFeature {
         /// the refusal often lands as the rider pockets the phone after Finish Ride: an app iOS then
         /// ends asks at the next launch, when nothing else would.
         @Shared(.isStravaReconnectDue) var isStravaReconnectDue
-        /// S10's sheet is still sliding away after sending its ride. The refusal can land first, and
-        /// an alert set then would never show.
-        var isSendingSummaryClosing = false
+        /// S10's sheet is still sliding away. Strava's refusal can land first, and an alert set then
+        /// would never show; nor can the day-29 sheet be counted on to (#789).
+        var isSummaryClosing = false
 
-        var canOfferStravaReconnect: Bool { canPresentRootAlert && !isSendingSummaryClosing }
+        var canOfferStravaReconnect: Bool { canPresentRootAlert && !isSummaryClosing }
 
         /// An alert the rider didn't ask for can show: a root alert can't over another presentation.
         /// A tab's is waited for, never closed: closing a paywall would cancel the purchase it is
@@ -94,17 +94,28 @@ struct AppFeature {
         var canPresentRootAlert: Bool {
             hasCheckedForResumableRide && !isStartRideArriving && !isRideOrSummaryUp && startSheet == nil
                 && onboarding == nil && storeReset == nil && healthBackfill == nil && stravaReconnect == nil
+                && trialEnded == nil && !isTrialEndedClosing
                 && !hasUnfinishedTabPresentation && !hasTabPresentation
                 // Strava's sign-in covers the app, and an unlock can start it (#814).
                 && !settings.path.contains(where: \.isConnecting)
         }
+
+        // ── Day-29 sheet (#789) ──────────────────────────────────────────────────
+        /// S24: the trial has ended, what changed and what stays free.
+        @Presents var trialEnded: TrialEndedFeature.State? = nil
+        /// It's sliding away: an alert set now would never show.
+        var isTrialEndedClosing = false
+        /// The trial has ended and the rider hasn't been told. Never at launch before the first
+        /// answer: until then `entitlement` is a trial.
+        var isTrialEndedDue: Bool { entitlement == .free && !preferences.hasSeenTrialEnded }
 
         /// A route shared from Strava, waiting on S12.1's connect (#678). Dropped when the rider
         /// leaves S12.1 or changes tab without connecting.
         var pendingSharedStravaRouteID: String? = nil
         /// A route shared from Strava during a ride or its S10, held until S10 closes (#678): the
         /// tab doesn't change under the dashboard. While Free, also one shared with "Ride Not Sent to
-        /// Strava" up, held until that's answered. A later share replaces it.
+        /// Strava" or the day-29 sheet
+        /// up, held until that's closed. A later share replaces it.
         var heldSharedStravaRouteID: String? = nil
 
         // ── Store recovery (#206) ────────────────────────────────────────────────
@@ -263,6 +274,9 @@ struct AppFeature {
         /// How many rides wait to be added to Apple Health, read as the offer comes due (#793).
         case healthBackfillCounted(Int)
         case healthBackfill(PresentationAction<HealthBackfill>)
+        case trialEnded(PresentationAction<TrialEndedFeature.Action>)
+        /// The day-29 sheet has gone from the screen (#789).
+        case trialEndedDismissalCompleted
         case stravaReconnect(PresentationAction<StravaReconnect>)
         /// S10's close, or S15's capsule, has saved the ride's Apple Health choice, or found it can't.
         case healthChoiceSaved(UUID)
@@ -595,7 +609,7 @@ struct AppFeature {
                 return .none
 
             case .summaryDismissalCompleted:
-                state.isSendingSummaryClosing = false
+                state.isSummaryClosing = false
                 // Still held only while Free. An intent can have put another ride up since: then its S10.
                 guard !state.isRideOrSummaryUp else { return .none }
                 return Self.releaseHeldSharedRoute(&state, isSummaryClosing: false)
@@ -800,7 +814,7 @@ struct AppFeature {
                     ),
                     sendsToStrava: summary.sendsToStrava
                 )
-                state.isSendingSummaryClosing = close.sendsToStrava
+                state.isSummaryClosing = true
                 // Remembered for the next ride at once, before the ride's finalize can land and
                 // read Apple Health's (`RideEnd.save`). A service S10 didn't offer keeps its own.
                 summary.$preferences.withLock {
@@ -826,6 +840,7 @@ struct AppFeature {
                 // being deleted. Deleted through the Rides tab, which drops its row at once (#452).
                 guard let id = state.rideSummary?.rideId else { return .none }
                 state.rideSummary = nil
+                state.isSummaryClosing = true
                 // Now, not when the action below lands: the Health offer (#793) would count the ride.
                 state.rides.deletingRideIds.insert(id)
                 return .merge(.send(.rides(.deleteRecordedRide(id))), Self.releaseHeldSharedRoute(&state))
@@ -966,7 +981,7 @@ struct AppFeature {
                 // to resume, a command to carry out or a Strava alert left unanswered asks at the next
                 // launch instead.
                 let showsStravaAlert = state.isStravaReconnectDue && state.preferences.stravaAccount == nil
-                let asksForHealth = held == nil && !opensSharedRoute && !showsStravaAlert
+                let asksForHealth = held == nil && !opensSharedRoute && !showsStravaAlert && !state.isTrialEndedDue
                     && state.preferences.hasCompletedOnboarding
                 return .merge(
                     replay,
@@ -1178,7 +1193,8 @@ struct AppFeature {
                 Self.dropPendingSharedRoute(&state)
                 return .none
 
-            case .rides, .routes, .settings, .syncQueue, .activeRide, .onboarding, .stravaReconnect:
+            case .rides, .routes, .settings, .syncQueue, .activeRide, .onboarding, .stravaReconnect,
+                 .trialEnded, .trialEndedDismissalCompleted:
                 return .none
             }
         }
@@ -1229,9 +1245,53 @@ struct AppFeature {
             return .none
         }
 
+        // First of the three: the alerts can follow it once it has gone.
+        offerTrialEnded
         // Before the Health offer, so with both due this one shows first.
         offerStravaReconnect
         offerHealthBackfill
+    }
+
+    /// The day-29 sheet (#789, UX.md §S24), once nothing is in its way: a ride, S10, the Start Sheet, a
+    /// tab's sheet. Shown until the rider closes it, then never again. Last in `body`, as
+    /// `offerHealthBackfill` is.
+    ///
+    /// Everything that closes it does so here, inside its own `.ifLet`, which then cancels its paywall's
+    /// work: closed from the main `Reduce`, a purchase still finishing would answer to no sheet.
+    private var offerTrialEnded: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .trialEnded(.dismiss):
+                guard state.trialEnded != nil else { return .none }
+                state.isTrialEndedClosing = true
+                setTrialEndedSeen()
+                return .none
+            case .trialEndedDismissalCompleted:
+                state.isTrialEndedClosing = false
+                guard !state.isRideOrSummaryUp else { return .none }
+                return Self.releaseHeldSharedRoute(&state, isSummaryClosing: false)
+            default:
+                break
+            }
+            if state.trialEnded != nil {
+                // Unlocked, or a trial start iCloud delivered late (#806). Or a Start Ride from outside
+                // the app, which wins: the sheet comes back after that ride.
+                guard state.entitlement != .free || state.startSheet != nil else { return .none }
+                if state.entitlement == .unlocked { setTrialEndedSeen() }
+                state.trialEnded = nil
+                state.isTrialEndedClosing = true
+                return .none
+            }
+            guard state.isTrialEndedDue, state.canPresentRootAlert, !state.isSummaryClosing else { return .none }
+            state.trialEnded = TrialEndedFeature.State()
+            return .none
+        }
+        .ifLet(\.$trialEnded, action: \.trialEnded) { TrialEndedFeature() }
+    }
+
+    private func setTrialEndedSeen() {
+        @Shared(.appPreferences) var preferences
+        $preferences.withLock { $0.hasSeenTrialEnded = true }
     }
 
     /// Tells the rider a ride they sent is waiting on Strava, which refused the account, wherever
@@ -1574,8 +1634,8 @@ struct AppFeature {
             else { return .none }
             // "Ride Not Sent to Strava" is too, and the route waits for its answer. Closing it for
             // the paywall isn't safe: at launch it can still be coming up, and the paywall would
-            // never show.
-            guard state.stravaReconnect == nil else {
+            // never show. The day-29 sheet likewise (#789).
+            guard state.stravaReconnect == nil, state.trialEnded == nil, !state.isTrialEndedClosing else {
                 state.heldSharedStravaRouteID = stravaRouteID
                 return .none
             }

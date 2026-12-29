@@ -8,6 +8,9 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if store.showsUnlockRow {
+                UnlockSection(store: store)
+            }
             GeneralSection(store: store)
             ZonesSection(store: store)
             AccountsSection(store: store)
@@ -17,7 +20,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .sheet(item: $store.scope(state: \.debugPaywall, action: \.debugPaywall)) { paywall in
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
             PaywallView(store: paywall)
         }
         .task { await store.send(.task).finish() }
@@ -42,6 +45,26 @@ struct SettingsNavigationStack: View {
             switch pathStore.case {
             case .stravaAccount(let accountStore):
                 AccountsView(store: accountStore)
+            }
+        }
+    }
+}
+
+/// Unlock Acme Ride (#789), with what's left of the trial under it. A tap opens the paywall.
+private struct UnlockSection: View {
+    let store: StoreOf<SettingsFeature>
+
+    var body: some View {
+        Section {
+            Button { store.send(.unlockRowTapped) } label: {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text("Unlock Acme Ride")
+                    if case .trial(let daysRemaining) = store.entitlement {
+                        Text(daysRemaining == 1 ? "1 day left in trial" : "\(daysRemaining) days left in trial")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.cyTextSecondary)
+                    }
+                }
             }
         }
     }

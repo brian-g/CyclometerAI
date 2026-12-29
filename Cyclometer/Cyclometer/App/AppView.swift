@@ -106,6 +106,14 @@ struct AppView: View {
                     .interactiveDismissDisabled()
             }
 
+            // ── Trial ended (S24, #789) ──────────────────────────────────────────
+            // Once, on day 29. A swipe is Continue with Free.
+            .sheet(item: $store.scope(state: \.trialEnded, action: \.trialEnded), onDismiss: {
+                store.send(.trialEndedDismissalCompleted)
+            }) { trialEndedStore in
+                TrialEndedView(store: trialEndedStore)
+            }
+
             // ── Store reset (#206) ───────────────────────────────────────────────
             // Its confirmation and its outcome, from S14's or S19's Reset button.
             .alert($store.scope(state: \.storeReset, action: \.storeReset))

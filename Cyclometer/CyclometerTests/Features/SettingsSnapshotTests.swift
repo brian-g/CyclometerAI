@@ -48,7 +48,8 @@ final class SettingsSnapshotTests: XCTestCase {
         isAutoDimEnabled: Bool = true,
         customCircumferenceDraft: String? = nil,
         connectedServices: [ConnectedService] = [],
-        deferredHealthRideCount: Int = 0
+        deferredHealthRideCount: Int = 0,
+        entitlement: EntitlementState = .unlocked
     ) -> some View {
         let store = makeStore(
             wheelCircumferenceMM: wheelCircumferenceMM,
@@ -58,7 +59,8 @@ final class SettingsSnapshotTests: XCTestCase {
             isAutoDimEnabled: isAutoDimEnabled,
             customCircumferenceDraft: customCircumferenceDraft,
             connectedServices: connectedServices,
-            deferredHealthRideCount: deferredHealthRideCount
+            deferredHealthRideCount: deferredHealthRideCount,
+            entitlement: entitlement
         )
         // The app's own stack, so the Accounts row's `NavigationLink(state:)` has its destination
         // and draws as it does in the app (#629). Start Ride is hidden, as before the stack moved.
@@ -87,7 +89,8 @@ final class SettingsSnapshotTests: XCTestCase {
         restingOverrideDraft: String? = nil,
         maxOverrideDraft: String? = nil,
         connectedServices: [ConnectedService] = [],
-        deferredHealthRideCount: Int = 0
+        deferredHealthRideCount: Int = 0,
+        entitlement: EntitlementState = .unlocked
     ) -> StoreOf<SettingsFeature> {
         let storage = FileStorage.inMemory
         return withDependencies {
@@ -110,6 +113,7 @@ final class SettingsSnapshotTests: XCTestCase {
             $riderProfile.withLock { $0 = profile }
             // Seeded as well as stubbed: the snapshot doesn't wait for `.task` to read it.
             var state = SettingsFeature.State()
+            state.entitlement = entitlement
             state.isSystemLiveActivityEnabled = isSystemLiveActivityEnabled
             state.deferredHealthRideCount = deferredHealthRideCount
             state.customCircumferenceDraft = customCircumferenceDraft
@@ -164,6 +168,13 @@ final class SettingsSnapshotTests: XCTestCase {
     /// frame ends at Sensors; `testSettingsFullHeight` reaches the zones.
     func testDefault() {
         assertBothSchemes(screen(), named: "default")
+    }
+
+    /// Unlock Acme Ride (#789), with the days left in the trial and, once Free, without. Every other
+    /// reference is of the unlocked app, which has no row.
+    func testUnlockRow() {
+        assertBothSchemes(screen(entitlement: .trial(daysRemaining: 10)), named: "trial")
+        assertBothSchemes(screen(entitlement: .free), named: "free")
     }
 
     /// A non-preset circumference, which is the only thing that reveals the manual
