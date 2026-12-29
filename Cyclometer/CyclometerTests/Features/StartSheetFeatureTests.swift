@@ -570,6 +570,50 @@ struct StartSheetFeatureTests {
         await store.receive(.weatherUnavailable(.offline)) { $0.weather = .unavailable(.offline) }
     }
 
+    // MARK: Locked while Free (#792)
+
+    @Test("While Free the sheet asks for no weather and no position, with a route or without", arguments: [false, true])
+    func weatherLockedWhileFree(withRoute: Bool) async {
+        let store = TestStore(initialState: StartSheetFeature.State(route: withRoute ? Self.route.reference : nil)) {
+            StartSheetFeature()
+        } withDependencies: {
+            $0.persistenceClient = .mock(routes: RouteSummary.previewRoutes, routeDetails: RouteDetail.previewRouteDetails)
+            $0.locationClient.currentCoordinate = { Issue.record("No weather, so no position"); return nil }
+            $0.weatherClient = .neverCalled
+            $0.entitlements = .free
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.task)
+        await store.receive(\.weatherLocked) { $0.weather = .locked }
+        await store.send(.weatherLockTapped) { $0.paywall = PaywallFeature.State(feature: .weather) }
+        // Closed without buying: still locked, still nothing asked.
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.finish()
+        #expect(store.state.weather == .locked)
+    }
+
+    @Test("Unlocking from the Weather row loads the weather")
+    func weatherLoadsAfterUnlock() async {
+        let store = TestStore(initialState: StartSheetFeature.State()) {
+            StartSheetFeature()
+        } withDependencies: {
+            $0.date = .constant(WeatherReading.fixtureNow)
+            $0.locationClient.currentCoordinate = { Self.fargo }
+            $0.entitlements = .free
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.task)
+        await store.receive(\.weatherLocked)
+        await store.send(.weatherLockTapped)
+        await store.send(.paywall(.presented(.priceLoaded("$9.99"))))
+        await store.send(.paywall(.presented(.unlockTapped)))
+        await store.receive(\.paywall.dismiss) { $0.paywall = nil }
+        await store.receive(\.weatherUnlocked) { $0.weather = .loading }
+        await store.receive(\.weatherLoaded) { $0.weather = .loaded(.fixture) }
+    }
+
     // MARK: Weather at the route's start (#559)
 
     /// "Summit Climb", and the first point of its preview geometry.

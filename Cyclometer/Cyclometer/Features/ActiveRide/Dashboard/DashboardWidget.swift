@@ -24,6 +24,9 @@ protocol DashboardWidget: View, SendableMetatype {
     /// default, for a widget that works with the phone alone or with a source that has no
     /// pairing record (Watch heart rate comes through HealthKit).
     nonisolated static var requiredSensor: SensorRole? { get }
+    /// What locks this widget while Free (#792): S08 doesn't list it, and one already on a page draws
+    /// `LockedWidget`. `nil`, the default, for a widget that is always free.
+    nonisolated static var gatedFeature: GatedFeature? { get }
 
     init(size: WidgetSize, store: StoreOf<ActiveRideFeature>)
 }
@@ -90,11 +93,13 @@ enum DashboardWidgetCatalog {
 
 extension DashboardWidget {
     nonisolated static var requiredSensor: SensorRole? { nil }
+    nonisolated static var gatedFeature: GatedFeature? { nil }
 
-    /// Whether S08 lists this widget for a rider with `pairedRoles` paired (#517). Only the
-    /// picker asks: a widget already on a page stays there when its sensor is unpaired.
-    static func isListed(pairedRoles: Set<SensorRole>) -> Bool {
-        requiredSensor.map(pairedRoles.contains) ?? true
+    /// Whether S08 lists this widget for a rider with `pairedRoles` paired (#517), and with full
+    /// access or not (#792). Only the picker asks: a widget already on a page stays there when its
+    /// sensor is unpaired or the trial ends.
+    static func isListed(pairedRoles: Set<SensorRole>, hasFullAccess: Bool) -> Bool {
+        (hasFullAccess || gatedFeature == nil) && (requiredSensor.map(pairedRoles.contains) ?? true)
     }
 
     /// This widget at `size`, type-erased so a page can hold any mix of widgets.

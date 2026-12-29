@@ -41,8 +41,10 @@ extension RideRoutePath.State {
 
     /// See `AppFeature.State.hasBusyTabPaywall`.
     var hasBusyPaywall: Bool {
-        guard case let .ride(ride) = self else { return false }
-        return ride.hasBusyPaywall
+        switch self {
+        case .ride(let ride): ride.hasBusyPaywall
+        case .route(let route): route.hasBusyPaywall
+        }
     }
 
     /// S20 with its alert up. The alert's only button closes S20 (the route is gone from Strava,

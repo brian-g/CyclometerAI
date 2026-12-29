@@ -26,6 +26,7 @@ struct RouteDetailFeatureTests {
         persistenceClient: PersistenceClient,
         weatherClient: WeatherClient = .testValue,
         networkStatus: NetworkStatusClient = .testValue,
+        entitlements: EntitlementsClient = .testValue,
         coordinates: [RouteCoordinate] = []
     ) -> TestStoreOf<RouteDetailFeature> {
         let storage = FileStorage.inMemory
@@ -41,6 +42,7 @@ struct RouteDetailFeatureTests {
                 $0.defaultFileStorage = storage
                 $0.weatherClient = weatherClient
                 $0.networkStatus = networkStatus
+                $0.entitlements = entitlements
                 $0.date = .constant(WeatherReading.fixtureNow)
             }
         }
@@ -173,6 +175,54 @@ struct RouteDetailFeatureTests {
         // The wind map (#561) asks about the points ahead; the start is asked once, and first.
         #expect(asked.value.first == detail.coordinates[0])
         #expect(asked.value.filter { $0 == detail.coordinates[0] }.count == 1)
+    }
+
+    // MARK: Locked while Free (#792)
+
+    @Test("While Free, S20 asks WeatherKit for nothing, wind included")
+    func weatherLockedWhileFree() async {
+        let route = Self.withElevation
+        let detail = Self.detail(route)
+        let store = makeStore(summary: route, persistenceClient: .mock(
+            routeDetails: [route.id: detail], ridesByRoute: [route.id: RouteRideSummary.previewRides]
+        ), weatherClient: .neverCalled, entitlements: .free)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+        #expect(store.state.coordinates == detail.coordinates)
+        #expect(store.state.weather == .locked)
+        #expect(store.state.wind.samples.isEmpty)
+
+        await store.send(.weatherLockTapped)
+        #expect(store.state.paywall == PaywallFeature.State(feature: .weather))
+        // Closed without buying: still locked, still nothing asked.
+        await store.send(.paywall(.dismiss))
+        await store.finish()
+        #expect(store.state.weather == .locked)
+    }
+
+    @Test("Unlocking from S20's Weather row loads the weather, then the wind")
+    func weatherLoadsAfterUnlock() async {
+        let route = Self.withElevation
+        let store = makeStore(summary: route, persistenceClient: .mock(routeDetails: [route.id: Self.detail(route)]),
+                              entitlements: .free)
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.finish()
+        await store.skipReceivedActions()
+        await store.send(.weatherLockTapped)
+        await store.send(.paywall(.presented(.priceLoaded("$9.99"))))
+        await store.send(.paywall(.presented(.unlockTapped)))
+        await store.receive(\.weatherUnlocked)
+        await store.finish()
+        await store.skipReceivedActions()
+
+        #expect(store.state.paywall == nil)
+        #expect(store.state.weather == .loaded(.fixture))
+        #expect(!store.state.wind.samples.isEmpty)
     }
 
     // MARK: Wind (#561)

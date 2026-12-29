@@ -91,7 +91,9 @@ struct DeviceListView: View {
         // to back on a collision, and one `.confirmationDialog` cannot present the
         // second while the first is still dismissing.
         .alert($store.scope(state: \.collisionAlert, action: \.collisionAlert))
-        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { paywall in
             PaywallView(store: paywall)
         }
         .refreshable { await store.send(.refreshRequested).finish() }
@@ -152,9 +154,7 @@ private struct DeviceRow: View {
             // known level would sit next to a "Reconnecting…" subtitle and read as
             // current. The lock is hidden from VoiceOver because the subtitle says it.
             if isLocked {
-                Image(systemName: "lock")
-                    .foregroundStyle(Color.cyTextSecondary)
-                    .accessibilityHidden(true)
+                SensorLockSymbol()
             } else if let battery = device.batteryPercent, device.isConnected {
                 SensorBatteryLabel(percent: battery)
             }

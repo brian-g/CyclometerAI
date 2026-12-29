@@ -49,6 +49,24 @@ struct AppEntitlementTests {
         }
     }
 
+    /// The ride's locks go by its own access, so this is the whole of "keeps weather until it ends" (#792).
+    @Test("A ride begun in the trial still fetches weather and shows its radar once the trial is over")
+    func trialRideKeepsWeatherAndRadar() async {
+        let car = RadarTarget(id: VariaRadarClient.vehicleSlotIDs[0], relativeVelocityMPS: -8, rangeMetres: 40,
+                              threatLevel: .warning)
+        let store = rideStore(AppFeature.State(activeRide: ActiveRideFeature.State(recordingState: .active)), .free)
+        await store.send(.entitlementChanged(.free))
+        await store.send(.activeRide(.radarTargetsUpdated([car])))
+        #expect(store.state.activeRide?.radarTargets == [car])
+        await store.send(.activeRide(.locationUpdated(LocationUpdate(
+            coordinate: Coordinate(latitude: 36.05, longitude: -80), altitude: 100, speed: 6,
+            horizontalAccuracy: 5, heading: 90, timestamp: Self.now
+        ))))
+        await store.receive(\.activeRide.weather.forecastLoaded)
+        #expect(store.state.activeRide?.weather.forecast != nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
     @Test("An unlock bought mid-ride brings the obscured dashboard pages back as they were")
     func unlockRestoresDashboardPages() async {
         var ride = ActiveRideFeature.State(recordingState: .active)

@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-28 — Radar and weather while Free (#792): §W7 and §W10 show locks, and no radar alert fires. §S05.1 and §S20 show one locked Weather row, §S08 doesn't list Weather, and §S15 keeps recorded weather. The radar's row in §S05.1 and the Sensors sheet is locked. No WeatherKit call is made. On §S11 and §S02, an unlock from Pair now finishes the pairing.  
 **Updated:** 2026-12-28 — Dashboard pages while Free (#791): §S05 "Obscured pages" is new; §S07's Add and §S08's Empty page open the paywall.  
 **Updated:** 2026-12-27 — Strava disconnected with a ride to send: §S10's Finish Ride queues the ride and an alert says it wasn't sent; §S15's Synced To draws it unsent, with Reconnect.  
 **Updated:** 2026-12-26 — Radar while Free (#790): on §S11 and §S02, Pair on a radar opens the paywall, and a paired radar shows a lock and "Unlock to use". §S23 no longer lists "Unlimited sensors".  
@@ -435,6 +436,8 @@ the screen differs only in its title, the **Next** button, and the helper text, 
   - Location is read, never requested (S01 owns the prompt), and only for a free ride. With location off the group reads "Turn on Location to see the weather here". When WeatherKit fails with no usable network (airplane mode, no Wi-Fi or cellular) it reads "Offline: Weather unavailable" (#204). With location on but no fix in time, or WeatherKit failing online, it reads "Weather unavailable": turning on location would fix neither. The rest of the sheet works either way
   - Footer, only under WeatherKit data: the Apple Weather mark (`Spacing.weatherMark` high, scaled with Dynamic Type; the service's name until it loads) and a "Legal" link on the mark's baseline (the mark is cropped to its glyphs, which have no descenders, so its bottom edge is the baseline), as WeatherKit's terms require
 
+  - **While Free** (#792): the group is one row, "Unlock to use" in `textSecondary` with a trailing `lock`, and nothing is fetched, the location included. Tapping it opens the paywall (§S23), "Live weather on your ride". An unlock there loads the weather; closing it leaves the row
+
 - Group: Sensors
   - Sensor type (icon)
   - Sensor name — from the `PairedSensor` record, so a sensor that is out of range is still named
@@ -442,6 +445,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
   - Icon and tint per sensor type, shared with S11 (`SensorRowStyle`)
   - When Connected, the battery level if supported
   - A warning under the row when the sensor's last ride flagged it (#391): "LOW BATTERY ON LAST RIDE", or "UNRELIABLE CONNECTION ON LAST RIDE — CHECK BATTERY OR MOUNT". Shown full width under the row in `cyRatingBad`, whatever the status. It comes from the last ride and not from this sheet, because a sagging cell reads high at rest. The one exception is the radar, whose rechargeable cell doesn't sag: while it is connected and reads above 20%, its low-battery warning is hidden (#707). See BLE.md §14.5
+  - **While Free** (#792): the radar's row reads "Unlock to use" with a `lock` in place of its name, status, battery and warning, as on §S11, so the rider doesn't set off thinking it is watching. Display only
 
 **One row per paired role, whatever its connection state.** The list is built from the durable records, not
 from live client status: a rider setting up a ride needs to see that the strap they paired is the one about
@@ -661,7 +665,7 @@ All toolbar buttons use `.buttonStyle(.glass)` (iOS 26), `.labelStyle(.iconOnly)
 
 The row fits its widest case, paused with Sensors showing (Resume, Finish · Sensors, Bell), with room between for about 13 page dots on a 402 pt screen. There is no overflow or priority order (#464, #466): a future toolbar button has to revisit that.
 
-**Sheet: Sensors** (#466). The Sensors button opens it, at the medium detent and expandable to large. One row per paired device, drawn as §S11's device rows are (a combo lists both its roles, "Speed & Cadence"), with its status, Connected or Searching, and while connected its lowest battery level this ride as `SensorBatteryLabel`, so a low one shows in red at the level that tripped the button. It has no pairing or forgetting actions; those stay on §S11.
+**Sheet: Sensors** (#466). The Sensors button opens it, at the medium detent and expandable to large. One row per paired device, drawn as §S11's device rows are (a combo lists both its roles, "Speed & Cadence"), with its status, Connected or Searching, and while connected its lowest battery level this ride as `SensorBatteryLabel`, so a low one shows in red at the level that tripped the button. It has no pairing or forgetting actions; those stay on §S11. While Free (#792) the radar's row reads "Unlock to use" with a `lock`, and the radar doesn't count toward the Sensors button.
 
 **Key Layout Decisions:**
 - [x] S05.4 factory default layout resolved — see table above; rider-customisable after first launch
@@ -801,6 +805,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 - Empty state (radar paired, no vehicles): strip present, no icons, `brRatingGood` neutral
 - Disconnected state (was paired, lost signal): strip grayed, "Radar offline" label
 - Hidden entirely when no radar device is paired
+- **While Free** (#792): a neutral strip with a centred `lock` in `textSecondary`, connected or not, and no vehicles. It appears as the live strip does, once the radar has connected this ride. Tapping anywhere on it opens the paywall (§S23), "Radar alerts on your dashboard"; the long press still enters edit mode, where a tap does nothing. VoiceOver: "Radar, Unlock to use", a button. A trial that ends mid-ride changes nothing until the next ride; an unlock mid-ride brings the vehicles and alerts at once
 - Sheet: Radar detail
 
 ---
@@ -853,6 +858,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
   - 2x1: the rain on the left with its start after it; the wind, smaller, with its arrow, sits left of the temperature on the right
 - Fetched from WeatherKit at the rider's position when a location fix arrives and the forecast is 10 minutes old. A failed request is retried after a minute, and a request with no answer after 10 minutes is replaced. The last forecast is kept until it is an hour old, checked against the clock each minute, so it goes even when no fix arrives (tunnel, GPS lost)
 - Empty state "—": no location, WeatherKit unreachable, or a forecast over an hour old. Always on the dashboard
+- **While Free** (#792): the title, a `lock` and "Unlock to use", at both sizes. Tapping it opens the paywall (§S23), "Live weather on your ride", in place of the sheet. No forecast is fetched, so there is no rain banner and no wind map. VoiceOver: "Weather, Unlock to use". A trial that ends mid-ride changes nothing until the next ride; after an unlock mid-ride the next location fix fetches
 - VoiceOver: "Weather, 14 kilometers per hour, headwind, 18 degrees Celsius"; in rain, "Rain, 70% chance, from 3 PM", and on the 2x1 the wind and temperature after it
 - Sheet: Weather — the sky, then Wind (with the same arrow), From (compass point), Temperature and Humidity as sheet readings; the next three hours as S05.1's hourly strip; WeatherKit's attribution in the footer. With nothing to show, the footer reads "Offline: Weather unavailable" when the last request failed with no usable network (#204), otherwise "Weather unavailable". The card keeps its "—"
 - **Wind map (#561):** the sheet's first section, a map 220 pt high (S20's map's height when #561 built it; S20's is a half-screen header since #570), only when there is weather and a fix to centre on. Arrows point the way the wind blows, longer for a stronger wind (16 to 34 pt, full length from about 43 km/h), in `textPrimary` edged in `bgPrimary`; none in a calm (under 0.5 m/s). They are sized in screen points and lie on the map plane, beneath the rider's dot. Static: animation is a later issue
@@ -1103,6 +1109,8 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 - Background layer named `background` in Sketch; tinted `brRatingOkayBg` / `brRatingBadBg` by alert level; neutral at L0
 - Vehicle icons named `car` (neutral/L1), `warning` (L2), `critical` (L3) in Sketch; colored `brRatingOkay` / `brRatingBad` accordingly
 
+- **While Free** (#792): the radar stays paired and connected, but the strip shows a lock (§W7), no haptic or tone plays, losing the link included, and no passes are counted: the ride is saved as one with no radar
+
 ### Haptic
 
 - Minimum 3 seconds before re-trigger at same level
@@ -1189,6 +1197,8 @@ As built (#517): every heading — Page and each category — is `.headline`, up
 A category with nothing to list isn't drawn, so Power is hidden for now. A widget that needs a sensor is listed only while one is paired for that role. Today that is Cadence, which needs a cadence sensor, and Power's widgets will be gated on a power meter in the same way. Heart always shows, because Watch heart rate arrives through HealthKit and has no pairing record. A widget already on a page stays there if its sensor is unpaired.
 
 While Free (#791): **Empty page** opens the paywall (§S23) over the sheet, which stays open. After an unlock the rider taps it again.
+
+While Free (#792): the **Weather** category isn't listed (Brian). A Weather widget already on a page stays there, locked (§W10).
 
 ### Open UX Questions
 
@@ -1366,7 +1376,8 @@ row subtitle, not by position.
 Radar comes with the Lifetime Unlock (assets/Monetization.md §4, §5; built #790). With the trial over:
 
 - **Pair on a radar** opens the paywall (§S23), "Radar alerts on your dashboard", ahead of any
-  replace-or-cancel prompt. Nothing is paired. After an unlock the rider taps Pair again
+  replace-or-cancel prompt. An unlock there finishes the pairing once the paywall has closed, prompts
+  included (Brian, #792). Closed without unlocking, nothing is paired
 - **A radar paired during the trial stays paired.** Its subtitle reads "Unlock to use", and a `lock` in
   `textSecondary` takes the battery level's place. Tapping the row opens the same paywall; Unpair still works
 - **Unlocking** clears the lock at once, with no re-pairing
@@ -1631,7 +1642,7 @@ Sections appear on screen in the order listed below.
     - **Place:** its own Weather section, after Time (Brian moved it there from Sketch's title-block placeholder). Shown even when the Speed, Pace and Time sections aren't. Absent for a ride with no weather: one from before #151, or one where every fetch failed.
     - **Temperature and Humidity:** the lowest to the highest reading, "57–63 °F" and "58–70 %"; one value when the range rounds flat. Temperature in the locale's weather unit, as §S05.1.
     - **Wind:** a bar of the ride's moving time spent in headwind, crosswind and tailwind (`cyRatingBad`, `cyRatingOkay`, `cyRatingGood`), then each share as a whole percent, the three adding to 100. Each moving second's direction of travel comes from the track, from the point at least 20 m back in the same stretch of riding, and is set against the latest sample at or before it. Headwind, crosswind and tailwind each cover 45° either side of dead ahead, abeam and astern, W10's quarters (`RelativeWind`). Seconds under a wind below 0.5 m/s don't count; if every sample was that light the row is a single Wind reading, "Calm". With no track, there's no wind row.
-    - **Footer:** WeatherKit's mark and Legal link once the attribution loads. Offline, "Apple Weather" stands in for the mark, with the Legal link to WeatherKit's fixed legal page, so stored weather is never shown uncredited.
+    - **Footer:** WeatherKit's mark and Legal link once the attribution loads. Offline, "Apple Weather" stands in for the mark, with the Legal link to WeatherKit's fixed legal page, so stored weather is never shown uncredited. While Free (#792) the footer is the offline one: the ride's recorded weather stays, and WeatherKit isn't asked for the mark. A ride recorded while Free has no weather, so no section.
     - **Paragraph (#651):** where Apple Intelligence is available, the section's last row is a paragraph from the on-device model, in `textSecondary`, one sentence each for the sky, the air and the wind. The app puts each into words first, and the model only narrates them; the text has no figures or units, checked before it's stored, as S20's route narrative (#203). Written the first time S15 shows the ride, once its track is read, and stored with it, so rides from before #651 get one too. Last, so the rows above don't move when it lands. Absent without Apple Intelligence, and the section is otherwise unchanged.
       - **Sky:** the conditions in time order, each change placed early on, midway or late on; more than three changes read as changeable.
       - **Air:** cold under 5 °C, cool under 12, mild under 20, warm under 27, hot above; a trend when the first and last readings are 3 °C apart and the low and high fall in their bands ("cool, turning mild"; "cold, getting warmer" when the band stays the same), otherwise the spread ("between cool and warm"); dry under 35 % mean humidity, humid from 70 %.
@@ -1820,6 +1831,7 @@ Sections appear on screen in the order listed below.
   - The route's start is a fixed coordinate, so location permission plays no part. Centred, in `textSecondary`: "Offline: Weather unavailable" when WeatherKit fails with no usable network (airplane mode, no Wi-Fi or cellular); "Weather unavailable" for any other failure, or a route with no geometry. A spinner while it loads
   - Replaces the prototype's `WindDirectionView`; the compass label carries no degrees, as on S05.1 and W10
   - A Strava route (Phase 2) shows no weather and no forecast wind: none of its points are sent to WeatherKit (PRD §8.12, OQ-S4). The section is hidden, and the map sheet's Map Options has no Wind toggle (#634)
+  - **While Free** (#792): one locked row, as §S05.1's Weather group, and nothing is fetched. No forecast wind either, so none on the map sheet. A Strava route still has no section
 - **Previous rides**: date, elapsed time, conditions. Each row opens that ride's S15 (#426)
   - Conditions (#204) are the date's second line in `textSecondary`: the sky recorded most often during the ride (the earliest on a tie) and its temperature range, "Partly Cloudy · 14–18 °C", as S15 quotes it. Words rather than a symbol, since the recorded conditions don't say whether the sun was up. A ride with none recorded (before #151, or every request failed) shows the date alone
 - "Use Route" in the toolbar — sets active route in Start Sheet and navigates to S05.1. Absent while a ride is recording, as on S19. Never shortened: under a long name the hidden toolbar title truncates instead (#634)
@@ -1932,7 +1944,7 @@ While a purchase or restore is in flight, both buttons are disabled and the acti
 - **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
 - **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
 
-Each gate opens the sheet from its own trigger (#790–#793, #667). Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end waits for one opened from the dashboard to close, since closing it could cancel a purchase (#791). With the ride minimized, it closes one opened from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
 
 ---
 

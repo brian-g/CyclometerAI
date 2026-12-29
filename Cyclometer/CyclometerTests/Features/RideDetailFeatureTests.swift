@@ -189,6 +189,24 @@ struct RideDetailFeatureTests {
         #expect(store.state.weatherAttribution == .offline)
     }
 
+    @Test("While Free the recorded weather stays, credited without asking WeatherKit (#792)")
+    func weatherWhileFree() async {
+        var stats = Self.stats
+        stats.weather = [RideWeatherSample(date: Self.summary.startedAt, temperatureCelsius: 15, humidity: 0.6,
+                                           windSpeedMPS: 4, windFromDegrees: 0, condition: nil)]
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track(count: 120)],
+            rideStats: [Self.summary.id: stats]
+        ))
+        store.dependencies.weatherClient = .neverCalled
+        store.dependencies.entitlements = .free
+
+        await load(store)
+
+        #expect(store.state.stats?.weather == stats.weather)
+        #expect(store.state.weatherAttribution == .offline)
+    }
+
     // MARK: Weather paragraph (#651)
 
     /// A northerly, so `track`'s northward riding is all headwind.

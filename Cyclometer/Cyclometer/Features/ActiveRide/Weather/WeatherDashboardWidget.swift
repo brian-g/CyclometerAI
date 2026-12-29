@@ -8,6 +8,7 @@ struct WeatherDashboardWidget: DashboardWidget {
     static let title = "Weather"
     static let supportedSizes: [WidgetSize] = [.oneByOne, .twoByOne]
     static let category = WidgetCategory.weather
+    static let gatedFeature: GatedFeature? = .weather
 
     let size: WidgetSize
     let store: StoreOf<ActiveRideFeature>
@@ -15,8 +16,12 @@ struct WeatherDashboardWidget: DashboardWidget {
     var body: some View {
         // Once a minute, as W21 does: rain turns to "Now" on the hour, and a forecast an hour old
         // goes, whether or not a fix arrives.
-        TimelineView(.everyMinute) { context in
-            widget(at: context.date)
+        if store.hasFullAccess {
+            TimelineView(.everyMinute) { context in
+                widget(at: context.date)
+            }
+        } else {
+            LockedWidget(title: Self.title) { store.send(.unlockTapped(.weather)) }
         }
     }
 

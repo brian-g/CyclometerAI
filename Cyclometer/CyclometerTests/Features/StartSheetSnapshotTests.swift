@@ -76,6 +76,18 @@ final class StartSheetSnapshotTests: XCTestCase {
         )
     }
 
+    /// While Free (#792) the radar's status, battery and warning give way to the lock.
+    func testStartSheetRadarLocked() {
+        assertBothSchemes(
+            rows([
+                SensorRow(kind: .radar, name: "Varia RTL515", status: .connected, batteryPercent: 84,
+                          warning: .batteryLow, isLocked: true),
+                SensorRow(kind: .heartRate, name: "Wahoo TICKR", status: .connected, batteryPercent: 82)
+            ]),
+            named: "radarLocked"
+        )
+    }
+
     /// The last ride flagged two sensors (#391). The warning sits full width under its row,
     /// whatever the status — the searching one may be the dead cell — and a sensor reading
     /// 95% at rest still carries the low-battery warning its last ride earned.
@@ -169,6 +181,11 @@ final class StartSheetSnapshotTests: XCTestCase {
             return hour
         }
         assertBothSchemes(weather(Self.loaded(current), hours: hours), named: "night", layout: weatherCanvas)
+    }
+
+    /// While Free (#792): one row, and no attribution, as nothing came from WeatherKit.
+    func testStartSheetWeatherLocked() {
+        assertBothSchemes(weather(.locked), named: "locked", layout: weatherCanvas)
     }
 
     func testStartSheetWeatherLoading() {

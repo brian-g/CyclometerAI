@@ -22,7 +22,9 @@ struct StartSheetView: View {
                         Toggle("Turn-by-Turn", isOn: $store.isTurnByTurnEnabled.sending(\.turnByTurnChanged))
                     }
                 }
-                StartSheetWeatherSection(weather: store.weather, hours: store.forecastHours, unit: store.unitSystem)
+                StartSheetWeatherSection(weather: store.weather, hours: store.forecastHours, unit: store.unitSystem) {
+                    store.send(.weatherLockTapped)
+                }
                 Section("Sensors") {
                     // Every paired sensor, connected or not — a rider setting up a ride
                     // needs to see that the strap they paired is the one about to be
@@ -64,6 +66,9 @@ struct StartSheetView: View {
             }
         }
         .alert($store.scope(state: \.alert, action: \.alert))
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
         // While the `Ride` row is being written: a dismissal then would strand a row with no ride
         // behind it, which the next launch would resume (#344).
         .interactiveDismissDisabled(store.isStarting)
@@ -80,12 +85,16 @@ struct StartSheetWeatherSection: View {
     /// `StartSheetFeature.State.forecastHours`: the strip's hours, picked for the ride.
     let hours: [WeatherReading]
     let unit: UnitSystem
+    /// The locked row's tap, for the paywall (#792).
+    var onUnlock: () -> Void = {}
 
     var body: some View {
         Section {
             switch weather {
             case .loading:
                 centered { ProgressView() }
+            case .locked:
+                LockedWeatherRow(onUnlock: onUnlock)
             case .unavailable(.noLocation):
                 centered { message("Turn on Location to see the weather here") }
             case .unavailable(.offline):
@@ -166,17 +175,21 @@ struct SensorStatusRow: View {
                 title: sensor.kind.displayName,
                 // Device name only; the status control conveys connection state, so we
                 // avoid a subtitle that could contradict it.
-                subtitle: sensor.name
+                subtitle: sensor.isLocked ? "Unlock to use" : sensor.name
             ) {
-                VStack(alignment: .trailing) {
-                    SensorStatusBadge(status: sensor.status)
-                    if let battery = sensor.batteryPercent, sensor.status == .connected {
-                        SensorBatteryLabel(percent: battery)
+                if sensor.isLocked {
+                    SensorLockSymbol()
+                } else {
+                    VStack(alignment: .trailing) {
+                        SensorStatusBadge(status: sensor.status)
+                        if let battery = sensor.batteryPercent, sensor.status == .connected {
+                            SensorBatteryLabel(percent: battery)
+                        }
                     }
                 }
             }
             // Full width under the row: the hint is too long for the trailing column.
-            if let warning = sensor.warning {
+            if let warning = sensor.warning, !sensor.isLocked {
                 SensorWarningLabel(warning: warning, isFromLastRide: true)
                     .padding(.bottom, Spacing.xs)
             }
@@ -312,6 +325,17 @@ private extension DependencyValues {
 
 #Preview("Weather — loading") {
     List { StartSheetWeatherSection(weather: .loading, hours: [], unit: .metric) }
+}
+
+/// The app is Free (#792).
+#Preview("Locked — weather and radar") {
+    List {
+        StartSheetWeatherSection(weather: .locked, hours: [], unit: .metric)
+        Section("Sensors") {
+            SensorStatusRow(sensor: SensorRow(kind: .radar, name: "Varia RTL515", status: .connected, isLocked: true))
+            SensorStatusRow(sensor: SensorRow(kind: .heartRate, name: "HRM-Pro", status: .connected, batteryPercent: 82))
+        }
+    }
 }
 
 #Preview("Weather — no location") {

@@ -203,6 +203,55 @@ struct WidgetAccessibilityTests {
         ])
     }
 
+    /// W10's lock (#792) is one button, and in edit mode, where a tap belongs to the controls, none.
+    @Test(arguments: [false, true])
+    func lockedWidgetIsOneButton(isEditing: Bool) throws {
+        let unlocks = LockIsolated(0)
+        let host = try Host(LockedWidget(title: "Weather") { unlocks.withValue { $0 += 1 } }
+            .environment(\.isEditingDashboard, isEditing))
+        defer { host.tearDown() }
+
+        let element = try host.onlyElement()
+        #expect(element.accessibilityLabel == "Weather")
+        #expect(element.accessibilityValue == "Unlock to use")
+        #expect(element.accessibilityTraits.contains(.button) == !isEditing)
+        _ = element.accessibilityActivate()
+        #expect(unlocks.value == (isEditing ? 0 : 1))
+    }
+
+    /// W7's lock (#792), on the dashboard: the lane is one button to the radar's paywall.
+    @Test func lockedRadarLaneIsAButton() throws {
+        let sent = LockIsolated<[ActiveRideFeature.Action]>([])
+        let store = withDependencies {
+            $0.defaultFileStorage = .inMemory
+            $0.persistenceClient = .mock()
+        } operation: {
+            var state = ActiveRideFeature.State(recordingState: .active)
+            state.$preferences.withLock {
+                $0.dashboardLayout = DashboardLayout(pages: [
+                    DashboardPage(placements: [WidgetPlacement(PaceDashboardWidget.self, size: .oneByOne, row: 0, column: 0)]),
+                ])
+            }
+            state.hasFullAccess = false
+            state.wasRadarEverPaired = true
+            return Store(initialState: state) {
+                Reduce<ActiveRideFeature.State, ActiveRideFeature.Action> { _, action in
+                    sent.withValue { $0.append(action) }
+                    return .none
+                }
+            }
+        }
+        let host = try Host(RideDashboardView(store: store), height: 600)
+        defer { host.tearDown() }
+
+        let lane = try host.element(labeled: "Radar")
+        #expect(lane.accessibilityValue == "Unlock to use")
+        #expect(lane.accessibilityTraits.contains(.button))
+        sent.setValue([])
+        #expect(lane.accessibilityActivate())
+        #expect(sent.value == [.unlockTapped(.radar)])
+    }
+
     /// #791: a dashboard left on an obscured page 2, then unfolded, shows page 1 live beside it, so
     /// Add is for page 1. One-up, only the obscured page is on screen, and Add is for that.
     @Test(arguments: [

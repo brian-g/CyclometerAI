@@ -28,7 +28,8 @@ private let logger = Logger.cyclometer(.ble)
 /// them into `BLECSCClient`, which holds no persistence and connects only what it has
 /// been told about.
 ///
-/// Radar comes with the Lifetime Unlock (#790): while Free, pairing one opens the paywall. A radar
+/// Radar comes with the Lifetime Unlock (#790): while Free, pairing one opens the paywall, and an
+/// unlock there finishes the pairing (#792). A radar
 /// paired during the trial stays paired, shown locked, and can still be unpaired.
 @Reducer
 struct DeviceManagementFeature {
@@ -39,6 +40,7 @@ struct DeviceManagementFeature {
     @Dependency(\.continuousClock) var clock
     @Dependency(\.permissionsClient) var permissionsClient
     @Dependency(\.openURL) var openURL
+    @Dependency(\.entitlements) var entitlements
 
     /// How often the list re-checks what is still advertising while the screen is open.
     ///
@@ -79,6 +81,10 @@ struct DeviceManagementFeature {
         /// While Free, pairing a radar opens the paywall instead (#790).
         @SharedReader(.entitlement) var entitlement
         @Presents var paywall: PaywallFeature.State?
+        /// The radar whose Pair tap opened the paywall, paired once it closes unlocked (#792). Kept until
+        /// `radarAccessResolved`, so an alert of the app's own waits for the prompts pairing can raise
+        /// (`SettingsFeature.State.closePresentations`).
+        var radarAwaitingUnlock: UUID?
         /// The peripheral currently being interrogated for capabilities after a Pair
         /// tap. Non-nil means a pairing is mid-flight, which is what makes a cancelled
         /// prompt release the sensor rather than leave it connected holding no role.
@@ -203,6 +209,11 @@ struct DeviceManagementFeature {
         case roleDialog(PresentationAction<RoleChoice>)
         case collisionAlert(PresentationAction<CollisionChoice>)
         case paywall(PresentationAction<PaywallFeature.Action>)
+        /// The paywall is off the screen, not just dismissed: the replace-or-cancel alert and the role
+        /// prompt can't show over a sheet still closing.
+        case paywallClosed
+        /// Whether it closed with the app unlocked: the Pair tap that opened it then goes ahead.
+        case radarAccessResolved(hasFullAccess: Bool)
 
         /// The peripheral travels with the choice so the dialog is self-contained —
         /// the reducer doesn't have to remember which row raised it.
@@ -412,20 +423,27 @@ struct DeviceManagementFeature {
                 // Ahead of the collision check: replacing a paired radar is locked too.
                 if device.kinds.contains(.radar), !state.entitlement.hasFullAccess {
                     state.paywall = PaywallFeature.State(feature: .radar)
+                    state.radarAwaitingUnlock = id
                     return .none
                 }
-                guard device.kinds.contains(.speedCadence) else {
-                    // Radar and heart rate publish no capabilities to interrogate: the
-                    // service the peripheral advertised is the role it fills, so there
-                    // is nothing to ask and nothing to wait for. Straight to the
-                    // collision gate, with no `pendingPairing` — the single-slot clients
-                    // connect on their own once `setPairedSensor` names the peripheral,
-                    // so no half-pairing exists for a cancel to have to release.
-                    return commit(Self.unambiguousRoles(of: device.kinds), to: id, in: &state)
+                return pair(device, in: &state)
+
+            case .paywallClosed:
+                guard state.radarAwaitingUnlock != nil else { return .none }
+                // Asked, not read from `entitlement`: the unlock can close the paywall before
+                // `AppFeature` has heard of it.
+                return .run { [entitlements] send in
+                    await send(.radarAccessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
                 }
-                state.pendingPairing = id
-                state.pendingPairingHasConnected = false
-                return .run { _ in await bleCSCClient.pair(id) }
+
+            case .radarAccessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let id = state.radarAwaitingUnlock else { return .none }
+                state.radarAwaitingUnlock = nil
+                guard hasFullAccess, state.pendingPairing == nil,
+                      let device = state.devices.first(where: { $0.id == id })
+                else { return .none }
+                return pair(device, in: &state)
 
             case .rowTapped(let id):
                 logger.notice("row tapped for \(id, privacy: .public)")
@@ -437,6 +455,8 @@ struct DeviceManagementFeature {
                 guard state.pendingPairing == nil else { return .none }
                 if state.lockedIDs.contains(id) {
                     state.paywall = PaywallFeature.State(feature: .radar)
+                    // Paired already: the unlock alone is what this tap wants.
+                    state.radarAwaitingUnlock = nil
                     return .none
                 }
                 guard state.reassignableIDs.contains(id) else { return .none }
@@ -510,6 +530,23 @@ struct DeviceManagementFeature {
         .ifLet(\.$roleDialog, action: \.roleDialog)
         .ifLet(\.$collisionAlert, action: \.collisionAlert)
         .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
+    }
+
+    /// A Pair tap that may go ahead: at once, or after the unlock it asked for (#792).
+    private func pair(_ device: DiscoveredDevice, in state: inout State) -> Effect<Action> {
+        let id = device.id
+        guard device.kinds.contains(.speedCadence) else {
+            // Radar and heart rate publish no capabilities to interrogate: the
+            // service the peripheral advertised is the role it fills, so there
+            // is nothing to ask and nothing to wait for. Straight to the
+            // collision gate, with no `pendingPairing` — the single-slot clients
+            // connect on their own once `setPairedSensor` names the peripheral,
+            // so no half-pairing exists for a cancel to have to release.
+            return commit(Self.unambiguousRoles(of: device.kinds), to: id, in: &state)
+        }
+        state.pendingPairing = id
+        state.pendingPairingHasConnected = false
+        return .run { _ in await bleCSCClient.pair(id) }
     }
 
     /// Step 4 of the pairing flow (BLE.md §5.0): gate the write on the rider when a

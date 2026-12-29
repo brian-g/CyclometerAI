@@ -82,14 +82,21 @@ struct RouteDetailFeature {
         /// A cached Strava route that Strava says is gone (#634): S20 closes once it's read.
         @Presents var alert: AlertState<Action.Alert>?
 
+        /// The paywall, from the locked Weather row (#792).
+        @Presents var paywall: PaywallFeature.State?
+
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool { paywall?.isBusy ?? false }
+
         init(summary: RouteSummary) {
             self.summary = summary
         }
 
-        /// Closes S20's map sheet and alert, so a presentation from outside the tab can show (#691).
+        /// Closes S20's map sheet, alert and paywall, so a presentation from outside the tab can show (#691).
         mutating func closePresentations() {
             mapSheet = nil
             alert = nil
+            paywall = nil
         }
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
@@ -114,6 +121,12 @@ struct RouteDetailFeature {
         case previousRidesUnavailable
         case weatherLoaded(AttributedForecast)
         case weatherUnavailable(RouteWeather.Unavailable)
+        /// The app is Free, so nothing was fetched (#792).
+        case weatherLocked
+        case weatherLockTapped
+        /// The paywall closed with the app unlocked.
+        case weatherUnlocked
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case wind(RouteWindFeature.Action)
         case weatherNarrativeWritten(String)
         case mapTapped
@@ -148,6 +161,7 @@ struct RouteDetailFeature {
 
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.weatherClient) var weatherClient
+    @Dependency(\.entitlements) var entitlements
     @Dependency(\.weatherNarrativeClient) var weatherNarrativeClient
     @Dependency(\.networkStatus) var networkStatus
     @Dependency(\.date) var date
@@ -201,7 +215,7 @@ struct RouteDetailFeature {
                 // again: the "live at view time" UX.md §S20 asks for.
                 return .merge(
                     // An expired Strava copy is never read: its geometry comes with the refetch.
-                    state.isAwaitingStravaRefetch ? .none : .run { [persistenceClient, weatherClient, networkStatus] send in
+                    state.isAwaitingStravaRefetch ? .none : .run { [persistenceClient] send in
                         let coordinates: [RouteCoordinate]
                         do {
                             guard let detail = try await persistenceClient.fetchRoute(id) else {
@@ -223,20 +237,7 @@ struct RouteDetailFeature {
                             return
                         }
                         guard !isStravaRoute else { return }
-                        // A polyline that could not be decoded has no start to ask about.
-                        guard let start = coordinates.first else {
-                            await send(.weatherUnavailable(.failed))
-                            return
-                        }
-                        do {
-                            // `date` is read only once the forecast lands, never in the capture
-                            // list, so a test of a failed read needn't provide it.
-                            await send(.weatherLoaded(try await weatherClient.attributedForecast(start, now: { date.now })))
-                        } catch {
-                            // Logged in WeatherClient. WeatherKit's error can't say whether the
-                            // device is offline, so the network path is asked, and only now.
-                            await send(.weatherUnavailable(await networkStatus.isOffline() ? .offline : .failed))
-                        }
+                        await fetchWeather(at: coordinates.first, send)
                     },
                     .run { [persistenceClient] send in
                         do {
@@ -275,14 +276,27 @@ struct RouteDetailFeature {
                 return .merge(.cancel(id: CancelID.weatherNarrative), loadWind(&state))
 
             case .weatherUnavailable(let reason):
-                state.weather = .unavailable(reason)
-                // An earlier appearance's arrows extend a forecast that is gone, for a ride that
-                // started then: with no forecast at the start, no arrows (UX.md §S20). Nor shares.
-                state.wind.samples = []
-                state.windExposure = nil
-                state.weatherNarrative = nil
-                state.mapSheet?.wind = []
-                return .cancel(id: CancelID.weatherNarrative)
+                return clearForecast(&state, for: .unavailable(reason))
+
+            case .weatherLocked:
+                return clearForecast(&state, for: .locked)
+
+            case .weatherLockTapped:
+                state.paywall = PaywallFeature.State(feature: .weather)
+                return .none
+
+            case .paywall(.dismiss):
+                // Asked, not read from the shared entitlement: the unlock can close the paywall
+                // before `AppFeature` has heard of it.
+                return .run { [entitlements] send in
+                    if await entitlements.state().hasFullAccess { await send(.weatherUnlocked) }
+                }
+
+            case .weatherUnlocked:
+                state.weather = .loading
+                return .run { [start = state.coordinates.first] send in
+                    await fetchWeather(at: start, send)
+                }
 
             case .wind(let action):
                 // `Scope` has already updated the samples. An open map shows them as they land.
@@ -362,7 +376,7 @@ struct RouteDetailFeature {
                 }
                 return .run { [openURL] _ in await openURL(url) }
 
-            case .alert, .delegate:
+            case .alert, .delegate, .paywall:
                 return .none
             }
         }
@@ -370,6 +384,42 @@ struct RouteDetailFeature {
             RouteMapSheetFeature()
         }
         .ifLet(\.$alert, action: \.alert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
+    }
+
+    /// The weather at the route's start. Nothing is asked while Free, as each request is billed
+    /// (#792). The client is asked rather than the shared entitlement, which is a guess until the
+    /// launch's first answer.
+    private func fetchWeather(at start: RouteCoordinate?, _ send: Send<Action>) async {
+        guard await entitlements.state().hasFullAccess else {
+            await send(.weatherLocked)
+            return
+        }
+        // A polyline that could not be decoded has no start to ask about.
+        guard let start else {
+            await send(.weatherUnavailable(.failed))
+            return
+        }
+        do {
+            // `date` is read only once the forecast lands, so a test of a failed read needn't
+            // provide it.
+            await send(.weatherLoaded(try await weatherClient.attributedForecast(start, now: { date.now })))
+        } catch {
+            // Logged in WeatherClient. WeatherKit's error can't say whether the device is offline,
+            // so the network path is asked, and only now.
+            await send(.weatherUnavailable(await networkStatus.isOffline() ? .offline : .failed))
+        }
+    }
+
+    /// No forecast at the start. An earlier appearance's arrows extend one that is gone, for a ride
+    /// that started then, so they go too (UX.md §S20), as do the shares and the paragraph.
+    private func clearForecast(_ state: inout State, for weather: RouteWeather) -> Effect<Action> {
+        state.weather = weather
+        state.wind.samples = []
+        state.windExposure = nil
+        state.weatherNarrative = nil
+        state.mapSheet?.wind = []
+        return .cancel(id: CancelID.weatherNarrative)
     }
 
     /// A cached Strava route shown more than a day after its fetch is fetched again, replacing the
@@ -451,6 +501,8 @@ extension RouteDetailFeature {
 /// S20's Weather section (#204).
 enum RouteWeather: Equatable {
     case loading
+    /// The app is Free (#792).
+    case locked
     /// The route's start is a fixed coordinate, so unlike S05.1 there is no location permission
     /// to ask for.
     case unavailable(Unavailable)

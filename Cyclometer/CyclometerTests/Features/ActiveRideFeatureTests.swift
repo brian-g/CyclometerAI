@@ -4971,9 +4971,9 @@ struct ActiveRideFeatureDashboardEditTests {
     func unlockPages(hasFullAccess: Bool) async {
         let store = makeStore(hasFullAccess: hasFullAccess)
         if hasFullAccess {
-            await store.send(.unlockPagesTapped)
+            await store.send(.unlockTapped(.extraDashboardPages))
         } else {
-            await store.send(.unlockPagesTapped) {
+            await store.send(.unlockTapped(.extraDashboardPages)) {
                 $0.paywall = PaywallFeature.State(feature: .extraDashboardPages)
             }
         }

@@ -131,6 +131,16 @@ final class RideDashboardSnapshotTests: XCTestCase {
         }, isEditing: true)
     }
 
+    /// While Free (#792): the lane keeps its place, with a lock and no vehicle.
+    func testRideDashboardRadarLocked() {
+        assertDashboard(configure: {
+            $0.hasFullAccess = false
+            $0.isRadarPaired = true
+            $0.radarConnectionState = .active
+            $0.wasRadarEverPaired = true
+        })
+    }
+
     /// S07: Add and Done beside the island, no grabber.
     func testRideDashboardEditMode() {
         assertDashboard(isEditing: true)

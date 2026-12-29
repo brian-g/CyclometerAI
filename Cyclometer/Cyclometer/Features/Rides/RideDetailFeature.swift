@@ -319,6 +319,7 @@ struct RideDetailFeature {
     @Dependency(\.healthKitClient) var healthKitClient
     @Dependency(\.altimeterClient) var altimeterClient
     @Dependency(\.weatherClient) var weatherClient
+    @Dependency(\.entitlements) var entitlements
     @Dependency(\.weatherNarrativeClient) var weatherNarrativeClient
     @Dependency(\.date) var date
     @Dependency(\.strava) var strava
@@ -415,7 +416,7 @@ struct RideDetailFeature {
                             await send(.trackLoadFailed)
                         }
                     },
-                    .run { [persistenceClient, weatherClient, healthKitClient] send in
+                    .run { [persistenceClient, weatherClient, healthKitClient, entitlements] send in
                         let stats: RideStats
                         do {
                             stats = try await persistenceClient.fetchRideStats(id)
@@ -445,10 +446,13 @@ struct RideDetailFeature {
                             // Only the attribution, and only for a ride with weather to credit: the weather
                             // itself is the ride's, stored at the time, and a ride without any shows no
                             // Weather section. Offline, the footer still credits it, by name and with the
-                            // fixed legal link. Failures are logged in WeatherClient.
+                            // fixed legal link. Failures are logged in WeatherClient. Free, WeatherKit isn't asked
+                            // at all (#792), and the footer is the offline one.
                             if !stats.weather.isEmpty {
                                 group.addTask {
-                                    await send(.weatherAttributionLoaded((try? await weatherClient.attribution()) ?? .offline))
+                                    let attribution = await entitlements.state().hasFullAccess
+                                        ? try? await weatherClient.attribution() : nil
+                                    await send(.weatherAttributionLoaded(attribution ?? .offline))
                                 }
                             }
                         }
