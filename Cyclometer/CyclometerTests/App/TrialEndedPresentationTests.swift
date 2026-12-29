@@ -76,7 +76,7 @@ struct TrialEndedPresentationTests {
     }
 
     enum Blocker: CaseIterable {
-        case ride, minimizedRide, pendingSummary, summary, summaryClosing, startSheet, tabPaywall, storeReset, resumeCheck
+        case ride, minimizedRide, pendingSummary, summary, summaryClosing, startSheet, tabPaywall, storeReset, resumeCheck, importing
 
         func set(in state: inout AppFeature.State) {
             switch self {
@@ -91,6 +91,7 @@ struct TrialEndedPresentationTests {
             case .tabPaywall: state.rides.paywall = PaywallFeature.State(feature: .services)
             case .storeReset: state.storeReset = .confirmReset(.available)
             case .resumeCheck: state.hasCheckedForResumableRide = false
+            case .importing: state.routes.isImporting = true
             }
         }
     }
@@ -189,6 +190,42 @@ struct TrialEndedPresentationTests {
         await store.send(.trialEndedDismissalCompleted)
         #expect(store.state.routes.paywall != nil)
         #expect(store.state.heldSharedStravaRouteID == nil)
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    /// The Start Sheet is in the paywall's way, so letting the route go then would lose it.
+    @Test("A route waiting under it still waits when Start Ride takes its place")
+    func sharedRouteOutlastsStartRide() async {
+        let store = makeStore()
+        await store.send(.entitlementChanged(.free))
+        let route = SharedRoute(stravaRouteID: "42", sharedAt: Date(timeIntervalSince1970: 2_000_000))
+        await store.send(.sharedRouteReceived(route, hasFullAccess: false))
+        await store.send(.intent(.openStartSheet))
+        await store.send(.trialEndedDismissalCompleted)
+        #expect(store.state.heldSharedStravaRouteID == "42")
+
+        await store.send(.startSheet(.dismiss))
+        #expect(store.state.trialEnded != nil)
+        await store.send(.trialEnded(.dismiss))
+        await store.send(.trialEndedDismissalCompleted)
+        #expect(store.state.routes.paywall != nil)
+        #expect(store.state.routes.sharedStravaRouteIDAwaitingUnlock == "42")
+        await store.skipInFlightEffects(strict: false)
+    }
+
+    /// SwiftUI closes a root sheet when an alert comes up in a tab: a file opened from Files, say.
+    @Test("Closed by a tab's alert rather than the rider, it comes back after the alert")
+    func tabAlertDoesNotCount() async {
+        let store = makeStore()
+        await store.send(.entitlementChanged(.free))
+        await store.send(.routes(.importResponse(.failure(RouteImportFailure(GPXImportError.malformed)))))
+        await store.send(.trialEnded(.dismiss))
+        await store.send(.trialEndedDismissalCompleted)
+        #expect(store.state.trialEnded == nil)
+        #expect(!store.state.preferences.hasSeenTrialEnded)
+
+        await store.send(.routes(.alert(.dismiss)))
+        #expect(store.state.trialEnded != nil)
         await store.skipInFlightEffects(strict: false)
     }
 

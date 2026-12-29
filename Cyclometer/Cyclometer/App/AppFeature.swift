@@ -96,6 +96,8 @@ struct AppFeature {
                 && onboarding == nil && storeReset == nil && healthBackfill == nil && stravaReconnect == nil
                 && trialEnded == nil && !isTrialEndedClosing
                 && !hasUnfinishedTabPresentation && !hasTabPresentation
+                // Its duplicate or failure alert never shows if it lands as another presentation comes up.
+                && !routes.isImporting
                 // Strava's sign-in covers the app, and an unlock can start it (#814).
                 && !settings.path.contains(where: \.isConnecting)
         }
@@ -1264,11 +1266,15 @@ struct AppFeature {
             case .trialEnded(.dismiss):
                 guard state.trialEnded != nil else { return .none }
                 state.isTrialEndedClosing = true
-                setTrialEndedSeen()
+                // An alert in a tab, such as a duplicate route's, makes SwiftUI close the sheet itself.
+                // The rider hasn't closed it, so it comes back after.
+                if !state.hasTabPresentation { setTrialEndedSeen() }
                 return .none
             case .trialEndedDismissalCompleted:
                 state.isTrialEndedClosing = false
-                guard !state.isRideOrSummaryUp else { return .none }
+                // Still due, it only gave way, to a Start Ride or a tab's alert: a shared route waits for
+                // the ride's S10, or for the sheet to come back and close.
+                guard !state.isTrialEndedDue, !state.isRideOrSummaryUp else { return .none }
                 return Self.releaseHeldSharedRoute(&state, isSummaryClosing: false)
             default:
                 break
@@ -1317,6 +1323,9 @@ struct AppFeature {
                     state.$isStravaReconnectDue.withLock { $0 = true }
                 }
             case .stravaReconnect(let answer):
+                // Closed by SwiftUI for an alert in a tab, as the day-29 sheet can be: not answered, so it
+                // stays due.
+                if case .dismiss = answer, state.hasTabPresentation { return .none }
                 state.$isStravaReconnectDue.withLock { $0 = false }
                 // Closed here, for the paywall of a shared route that waited for the answer.
                 state.stravaReconnect = nil

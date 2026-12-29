@@ -1969,9 +1969,9 @@ No Sketch frame: this section is the record. As built: `Features/TrialEnded/`.
 
 - A sheet at the large detent: "Your Trial Has Ended", `title` bold, centred. **NOW LOCKED** lists what the paywall sells (§S23). **STILL FREE** lists recording rides with your sensors, one dashboard page, ride history, routes and GPX export. Then "Nothing you set up was deleted. It all comes back when you unlock."
 - Pinned at the bottom: **Unlock** and **Continue with Free**, drawn alike, so neither carries more weight. Unlock opens the paywall over the sheet; closing that returns to it, and an unlock closes both. The close button and a swipe are Continue with Free
-- **When:** the first time the app is Free with nothing else on screen. It waits for a ride, minimized or not, its S10, the Start Sheet, onboarding, and any tab's sheet
-- **Once:** never again after the rider closes it. Killing the app with it up isn't closing it
-- Start Ride from Siri, a control or the Home Screen closes it for the Start Sheet, and it comes back after that ride. A route shared from Strava waits for it to close
+- **When:** the first time the app is Free with nothing else on screen. It waits for a ride, minimized or not, its S10, the Start Sheet, onboarding, a route file still importing, and any tab's sheet
+- **Once:** never again after the rider closes it. Killing the app with it up isn't closing it, nor is an alert in a tab taking its place, such as Duplicate Route's: it comes back after
+- Start Ride from Siri, a control or the Home Screen closes it for the Start Sheet, and it comes back after that ride. A route shared from Strava waits for the rider to close it
 
 ---
 
