@@ -159,9 +159,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
-            $0.closingSummaryIDs = [Self.rideId]
+            $0.savingHealthChoiceIDs = [Self.rideId]
         }
-        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
+        await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
         await store.finish()
         #expect(replaced.value == 0)
     }
@@ -192,9 +192,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
-            $0.closingSummaryIDs = [Self.rideId]
+            $0.savingHealthChoiceIDs = [Self.rideId]
         }
-        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
+        await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
         await store.finish()
         #expect(renamed.value == 0)
     }
@@ -214,9 +214,9 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
-            $0.closingSummaryIDs = [Self.rideId]
+            $0.savingHealthChoiceIDs = [Self.rideId]
         }
-        await store.receive(\.summaryHealthChoiceSaved) { $0.closingSummaryIDs = [] }
+        await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
         await store.finish()
 
         #expect(notes.value.map(\.0) == [Self.rideId])
@@ -487,13 +487,13 @@ struct RideSummaryPresentationTests {
         store.exhaustivity = .off
 
         await store.send(.rideSummary(.dismiss))
-        #expect(store.state.closingSummaryIDs == [Self.rideId])
-        await store.receive(\.summaryHealthChoiceSaved)
+        #expect(store.state.savingHealthChoiceIDs == [Self.rideId])
+        await store.receive(\.healthChoiceSaved)
         await store.finish()
 
         #expect(statuses.value == [isHealthChosen ? .deferred : .none])
         #expect(written.value == 0)
-        #expect(store.state.closingSummaryIDs.isEmpty)
+        #expect(store.state.savingHealthChoiceIDs.isEmpty)
         #expect(store.state.syncQueue.inFlight.isEmpty)
         #expect(store.state.preferences.syncDestinationDefaults == defaults)
     }

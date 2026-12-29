@@ -105,6 +105,7 @@ struct SyncRetryTests {
                               }))
         store.exhaustivity = .off
         await store.send(.rides(.delegate(.addToAppleHealth(rideId: Self.rideId))))
+        await store.receive(\.healthChoiceSaved)
         await store.finish()
         #expect(owed.value == [true])
     }

@@ -103,7 +103,9 @@ struct RideDashboardView: View {
         }
         // S08 presents it itself while it's up: a view already showing a sheet can't show another.
         .sheet(item: store.isAddWidgetPresented
-            ? .constant(nil) : $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            ? .constant(nil) : $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { paywall in
             PaywallView(store: paywall)
         }
     }

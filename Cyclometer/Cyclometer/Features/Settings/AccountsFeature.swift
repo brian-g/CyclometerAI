@@ -25,6 +25,7 @@ struct AccountsFeature {
     @Dependency(\.stravaAuth) var stravaAuth
     @Dependency(\.strava) var strava
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.entitlements) var entitlements
 
     private enum CancelID { case athlete, uploads }
 
@@ -44,6 +45,9 @@ struct AccountsFeature {
         /// stays connected, and can still be disconnected.
         @SharedReader(.entitlement) var entitlement
         @Presents var paywall: PaywallFeature.State?
+        /// What opened the paywall, finished once an unlock has closed it (#814). Kept until
+        /// `accessResolved`, so the app's own alerts wait for it.
+        var tapAwaitingUnlock: TapAwaitingUnlock?
         /// The rides on their way to Strava or failed, as read when the screen appeared (#632).
         var fetchedUploads: [StravaWorkItem] = []
         /// Strava records written since, laid over `fetchedUploads`.
@@ -61,6 +65,10 @@ struct AccountsFeature {
             }
         }
 
+        func hasFailedUpload(_ rideId: UUID) -> Bool {
+            uploads.contains { $0.rideId == rideId && $0.record.status == .failed }
+        }
+
         /// The connected account. Nil with no record, and also when Strava revoked access: both show
         /// the Connect button (UX §S12.1).
         var account: ConnectedService? { preferences.stravaAccount }
@@ -69,6 +77,11 @@ struct AccountsFeature {
         var missingPermissions: [StravaPermission] {
             account.map { StravaPermission.missing(from: $0.grantedScopes) } ?? []
         }
+    }
+
+    enum TapAwaitingUnlock: Equatable {
+        case connect
+        case retry(rideId: UUID)
     }
 
     enum Action: Equatable {
@@ -84,6 +97,9 @@ struct AccountsFeature {
         case disconnectTapped
         case alert(PresentationAction<Alert>)
         case paywall(PresentationAction<PaywallFeature.Action>)
+        /// The paywall is off screen: Strava's sign-in can't show over it (#814).
+        case paywallClosed
+        case accessResolved(hasFullAccess: Bool)
         case delegate(Delegate)
 
         @CasePathable
@@ -122,8 +138,9 @@ struct AccountsFeature {
                 return .none
 
             case .retryTapped(let rideId):
-                guard state.uploads.contains(where: { $0.rideId == rideId && $0.record.status == .failed }) else { return .none }
+                guard state.hasFailedUpload(rideId) else { return .none }
                 guard state.entitlement.hasFullAccess else {
+                    state.tapAwaitingUnlock = .retry(rideId: rideId)
                     state.paywall = PaywallFeature.State(feature: .services)
                     return .none
                 }
@@ -132,12 +149,31 @@ struct AccountsFeature {
             case .connectTapped, .alert(.presented(.signInAgain)):
                 guard !state.isConnecting else { return .none }
                 guard state.entitlement.hasFullAccess else {
+                    state.tapAwaitingUnlock = .connect
                     state.paywall = PaywallFeature.State(feature: .services)
                     return .none
                 }
-                state.isConnecting = true
-                return .run { [stravaAuth] send in
-                    await send(.connectFinished(await stravaAuth.connectOutcome()))
+                return connect(&state)
+
+            case .paywallClosed:
+                guard state.tapAwaitingUnlock != nil else { return .none }
+                // Asked, not read from `entitlement`: the unlock can close the paywall before that updates.
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let tap = state.tapAwaitingUnlock else { return .none }
+                state.tapAwaitingUnlock = nil
+                guard hasFullAccess else { return .none }
+                switch tap {
+                case .connect:
+                    guard !state.isConnecting else { return .none }
+                    return connect(&state)
+                case .retry(let rideId):
+                    guard state.hasFailedUpload(rideId) else { return .none }
+                    return .send(.delegate(.uploadToStrava(rideId: rideId)))
                 }
 
             case .connectFinished(let outcome):
@@ -174,6 +210,14 @@ struct AccountsFeature {
         }
         .ifLet(\.$alert, action: \.alert)
         .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
+    }
+
+    /// Strava's sign-in, from Connect or the unlock Connect led to.
+    private func connect(_ state: inout State) -> Effect<Action> {
+        state.isConnecting = true
+        return .run { [stravaAuth] send in
+            await send(.connectFinished(await stravaAuth.connectOutcome()))
+        }
     }
 
     /// What the connected screen reads as it appears: the uploads from the store, then the name and

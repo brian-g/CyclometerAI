@@ -589,6 +589,13 @@ extension SettingsFeature.Path.State {
         }
     }
 
+    /// Strava's sign-in is showing: an alert from the root can't show over it (#814).
+    var isConnecting: Bool {
+        switch self {
+        case .stravaAccount(let account): account.isConnecting
+        }
+    }
+
     /// Closes what the pushed screen has presented (#691). A switch, so a screen added to the
     /// stack has to say what it closes.
     mutating func closePresentations() {
@@ -596,6 +603,7 @@ extension SettingsFeature.Path.State {
         case .stravaAccount(var account):
             account.alert = nil
             account.paywall = nil
+            account.tapAwaitingUnlock = nil
             self = .stravaAccount(account)
         }
     }

@@ -182,7 +182,9 @@ struct RideDetailList<MapHeader: View>: View {
         .sheet(item: $store.scope(state: \.destination?.edit, action: \.destination.edit)) { store in
             RideEditView(store: store)
         }
-        .sheet(item: $store.scope(state: \.destination?.paywall, action: \.destination.paywall)) { store in
+        .sheet(item: $store.scope(state: \.destination?.paywall, action: \.destination.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { store in
             PaywallView(store: store)
         }
         .sheet(isPresented: $store.segments.isSheetPresented.sending(\.segments.sheetPresentationChanged)) {

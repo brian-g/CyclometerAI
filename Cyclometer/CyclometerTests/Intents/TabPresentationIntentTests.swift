@@ -96,6 +96,7 @@ struct TabPresentationIntentTests {
             // While Free (#667): S15's capsules, S14's swipe, a shared Strava route, S12.1's Connect.
             case .ridePaywall:
                 rideDetail.destination = .paywall(PaywallFeature.State(feature: .appleHealth))
+                rideDetail.syncAwaitingUnlock = .appleHealth
                 state.rides.detail = rideDetail
             case .routeWeatherPaywall:
                 // S20's locked Weather row (#792).
@@ -103,12 +104,14 @@ struct TabPresentationIntentTests {
                 state.routes.detail = routeDetail
             case .ridesPaywall:
                 state.rides.paywall = PaywallFeature.State(feature: .services)
+                state.rides.syncAwaitingUnlock = UUID(7)
             case .routesPaywall:
                 state.routes.paywall = PaywallFeature.State(feature: .services)
                 state.routes.sharedStravaRouteIDAwaitingUnlock = "1"
             case .accountPaywall:
                 var account = AccountsFeature.State()
                 account.paywall = PaywallFeature.State(feature: .services)
+                account.tapAwaitingUnlock = .connect
                 state.settings.path.append(.stravaAccount(account))
             case .sensorsPaywall:
                 state.settings.deviceManagement.paywall = PaywallFeature.State(feature: .radar)
@@ -127,8 +130,10 @@ struct TabPresentationIntentTests {
             switch self {
             case .routeMapSheet: return routeDetails.contains { $0.mapSheet != nil }
             case .routeAlert, .routeAlertInDetail: return routeDetails.contains { $0.alert != nil }
-            case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged, .ridePaywall:
+            case .rideMapSheetOnRoutes, .rideMapSheet, .ridePasses, .rideEditUnchanged:
                 return rideDetails.contains { $0.destination != nil }
+            case .ridePaywall:
+                return rideDetails.contains { $0.destination != nil || $0.syncAwaitingUnlock != nil }
             case .rideSegments: return rideDetails.contains { $0.segments.isSheetPresented }
             case .importer: return state.routes.isImporterPresented
             case .filterSheet: return state.routes.isFilterSheetPresented
@@ -139,11 +144,13 @@ struct TabPresentationIntentTests {
                 return state.settings.path.contains { $0.stravaAccount?.alert != nil }
             case .debugPaywall: return state.settings.debugPaywall != nil
             case .routeWeatherPaywall: return routeDetails.contains { $0.paywall != nil }
-            case .ridesPaywall: return state.rides.paywall != nil
+            case .ridesPaywall: return state.rides.paywall != nil || state.rides.syncAwaitingUnlock != nil
             case .routesPaywall:
                 return state.routes.paywall != nil || state.routes.sharedStravaRouteIDAwaitingUnlock != nil
             case .accountPaywall:
-                return state.settings.path.contains { $0.stravaAccount?.paywall != nil }
+                return state.settings.path.contains {
+                    $0.stravaAccount?.paywall != nil || $0.stravaAccount?.tapAwaitingUnlock != nil
+                }
             case .sensorsPaywall:
                 return state.settings.deviceManagement.paywall != nil
                     || state.settings.deviceManagement.radarAwaitingUnlock != nil

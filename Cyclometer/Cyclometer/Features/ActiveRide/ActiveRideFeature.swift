@@ -110,6 +110,7 @@ struct ActiveRideFeature {
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.rideDataBuffer) var rideDataBuffer
     @Dependency(\.audioClient) var audioClient
+    @Dependency(\.entitlements) var entitlements
 
     @ObservableState
     struct State: Equatable {
@@ -444,6 +445,9 @@ struct ActiveRideFeature {
         }
         /// The paywall, from an obscured page or from adding one while Free (#791).
         @Presents var paywall: PaywallFeature.State?
+        /// What opened the paywall, finished once an unlock has closed it (#814). Nil for a lock's
+        /// own tap, which the unlock itself answers.
+        var addAwaitingUnlock: AddAwaitingUnlock?
         @Presents var finishAlert: AlertState<Action.FinishAlert>?
         /// The rider could swipe the dashboard down now: it isn't in edit mode, and neither the
         /// Finish alert nor one of its sheets is over it. A Spotlight result minimizes it only then
@@ -463,6 +467,13 @@ struct ActiveRideFeature {
         var isVisiblePageObscured: Bool {
             obscuredPageIDs.contains(dashboardLayout.pages[visibleDashboardPage].id)
         }
+    }
+
+    enum AddAwaitingUnlock: Equatable {
+        /// S07's Add, on an obscured page.
+        case widget
+        /// S08's Empty page.
+        case emptyPage
     }
 
     enum Action: Equatable {
@@ -496,6 +507,9 @@ struct ActiveRideFeature {
         /// A lock on the dashboard: an obscured page's Unlock (#791), W7's or W10's (#792).
         case unlockTapped(GatedFeature)
         case paywall(PresentationAction<PaywallFeature.Action>)
+        /// The paywall is off screen: S08 can't show over it (#814).
+        case paywallClosed
+        case accessResolved(hasFullAccess: Bool)
         /// S08 (#517): the rider expanded or collapsed a section.
         case addWidgetCollapsedCategoriesChanged(Set<WidgetCategory>)
         /// The toolbar's Sensors button (#464, #466), shown while a paired sensor is missing or low.
@@ -723,6 +737,7 @@ struct ActiveRideFeature {
                 guard state.isEditingDashboard else { return .none }
                 // Add adds to the rider's page, and an obscured one takes nothing (#791).
                 guard !state.isVisiblePageObscured else {
+                    state.addAwaitingUnlock = .widget
                     state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
                     return .none
                 }
@@ -776,8 +791,9 @@ struct ActiveRideFeature {
                 let page = state.dashboardLayout.pages[index]
                 // The rider is already on a blank page; another beside it would be pruned unused.
                 guard !page.placements.isEmpty else { return .none }
-                // Over S08, which stays open: unlocked, the rider taps Empty page again.
+                // Over S08, which stays open until an unlock adds the page (#814).
                 guard state.hasFullAccess else {
+                    state.addAwaitingUnlock = .emptyPage
                     state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
                     return .none
                 }
@@ -788,8 +804,23 @@ struct ActiveRideFeature {
                 return .none
             case .unlockTapped(let feature):
                 guard !state.hasFullAccess else { return .none }
+                state.addAwaitingUnlock = nil
                 state.paywall = PaywallFeature.State(feature: feature)
                 return .none
+            case .paywallClosed:
+                guard state.addAwaitingUnlock != nil else { return .none }
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let add = state.addAwaitingUnlock else { return .none }
+                state.addAwaitingUnlock = nil
+                guard hasFullAccess else { return .none }
+                // The unlock can close the paywall before `AppFeature` raises this. With it raised,
+                // the tap can simply be sent again.
+                state.hasFullAccess = true
+                return .send(add == .widget ? .addWidgetTapped : .addEmptyPageTapped)
             case .paywall:
                 return .none
             case .addWidgetCollapsedCategoriesChanged(let collapsed):
@@ -1618,6 +1649,7 @@ struct ActiveRideFeature {
         state.isSensorsSheetPresented = false
         // Never one on screen: auto-end and End Ride wait for it (#791).
         state.paywall = nil
+        state.addAwaitingUnlock = nil
         state.finishAlert = AlertState {
             TextState("Finish Ride")
         } actions: {

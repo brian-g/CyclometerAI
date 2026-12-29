@@ -93,6 +93,8 @@ Show the unlock prompt only when the rider reaches for a locked feature. No payw
 | Tapping the locked Apple Health capsule in Sync To or Synced To | "Save rides to Apple Health" |
 | Connecting a service / tapping a locked Sync To or Synced To capsule / S14's Sync swipe / Retry on a failed upload / opening a shared Strava route | "Send rides to Strava and more" |
 
+An unlock finishes the tap that opened the prompt, with no second tap (#814, UX.md §S23).
+
 Every paywall shows:
 - What this specific tap unlocks (headline above)
 - A short list of everything else included, except what the app doesn't do yet: AR glasses (#788) and extra sensors (#790)

@@ -5439,3 +5439,28 @@ S20; Weather not listed in S08; S15 keeps recorded weather; the radar's rows in 
     "replace?" alert. Neither showed, and Start Ride stayed dead until a relaunch. The Health alert now waits for the pairing.
   - A resumed Free ride could be saved with 0 passes instead of no radar.
 - Full suite after the fixes: 4,318 passed, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## #814: An unlock finishes the action that opened the paywall (2026-12-29)
+
+Branch `fix/814-unlock-finishes-action` → PR into `feat/monetization-main`. The rule is Brian's; #792 did Pair and weather.
+
+### Plan
+
+- [x] S12.1, S14, S15, S10, S07 and S08: remember the tap, finish it once the paywall has closed on an unlock
+- [x] App alerts wait for the remembered tap and for Strava's sign-in; the Health question doesn't count a ride S15 just added
+- [x] UX.md, Monetization.md §5
+- [x] Tests for each trigger, unlocked and closed without unlocking
+- [x] Brian tries it on his iPhone: works
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Each screen remembers the tap that opened its paywall, and asks `EntitlementsClient.state()` once the paywall has closed.
+  The shared entitlement can still say Free then, so finishing the tap doesn't go back through the gate.
+- Closing without unlocking forgets the tap, so a later unlock doesn't revive it.
+- S10 turns the tapped destination on for the ride even if it was last left off.
+- Known limit: if S10's unsaved-track alert appears as the paywall closes, Strava's sign-in isn't opened over it. The
+  capsule reads Reconnect.
+- Full suite: 4,370 run, 0 failed, 9 skipped, 12 expected failures.
