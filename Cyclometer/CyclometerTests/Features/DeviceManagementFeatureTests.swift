@@ -1246,7 +1246,7 @@ struct DeviceManagementFeatureTests {
         await store.send(.paywall(.dismiss))
         #expect(store.state.preferences.pairedSensors.isEmpty, "the sheet is still closing")
         await store.send(.paywallClosed)
-        await store.receive(.radarUnlocked(Self.radarID))
+        await store.receive(.radarAccessResolved(hasFullAccess: true))
         await store.finish()
 
         #expect(store.state.preferences.pairedSensor(for: .radar)?.peripheralID == Self.radarID)
@@ -1267,7 +1267,7 @@ struct DeviceManagementFeatureTests {
         await store.send(.pairButtonTapped(Self.radarID))
         await store.send(.paywall(.dismiss))
         await store.send(.paywallClosed)
-        await store.receive(.radarUnlocked(Self.radarID))
+        await store.receive(.radarAccessResolved(hasFullAccess: true))
 
         #expect(store.state.collisionAlert != nil)
         #expect(store.state.preferences.pairedSensors == [Self.pairedRadar])
@@ -1285,8 +1285,22 @@ struct DeviceManagementFeatureTests {
             $0.radarAwaitingUnlock = Self.radarID
         }
         await store.send(.paywall(.dismiss)) { $0.paywall = nil }
-        await store.send(.paywallClosed) { $0.radarAwaitingUnlock = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.radarAccessResolved(hasFullAccess: false)) { $0.radarAwaitingUnlock = nil }
         await store.finish()
+        #expect(store.state.preferences.pairedSensors.isEmpty)
+    }
+
+    @Test("Pair tapped again before the last paywall's answer waits for its own")
+    func answerUnderANewPaywall() async {
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")], entitlement: .free
+        )
+        await store.send(.pairButtonTapped(Self.radarID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
+        }
+        await store.send(.radarAccessResolved(hasFullAccess: true))
         #expect(store.state.preferences.pairedSensors.isEmpty)
     }
 

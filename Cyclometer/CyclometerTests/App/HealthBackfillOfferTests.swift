@@ -162,6 +162,37 @@ struct HealthBackfillOfferTests {
         #expect(store.state.healthBackfill != nil)
     }
 
+    /// The Pair tap that opened the paywall finishes after it (#792), and can ask about replacing a
+    /// radar. That alert couldn't show under this one, and would keep Start Ride from opening.
+    @Test("it waits for the pairing an unlock finishes, and for the prompt that raises")
+    func waitsForPairing() async {
+        let radar = UUID(7)
+        let store = makeStore(Rides(deferred: 1)) {
+            $0.settings.deviceManagement.sources = [.radar: [
+                DiscoveredDevice(id: radar, name: "Varia RCT715", kinds: [.radar], roles: [], connectionState: nil),
+            ]]
+            $0.settings.$preferences.withLock {
+                $0.pairedSensors = [PairedSensor(peripheralID: UUID(8), role: .radar, displayName: "Varia RTL515")]
+            }
+            $0.settings.deviceManagement.paywall = PaywallFeature.State(feature: .radar)
+            $0.settings.deviceManagement.radarAwaitingUnlock = radar
+        }
+        store.dependencies.entitlements = .unlocked
+
+        await store.send(.entitlementChanged(.unlocked))
+        await store.send(.settings(.deviceManagement(.paywall(.dismiss))))
+        #expect(store.state.isHealthBackfillOfferDue, "the sheet is still closing")
+
+        await store.send(.settings(.deviceManagement(.paywallClosed)))
+        await store.receive(\.settings.deviceManagement.radarAccessResolved)
+        #expect(store.state.settings.deviceManagement.collisionAlert != nil)
+        #expect(store.state.healthBackfill == nil)
+
+        await store.send(.settings(.deviceManagement(.collisionAlert(.dismiss))))
+        await store.receive(\.healthBackfillCounted)
+        #expect(store.state.healthBackfill != nil)
+    }
+
     enum Obstacle: CaseIterable {
         case launch, ride, pendingSummary, summary, closingSummary, deletingRide, startSheet, onboarding
         case routesAlert, routesFilter, filePicker

@@ -1015,6 +1015,9 @@ struct ActiveRideFeature {
             case .radarTargetsUpdated(let targets):
                 // Free: the radar stays connected, but nothing is shown, counted or alerted (#792).
                 guard state.hasFullAccess else {
+                    // A radar up before the launch's guess of full access was corrected had started a
+                    // count. Back to no radar, unless it has passes.
+                    if state.vehiclePassCount == 0 { state.vehiclePassCount = nil }
                     guard !state.radarTargets.isEmpty || state.alertOrchestrator.activeAlertLevel != .clear
                     else { return .none }
                     // The launch's guess of full access was wrong (`rideAccessResolved`): what it let

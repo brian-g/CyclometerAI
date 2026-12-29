@@ -112,6 +112,7 @@ struct TabPresentationIntentTests {
                 state.settings.path.append(.stravaAccount(account))
             case .sensorsPaywall:
                 state.settings.deviceManagement.paywall = PaywallFeature.State(feature: .radar)
+                state.settings.deviceManagement.radarAwaitingUnlock = UUID(7)
             }
         }
 
@@ -143,7 +144,9 @@ struct TabPresentationIntentTests {
                 return state.routes.paywall != nil || state.routes.sharedStravaRouteIDAwaitingUnlock != nil
             case .accountPaywall:
                 return state.settings.path.contains { $0.stravaAccount?.paywall != nil }
-            case .sensorsPaywall: return state.settings.deviceManagement.paywall != nil
+            case .sensorsPaywall:
+                return state.settings.deviceManagement.paywall != nil
+                    || state.settings.deviceManagement.radarAwaitingUnlock != nil
             }
         }
     }

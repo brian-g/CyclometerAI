@@ -156,6 +156,22 @@ struct RadarWeatherLockTests {
         #expect(alerts.value.isEmpty)
     }
 
+    /// The radar can connect before the launch's guess of full access is corrected.
+    @Test("Access resolving to Free takes back a count that hadn't started, and keeps one that had", arguments: [0, 3])
+    func accessResolvedToFreeCount(passes: Int) async throws {
+        var initial = try state(hasFullAccess: true)
+        initial.vehiclePassCount = passes == 0 ? nil : passes
+        let store = makeStore(initial)
+        await store.send(.radarConnectionChanged(.active))
+        #expect(store.state.vehiclePassCount == passes)
+
+        var resolved = store.state
+        resolved.hasFullAccess = false
+        let free = makeStore(resolved)
+        await free.send(.radarTargetsUpdated([]))
+        #expect(free.state.vehiclePassCount == (passes == 0 ? nil : passes))
+    }
+
     @Test("With access and the radar already up, the next frame shows the car, alerts, and counts from zero")
     func unlockMidRideStartsTheRadar() async throws {
         let alerts = LockIsolated<[String]>([])

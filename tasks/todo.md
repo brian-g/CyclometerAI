@@ -5434,3 +5434,8 @@ S20; Weather not listed in S08; S15 keeps recorded weather; the radar's rows in 
 - Known limit: a Free ride killed and relaunched has full access until the entitlement answers, so a fix in that gap can
   fetch one forecast and up to 8 route points.
 - Full suite: 4,331 run, 0 failed, 9 skipped, 12 expected failures.
+- `/code-review` found two bugs, both fixed:
+  - With another radar paired and a ride waiting for Apple Health, the Health alert opened as the paywall closed, over the
+    "replace?" alert. Neither showed, and Start Ride stayed dead until a relaunch. The Health alert now waits for the pairing.
+  - A resumed Free ride could be saved with 0 passes instead of no radar.
+- Full suite after the fixes: 4,318 passed, 0 failed, 9 skipped, 12 expected failures.

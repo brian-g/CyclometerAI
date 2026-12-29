@@ -81,7 +81,9 @@ struct DeviceManagementFeature {
         /// While Free, pairing a radar opens the paywall instead (#790).
         @SharedReader(.entitlement) var entitlement
         @Presents var paywall: PaywallFeature.State?
-        /// The radar whose Pair tap opened the paywall, paired once it closes unlocked (#792).
+        /// The radar whose Pair tap opened the paywall, paired once it closes unlocked (#792). Kept until
+        /// `radarAccessResolved`, so an alert of the app's own waits for the prompts pairing can raise
+        /// (`SettingsFeature.State.closePresentations`).
         var radarAwaitingUnlock: UUID?
         /// The peripheral currently being interrogated for capabilities after a Pair
         /// tap. Non-nil means a pairing is mid-flight, which is what makes a cancelled
@@ -210,8 +212,8 @@ struct DeviceManagementFeature {
         /// The paywall is off the screen, not just dismissed: the replace-or-cancel alert and the role
         /// prompt can't show over a sheet still closing.
         case paywallClosed
-        /// It closed with the app unlocked, so the Pair tap that opened it goes ahead.
-        case radarUnlocked(UUID)
+        /// Whether it closed with the app unlocked: the Pair tap that opened it then goes ahead.
+        case radarAccessResolved(hasFullAccess: Bool)
 
         /// The peripheral travels with the choice so the dialog is self-contained —
         /// the reducer doesn't have to remember which row raised it.
@@ -427,16 +429,19 @@ struct DeviceManagementFeature {
                 return pair(device, in: &state)
 
             case .paywallClosed:
-                guard let id = state.radarAwaitingUnlock else { return .none }
-                state.radarAwaitingUnlock = nil
+                guard state.radarAwaitingUnlock != nil else { return .none }
                 // Asked, not read from `entitlement`: the unlock can close the paywall before
                 // `AppFeature` has heard of it.
                 return .run { [entitlements] send in
-                    if await entitlements.state().hasFullAccess { await send(.radarUnlocked(id)) }
+                    await send(.radarAccessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
                 }
 
-            case .radarUnlocked(let id):
-                guard state.pendingPairing == nil, let device = state.devices.first(where: { $0.id == id })
+            case .radarAccessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let id = state.radarAwaitingUnlock else { return .none }
+                state.radarAwaitingUnlock = nil
+                guard hasFullAccess, state.pendingPairing == nil,
+                      let device = state.devices.first(where: { $0.id == id })
                 else { return .none }
                 return pair(device, in: &state)
 
