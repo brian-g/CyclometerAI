@@ -88,6 +88,7 @@ struct RideEndFailureTests {
         let store = TestStore(initialState: RidesFeature.State()) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(testDate)
             $0.calendar = Calendar(identifier: .gregorian)
             $0.continuousClock = TestClock()
             $0.persistenceClient = persistenceClient

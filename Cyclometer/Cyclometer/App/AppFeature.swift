@@ -760,11 +760,13 @@ struct AppFeature {
                 // Uploads a quit or an outage left waiting carry on (#630). Also how the queue
                 // resumes at launch: this runs for the launch's first `.active`, and not from `.task`,
                 // whose `finish()` would cancel a long upload with it.
+                // The Rides list's date groups follow a new day (#813).
                 // Strava data past seven days is deleted, at launch and each return (PRD §8.12).
                 // A route shared to Acme Ride opens (#678), or is dropped over onboarding
                 // (`sharedRouteReceived`).
                 let settings = Effect<Action>.merge(
                     .send(.settings(.appBecameActive)),
+                    .send(.rides(.appBecameActive)),
                     setPairingScansSuspended(state.isDashboardPresented),
                     state.preferences.canUploadToStrava ? .send(.syncQueue(.resume)) : .none,
                     purgeExpiredStravaData(),

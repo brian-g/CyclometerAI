@@ -19,12 +19,21 @@ struct RidesFeatureTests {
                         distanceMeters: distanceMeters, durationSeconds: durationSeconds)
     }
 
+    // MARK: - Date groups (#813)
+
+    /// The clock and calendar a finished read groups the list by.
+    private static let now = Date(timeIntervalSince1970: 1_750_000_000)
+    private static let calendar = RideQueryTests.calendar()
+    private static let periods = RideListPeriods(now: now, calendar: calendar)
+
     @Test("task loads the persisted rides into state")
     func taskLoadsRides() async {
         let rides = [Self.summary(title: "River Loop"), Self.summary(title: "Summit Climb")]
         let store = TestStore(initialState: RidesFeature.State()) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             $0.persistenceClient = .mock(rides: rides)
         }
 
@@ -32,6 +41,7 @@ struct RidesFeatureTests {
         await store.receive(\.reloadRides)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
+            $0.periods = Self.periods
             $0.rides = rides
         }
     }
@@ -196,6 +206,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: RidesFeature.State(rides: [ride])) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             $0.persistenceClient = .mock(rides: [ride])
             $0.healthKitClient = .mock(onDeleteWorkout: { _ in
                 deleteStartedContinuation.yield()
@@ -211,6 +223,7 @@ struct RidesFeatureTests {
         await store.send(.reloadRides)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
+            $0.periods = Self.periods
         }
         releaseContinuation.yield()
         await store.receive(\.deleteFinished) {
@@ -226,6 +239,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: RidesFeature.State(rides: [ride])) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             var client = PersistenceClient.mock(rides: [ride])
             client.deleteRide = { _ in throw PersistenceError.rideNotFound }
             $0.persistenceClient = client
@@ -243,6 +258,7 @@ struct RidesFeatureTests {
         await store.receive(\.reloadRides)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
+            $0.periods = Self.periods
             $0.rides = [ride]
         }
     }
@@ -255,6 +271,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: RidesFeature.State()) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             $0.persistenceClient = .mock(rides: [ride])
         }
 
@@ -263,6 +281,7 @@ struct RidesFeatureTests {
         await store.receive(\.captureMapThumbnails)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
+            $0.periods = Self.periods
             $0.rides = [ride]
         }
     }
@@ -347,6 +366,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: state) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             var client = PersistenceClient.mock(trackPoints: [ride.id: Self.track(ride.id)], rides: [ride])
             client.fetchRideIdsMissingMapThumbnail = { captured.value ? [] : [ride.id] }
             client.saveRideMapThumbnail = { _, _, _ in captured.setValue(true) }
@@ -372,6 +393,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: RidesFeature.State()) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             $0.persistenceClient = .mock(rides: [ride], rideIdsMissingMapThumbnail: [ride.id])
         }
 
@@ -380,6 +403,7 @@ struct RidesFeatureTests {
         await store.receive(\.captureMapThumbnails)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
+            $0.periods = Self.periods
             $0.rides = [ride]
         }
         // Exhaustive: a `mapThumbnailsCaptured` would fail the test here.
@@ -398,6 +422,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: state) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             var client = PersistenceClient.mock(trackPoints: [ride.id: Self.track(ride.id)], rides: [ride, older])
             client.fetchRideIdsMissingMapThumbnail = { captured.value ? [] : [ride.id] }
             client.saveRideMapThumbnail = { _, _, _ in captured.setValue(true) }
@@ -426,6 +452,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: RidesFeature.State()) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             var client = PersistenceClient.mock(trackPoints: [ride.id: Self.track(ride.id)], rides: [ride, older])
             client.fetchRideIdsMissingMapThumbnail = { captured.value ? [] : [ride.id] }
             client.saveRideMapThumbnail = { _, _, _ in captured.setValue(true) }
@@ -540,6 +568,8 @@ struct RidesFeatureTests {
         let store = TestStore(initialState: state) {
             RidesFeature()
         } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
             $0.persistenceClient = .mock(rides: [renamed, other])
         }
 
@@ -549,7 +579,85 @@ struct RidesFeatureTests {
         await store.receive(\.reloadRides)
         await store.receive(\.ridesResponse) {
             $0.hasLoaded = true
+            $0.periods = Self.periods
             $0.rides = [renamed, other]
         }
+    }
+
+    // MARK: Date groups (#813)
+
+    @Test("deleting the last ride of a group removes its header")
+    func deletingLastRideRemovesSection() async {
+        let recent = Self.summary(startedAt: Self.now)
+        let old = Self.summary(title: "Old")
+        var state = RidesFeature.State(rides: [recent, old])
+        state.periods = Self.periods
+        let store = TestStore(initialState: state) {
+            RidesFeature()
+        } withDependencies: {
+            $0.persistenceClient = .mock()
+            $0.healthKitClient = .mock()
+        }
+        #expect(store.state.sections.count == 2)
+
+        await store.send(.deleteRecordedRide(old.id)) {
+            $0.rides = [recent]
+            $0.deletingRideIds = [old.id]
+        }
+        #expect(store.state.sections == [RideListSection(id: .thisWeek, rides: [recent])])
+        await store.receive(\.deleteFinished) {
+            $0.deletingRideIds = []
+        }
+    }
+
+    /// The list last loaded last week: the read a Finish starts brings the groups up to date too.
+    @Test("a newly finished ride leads This Week, even when the list was read in another week")
+    func finishedRideLeadsThisWeek() async {
+        let lastWeek = Self.now.addingTimeInterval(-7 * 86_400)
+        let finished = Self.summary(title: "Finished", startedAt: Self.now)
+        let older = Self.summary(title: "Older", startedAt: lastWeek)
+        var state = RidesFeature.State(rides: [older])
+        state.periods = RideListPeriods(now: lastWeek, calendar: Self.calendar)
+        let store = TestStore(initialState: state) {
+            RidesFeature()
+        } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
+            $0.persistenceClient = .mock(rides: [finished, older])
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.rideFinalized(finished.id))
+        await store.receive(\.ridesResponse)
+        #expect(store.state.sections == [
+            RideListSection(id: .thisWeek, rides: [finished]), RideListSection(id: .lastWeek, rides: [older]),
+        ])
+    }
+
+    @Test("returning to the app in a new week moves the rides to Last Week")
+    func becomingActiveRegroups() async {
+        let ride = Self.summary(startedAt: Self.now)
+        let nextWeek = Self.now.addingTimeInterval(7 * 86_400)
+        var state = RidesFeature.State(rides: [ride])
+        state.periods = Self.periods
+        let store = TestStore(initialState: state) {
+            RidesFeature()
+        } withDependencies: {
+            $0.date = .constant(nextWeek)
+            $0.calendar = Self.calendar
+        }
+        #expect(store.state.sections.map(\.id) == [.thisWeek])
+
+        await store.send(.appBecameActive) {
+            $0.periods = RideListPeriods(now: nextWeek, calendar: Self.calendar)
+        }
+        #expect(store.state.sections.map(\.id) == [.lastWeek])
+    }
+
+    /// Exhaustive, with no clock or calendar given: reading either would fail the test.
+    @Test("becoming active before the first read does nothing")
+    func becomingActiveBeforeFirstRead() async {
+        let store = TestStore(initialState: RidesFeature.State()) { RidesFeature() }
+        await store.send(.appBecameActive)
     }
 }

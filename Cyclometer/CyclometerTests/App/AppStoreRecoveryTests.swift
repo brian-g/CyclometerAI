@@ -49,6 +49,7 @@ struct AppStoreRecoveryTests {
             $0.persistenceClient = .mock(storeStatus: Self.historyFailed, storeReset: reset)
             // The Routes list reads it to order (#706).
             $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
         }
         Self.seed(Self.historyFailed, in: store)
 
@@ -138,6 +139,7 @@ struct AppStoreRecoveryTests {
             $0.persistenceClient.resetUnavailableStores = { throw WriteFailed() }
             // The Routes list reads it to order (#706).
             $0.date = .constant(Date(timeIntervalSince1970: 1_800_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
         }
         Self.seed(Self.historyFailed, in: store)
         store.exhaustivity = .off
