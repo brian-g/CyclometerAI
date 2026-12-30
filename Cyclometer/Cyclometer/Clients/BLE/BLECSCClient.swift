@@ -76,9 +76,9 @@ struct BLECSCClient: Sendable {
     /// Balance a `beginPairingScan`. The hardware scan stops only when no pairing
     /// scan and no ambient scan remain.
     var endPairingScan:        @Sendable () async -> Void
-    /// Take every open pairing scan off the radio while the app is in the background, and
-    /// put them back on return (#418). A pairing scan exists to feed a screen, and nobody
-    /// sees one in the background. The refcount is untouched, so every holder's begin/end
+    /// Take every open pairing scan off the radio while the app is in the background or the ride
+    /// dashboard is up (#800), and put them back on return (#418). A pairing scan exists to feed
+    /// a screen, and nobody sees one then. The refcount is untouched, so every holder's begin/end
     /// pair stays balanced whatever happens while suspended — a sheet dismissed or a ride
     /// started meanwhile needs no special case — and this client's own ambient scan
     /// (`startScanning`, which a ride makes) is never stopped by it (BLE.md §13.3).
@@ -430,7 +430,8 @@ private final class CSCClientState: @unchecked Sendable {
     /// must be able to scan while sensors are connected, and its scan must not make
     /// dashboard role tiles read `.scanning` (see `recomputeRoleStatesLocked`).
     private var pairingScanCount = 0
-    /// The app is in the background, so the open pairing scans are off the radio (#418).
+    /// The app is in the background, or the ride dashboard is up (#800), so the open pairing
+    /// scans are off the radio (#418).
     /// They stay counted — only the hardware request is withdrawn — so the holders'
     /// begin/end pairs balance whatever happens meanwhile.
     private var pairingScansSuspended = false
@@ -630,7 +631,7 @@ private final class CSCClientState: @unchecked Sendable {
         // Counted, and issued on return to the foreground. `.debug`: the Sensors screen's
         // sweep lands here every 10 s whenever the backgrounded app is awake.
         guard let call else {
-            logger.debug("pairing scan deferred (\(self.pairingScanCountSnapshot) open) — app in background")
+            logger.debug("pairing scan deferred (\(self.pairingScanCountSnapshot) open) — app in background or under the dashboard")
             return
         }
         await call.value
@@ -686,13 +687,13 @@ private final class CSCClientState: @unchecked Sendable {
         case .none:
             return
         case .keptByAmbientScan:
-            logger.notice("pairing scan suspended — app in background, this client's ambient scan keeps the radio")
+            logger.notice("pairing scan suspended — app in background or under the dashboard, this client's ambient scan keeps the radio")
         case .stop(let call):
             await call.value
-            logger.notice("pairing scan stopped — app in background, \(self.pairingScanCountSnapshot) held")
+            logger.notice("pairing scan stopped — app in background or under the dashboard, \(self.pairingScanCountSnapshot) held")
         case .start(let call):
             await call.value
-            logger.notice("pairing scan started (\(self.pairingScanCountSnapshot) open) — app in foreground")
+            logger.notice("pairing scan started (\(self.pairingScanCountSnapshot) open) — its screen is showing again")
         }
     }
 

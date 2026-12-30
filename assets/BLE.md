@@ -947,7 +947,7 @@ App must **not crash** when Bluetooth permission is denied. The `RadarFeature` g
 | That scan is balanced on every exit | Cancel, swipe and Start Ride all release it. Owned by `AppFeature` around the presentation — a release sent from inside a `@Presents` child arrives after the state is nil and is dropped |
 | The ride scans for a paired role the sheet didn't connect | `BLECSCClient.startScanning` skips only when it is already scanning, or a slot exists and every paired role holds one; with no slots it always scans. With separate speed and cadence sensors the sheet may connect only the one that is awake; the ride's scan keeps the radio on for the other after the sheet's scan ends (#417) |
 | Scan calls land in decision order | Each client enqueues its scan start or stop on a `ScanCallSequence` inside the lock that decided it, so the calls reach the central in that order. The Start sheet's last pairing-scan stop can't land after the ride's start and drop the service (#586) |
-| Pairing scans stop in the background | At `.background` every client withdraws its pairing scan unless its own ambient scan (`isScanning`) holds the radio, and reissues it at `.active` without starting a new generation; `.inactive` alone moves nothing, and the refcount is never touched (§13.3, #418) |
+| Pairing scans stop in the background and under the ride dashboard | At `.background`, and while the dashboard is up (#800), every client withdraws its pairing scan unless its own ambient scan (`isScanning`) holds the radio, and reissues it at `.active` or when the dashboard closes, without starting a new generation; `.inactive` alone moves nothing, and the refcount is never touched (§13.3, #418) |
 | A dropped strap creates no scan | HR's `.disconnected` rescans only if its ambient scan or an unsuspended pairing scan already wants the radio, and never sets `isScanning` (§13.3, #418) |
 | A pairing scan's connections end with it | When the last pairing scan ends with no ride, CSC and radar drop every connection and stop every reconnect ladder, keeping the pairings. `AppFeature` sets `setRideActive(true)` before it releases the Start sheet's scan, so Start Ride keeps the sheet's sensors (§13.3, #585) |
 | Nothing auto-connects with nothing wanting it | CSC and radar connect a paired sensor on discovery, or from `setPairedSensor(s)`, only while a pairing scan is open, their ambient scan runs, or a ride is active; otherwise it is listed and left alone. Explicit `setRoles` / `pair` / `connect` aren't gated (§13.3, #585) |
@@ -1082,7 +1082,9 @@ each time the system woke the app.
 
 The rule: **no pairing scan stays on the radio while the scene is in `.background`; a client's own ambient
 scan, if one is running, is left alone.** `AppFeature.scenePhaseChanged` calls `setPairingScansSuspended(true)`
-on all three clients at `.background` and `false` at `.active`. A suspended client withdraws its service UUID
+on all three clients at `.background` and `false` at `.active`. The ride dashboard does the
+same (#800): it covers whatever screen holds the scan, and a ride started with the Sensors list open leaves the
+list up beneath it, so opening the dashboard suspends and closing it resumes. A suspended client withdraws its service UUID
 from the radio unless its ambient scan (`isScanning`) still wants it — it then logs that its ambient scan keeps
 the radio — and on return reissues the scan if any pairing scan is still open, so a screen that was showing
 sensor status shows it live again.

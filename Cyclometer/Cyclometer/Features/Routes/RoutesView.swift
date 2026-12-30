@@ -622,6 +622,11 @@ private struct RoutesMapView: View {
     /// sitting on it — otherwise a fix that resolves a second after the map opens throws away
     /// a pan the rider has already made and captures a viewport they never chose.
     @State private var seededBounds: RouteBounds?
+    /// A ride can start from this map, which then stays up beneath the dashboard (#800). The rider's
+    /// dot and a camera following it would redraw it for the whole ride, so both stop until it shows.
+    @Environment(\.isUnderDashboard) private var isUnderDashboard
+    /// The camera that was following the rider when the dashboard covered it, to put back.
+    @State private var followingPosition: MapCameraPosition?
 
     private var seedRegion: MKCoordinateRegion {
         if let storedViewport { return RoutesMapCamera.region(for: storedViewport) }
@@ -654,6 +659,16 @@ private struct RoutesMapView: View {
             position = .region(region)
             report(region)
         }
+        .onChange(of: isUnderDashboard) { _, isUnderDashboard in
+            if isUnderDashboard {
+                guard let position, position.followsUserLocation, let visibleBounds else { return }
+                followingPosition = position
+                self.position = .region(RoutesMapCamera.region(for: visibleBounds))
+            } else if let followingPosition {
+                position = followingPosition
+                self.followingPosition = nil
+            }
+        }
         // Placed when the viewport settles, when geometry lands, or when the filter changes what
         // is shown — never per frame.
         .onChange(of: visibleBounds, initial: true) { placeArrows() }
@@ -671,7 +686,7 @@ private struct RoutesMapView: View {
             // would read the wrong viewport. A route-browsing map loses nothing by dropping them.
             interactionModes: [.pan, .zoom]
         ) {
-            UserAnnotation()
+            if !isUnderDashboard { UserAnnotation() }
             ForEach(routes) { route in
                 if let coordinates = polylines[route.id], !coordinates.isEmpty {
                     RouteMapContent(coordinates: coordinates,

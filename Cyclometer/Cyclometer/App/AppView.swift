@@ -84,6 +84,7 @@ struct AppView: View {
             // One Start Ride for every tab: the glyph alone where Rides and Routes sit in a
             // narrow column beside their detail (#747).
             .environment(\.isStartRideIconOnly, horizontalSizeClass == .regular)
+            .environment(\.isUnderDashboard, store.isDashboardPresented)
             .tabBarMinimizeBehavior(.onScrollDown)
             .tint(.cyPrimary)
             .tabViewStyle(.tabBarOnly)
@@ -171,6 +172,12 @@ struct AppView: View {
         // redirect from the Strava app.
         .onOpenURL { store.send(.urlOpened($0)) }
     }
+}
+
+extension EnvironmentValues {
+    /// The ride dashboard covers the tabs. SwiftUI leaves the screen beneath in the window, where a
+    /// live map goes on drawing for as long as the dashboard is up (#800).
+    @Entry var isUnderDashboard = false
 }
 
 /// The dashboard's zoom-transition source, shared by the accessory and the cover.

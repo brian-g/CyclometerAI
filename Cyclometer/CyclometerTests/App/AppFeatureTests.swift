@@ -179,6 +179,81 @@ struct AppFeatureTests {
         #expect(store.state.activeRide == nil)
     }
 
+    /// #800: starting a ride used to switch to the Rides tab beneath the dashboard, so the rider
+    /// came back to a screen they hadn't left from.
+    @Test("Starting and finishing a ride leaves the rider on the tab and screen they started from",
+          arguments: [AppFeature.Tab.rides, .routes, .settings])
+    func rideKeepsTheTab(tab: AppFeature.Tab) async {
+        var initialState = AppFeature.State()
+        initialState.selectedTab = tab
+        initialState.routes.detail = RouteDetailFeature.State(summary: RouteSummary.previewRoutes[0])
+        let store = TestStore(initialState: initialState) {
+            AppFeature()
+        } withDependencies: {
+            $0.calendar = Calendar(identifier: .gregorian)
+            $0.continuousClock = TestClock()
+            $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.uuid = .incrementing
+            $0.bleHRClient = .testValue
+            $0.variaRadarClient = .testValue
+            $0.locationClient = .testValue
+            $0.hapticsClient = .testValue
+            $0.persistenceClient.finalizeRide = { _, _, _, _, _ in }
+        }
+        store.exhaustivity = .off
+
+        await store.send(.startRideButtonTapped)
+        await store.send(.startSheet(.presented(.delegate(.startRide(rideId: UUID(0), route: nil)))))
+        await store.receive(\.activeRide.task)
+        #expect(store.state.isDashboardPresented)
+        #expect(store.state.selectedTab == tab)
+
+        await store.send(.activeRide(.pauseTapped))
+        await store.send(.activeRide(.finishTapped))
+        await store.send(.activeRide(.finishAlert(.presented(.confirmFinish))))
+        await store.receive(\.activeRide.delegate.finished)
+        await store.finish()
+        #expect(store.state.activeRide == nil)
+        #expect(store.state.selectedTab == tab)
+        #expect(store.state.routes.detail?.summary == RouteSummary.previewRoutes[0])
+    }
+
+    /// #800: Settings stays up beneath the dashboard, so a number field there keeps its focus and
+    /// never commits by losing it. The ride must still use what the rider typed.
+    @Test("A wheel size or HR override still being typed when a ride starts counts for the ride")
+    func startingARideCommitsSettingsEntries() async {
+        let pushedMM = LockIsolated<[Int]>([])
+        var initialState = AppFeature.State()
+        initialState.selectedTab = .settings
+        initialState.settings.customCircumferenceDraft = "2222"
+        initialState.settings.restingOverrideDraft = "48"
+        initialState.settings.maxOverrideDraft = "191"
+        let store = TestStore(initialState: initialState) {
+            AppFeature()
+        } withDependencies: {
+            $0.continuousClock = TestClock()
+            $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.uuid = .incrementing
+            $0.bleCSCClient = .testValue
+            $0.bleCSCClient.setWheelCircumference = { mm in pushedMM.withValue { $0.append(mm) } }
+            $0.bleHRClient = .testValue
+            $0.variaRadarClient = .testValue
+            $0.locationClient = .testValue
+            $0.hapticsClient = .testValue
+        }
+        store.exhaustivity = .off
+
+        await store.send(.startRideButtonTapped)
+        await store.send(.startSheet(.presented(.delegate(.startRide(rideId: UUID(0), route: nil)))))
+        await store.receive(\.activeRide.task)
+        #expect(store.state.settings.preferences.wheelCircumferenceMM == 2222)
+        #expect(store.state.settings.riderProfile.restingOverrideBPM == 48)
+        #expect(store.state.settings.riderProfile.maxOverrideBPM == 191)
+        await expectEventually { !pushedMM.value.isEmpty }
+        #expect(Set(pushedMM.value) == [2222], "The ride never starts on the old wheel size")
+        await store.skipInFlightEffects(strict: false)
+    }
+
     /// #175: `.task` discovers a Ride a kill left behind and resumes it — the
     /// `AppFeature`-level wiring companion to `ActiveRideFeatureTests`'
     /// `State(resuming:)` tests and `RideRecordingTests.killAndRelaunchResumesRide`,
