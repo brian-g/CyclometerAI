@@ -1101,6 +1101,8 @@ Cyclometer/
 │                                          // MapThumbnail (S14/S19/S05.2 rows, #634),
 │                                          // RouteMap, RadarColumn, HRZoneBadge, WidgetDetail, WidgetSymbol, DonutChart,
 │                                          // OpenRingProgressView (S05.3 ring), …
+├── Replay/                                // App Store captures (#655): the app on a recorded ride, for
+│                                          // scripts/app-store-screenshots.sh. Simulator Debug builds only
 ├── PreviewContent/
 └── Resources/Fonts/                       // D-DIN
 ```

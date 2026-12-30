@@ -13,8 +13,8 @@ extension SharedRouteInboxClient: DependencyKey {
     )
 
     /// Empty: every `.active` asks, and a test that isn't about sharing has nothing waiting.
-    static let testValue = SharedRouteInboxClient(take: { nil })
-    static let previewValue = testValue
+    static let testValue: SharedRouteInboxClient = SharedRouteInboxClient(take: { nil })
+    static let previewValue: SharedRouteInboxClient = testValue
 }
 
 extension DependencyValues {

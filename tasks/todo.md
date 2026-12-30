@@ -5523,3 +5523,27 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
       with a sensor missing. The stack's gaps now tighten when the full ones don't fit (`DashboardSideControls`)
 - [x] Review: Sensors showing or hiding moved Pause, Resume and Finish. Its place is now always kept (Brian's choice)
 - [x] Full suite after the review changes: 4,023 passed, 0 failed, 9 skipped, 12 expected failures
+
+---
+
+# #655: App Store screenshots from a replayed ride
+
+The real app on a simulator, fed the hero ride in `assets/app-store/ride/`, captured by a script. Output is raw
+captures; Sketch adds frames and captions.
+
+- [x] Sync `main` into `feat/monetization-main` (#824)
+- [x] Replay code in `Cyclometer/Cyclometer/Replay/`, simulator Debug builds only
+- [x] First `cruise` capture on iPhone, page 1
+- [x] Map heading-up: a replay-only camera, as the simulator has no compass
+- [x] `cruise` moved to 7568 s: level road, zone 2
+- [x] iPhone Duo: fold state, both displays, image sizes
+- [x] `radar`, `climb`, page 2, then Add Widget, Start, Ride Details, Route Details
+- [x] `scripts/app-store-screenshots.sh`, iPhone then Duo
+- [x] Brian approved the screens and moments
+- [x] Page 2: Ascent and Descent instead of a second Heart Rate Zones (Brian); Distance Remaining takes Ascent's old place
+- [x] Unit tests (`ReplayTests`), Release build free of replay code and GPX, `assets/TCA.md` §8
+- [x] Replay time moves with the main thread: on a busy Mac, two ride ticks landed at once and a zone lost 2 s
+- [x] Full suite: 4,437 passed, 1 failed, 10 skipped, 12 expected failures. The failure, `testRideDashboardObscured`
+      (light), is off by at most 2 of 255 and passes when rerun (#666 likely). No reference changed
+- [ ] PR, merged with a **merge commit**: #824 was squashed, so `feat/monetization-main` has `main`'s changes but not its
+      history. This branch carries the real merge
