@@ -22,6 +22,8 @@ struct RouteDetailView: View {
     /// static stored properties.
     static let elevationChartHeight: CGFloat = 120
 
+    @Environment(\.timelineNow) private var timelineNow
+
     var body: some View {
         // The screen's, not the list's: the header is half the screen, and the toolbar's bottom is
         // where the title passes under it (`RideDetailView`).
@@ -31,7 +33,7 @@ struct RouteDetailView: View {
             TimelineView(.everyMinute) { context in
                 RouteDetailList(
                     store: store,
-                    now: context.date,
+                    now: timelineNow(context.date),
                     screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
                     toolbarBottom: proxy.safeAreaInsets.top,
                     isUseRouteHidden: isUseRouteHidden

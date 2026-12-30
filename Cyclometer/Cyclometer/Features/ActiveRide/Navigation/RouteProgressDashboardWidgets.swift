@@ -35,6 +35,7 @@ struct ETADashboardWidget: DashboardWidget {
 
     let size: WidgetSize
     let store: StoreOf<ActiveRideFeature>
+    @Environment(\.timelineNow) private var timelineNow
 
     var body: some View {
         let remainingMeters = store.navigation.remainingDistanceMeters
@@ -50,7 +51,7 @@ struct ETADashboardWidget: DashboardWidget {
         TimelineView(EverySecondSchedule(isRunning: isArriving)) { context in
             ETAWidget(
                 arrival: Self.arrival(
-                    now: context.date,
+                    now: timelineNow(context.date),
                     remainingMeters: remainingMeters,
                     averageSpeedMPS: averageSpeedMPS,
                     movingSeconds: movingSeconds

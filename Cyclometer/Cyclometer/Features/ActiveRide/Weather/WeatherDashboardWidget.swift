@@ -12,13 +12,14 @@ struct WeatherDashboardWidget: DashboardWidget {
 
     let size: WidgetSize
     let store: StoreOf<ActiveRideFeature>
+    @Environment(\.timelineNow) private var timelineNow
 
     var body: some View {
         // Once a minute, as W21 does: rain turns to "Now" on the hour, and a forecast an hour old
         // goes, whether or not a fix arrives.
         if store.hasFullAccess {
             TimelineView(.everyMinute) { context in
-                widget(at: context.date)
+                widget(at: timelineNow(context.date))
             }
         } else {
             LockedWidget(title: Self.title) { store.send(.unlockTapped(.weather)) }

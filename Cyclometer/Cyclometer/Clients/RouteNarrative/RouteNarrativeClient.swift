@@ -46,11 +46,11 @@ extension RouteNarrativeClient: DependencyKey {
 
     /// Behaves like a device without Apple Intelligence, so no existing suite sees a new action
     /// and every snapshot stays deterministic.
-    static let testValue = RouteNarrativeClient(
+    static let testValue: RouteNarrativeClient = RouteNarrativeClient(
         isAvailable: { false },
         narrate: { _ in throw RouteNarrativeError.unavailable }
     )
-    static let previewValue = testValue
+    static let previewValue: RouteNarrativeClient = testValue
 }
 
 extension DependencyValues {
