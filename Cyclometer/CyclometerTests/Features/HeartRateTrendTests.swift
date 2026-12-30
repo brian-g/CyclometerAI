@@ -39,4 +39,12 @@ struct HeartRateTrendTests {
         let flat = (60..<90).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 150) }
         #expect(Trend(old + flat) == .steady)
     }
+
+    /// The wall clock can step back mid-ride (a time sync), leaving older readings stamped later than
+    /// the newest. They don't count.
+    @Test func clockSteppingBackIsIgnored() {
+        let beforeStep = (100..<160).map { HeartRateSample(time: start.addingTimeInterval(Double($0)), bpm: 180) }
+        #expect(Trend(beforeStep + strap(baseline: 140, recent: 145)) == .up)
+        #expect(Trend(beforeStep + strap(baseline: 140, recent: 140)) == .steady)
+    }
 }

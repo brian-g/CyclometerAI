@@ -22,16 +22,25 @@ extension Trend {
     /// ride a few seconds old — is steady: no evidence of a change.
     init(_ samples: [HeartRateSample]) {
         guard let newest = samples.last?.time else { self = .steady; return }
-        func mean(from older: TimeInterval, to newer: TimeInterval) -> Double? {
-            let bpms = samples.lazy
-                .filter { newest.timeIntervalSince($0.time) < older && newest.timeIntervalSince($0.time) >= newer }
-                .map { Double($0.bpm) }
-            let count = bpms.count
-            return count > 0 ? bpms.reduce(0, +) / Double(count) : nil
+        // Back from the newest and stopping at the baseline's far end: the samples run to an hour, and
+        // W4 asks on every redraw.
+        var recentSum = 0, recentCount = 0, baselineSum = 0, baselineCount = 0
+        for sample in samples.reversed() {
+            let age = newest.timeIntervalSince(sample.time)
+            guard age < Self.heartRateBaselineSeconds else { break }
+            // Newer than the newest: the wall clock stepped back since.
+            guard age >= 0 else { continue }
+            if age < Self.heartRateRecentSeconds {
+                recentSum += sample.bpm
+                recentCount += 1
+            } else {
+                baselineSum += sample.bpm
+                baselineCount += 1
+            }
         }
-        guard let recent = mean(from: Self.heartRateRecentSeconds, to: 0),
-              let baseline = mean(from: Self.heartRateBaselineSeconds, to: Self.heartRateRecentSeconds)
-        else { self = .steady; return }
+        guard recentCount > 0, baselineCount > 0 else { self = .steady; return }
+        let recent = Double(recentSum) / Double(recentCount)
+        let baseline = Double(baselineSum) / Double(baselineCount)
         let change = recent - baseline
         self = change >= Self.heartRateThresholdBPM ? .up : change <= -Self.heartRateThresholdBPM ? .down : .steady
     }

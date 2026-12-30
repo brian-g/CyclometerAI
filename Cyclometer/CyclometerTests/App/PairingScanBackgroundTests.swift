@@ -98,14 +98,15 @@ struct PairingScanBackgroundTests {
     private static func makeStore(
         radio: Radio,
         csc: BLECSCClient? = nil,
-        radar: VariaRadarClient? = nil
+        radar: VariaRadarClient? = nil,
+        initialState: () -> AppFeature.State = { AppFeature.State() }
     ) -> TestStoreOf<AppFeature> {
         let storage = FileStorage.inMemory
         let transport = radio.transport
         return withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
-            let store = TestStore(initialState: AppFeature.State()) {
+            let store = TestStore(initialState: initialState()) {
                 AppFeature()
             } withDependencies: {
                 $0.bleCSCClient = csc ?? .live(bleClient: transport, clock: TestClock())
@@ -259,6 +260,33 @@ struct PairingScanBackgroundTests {
         await store.send(.settings(.deviceManagement(.onDisappear)))
         await store.finish()
         #expect(radio.scanning.isEmpty)
+    }
+
+    /// #800: a ride started with the Sensors list open leaves the list up beneath the dashboard, which
+    /// covers it for the whole ride. `.active` arrives there too, after Notification Centre or a call.
+    @Test("Sensors list under the dashboard: its pairing scan stops, and restarts on minimizing")
+    func sensorsUnderTheDashboard() async {
+        let radio = Radio()
+        let store = Self.makeStore(radio: radio) {
+            AppFeature.State(activeRide: ActiveRideFeature.State(recordingState: .active))
+        }
+
+        await store.send(.settings(.deviceManagement(.task)))
+        #expect(radio.scanning == Self.allKinds)
+
+        await store.send(.dashboardOpened)
+        await expectEventually { radio.scanning.isEmpty }
+        await store.send(.scenePhaseChanged(.active))
+        await allowStrayCallsToLand()
+        #expect(radio.scanning.isEmpty)
+
+        await store.send(.dashboardDismissed)
+        let allKinds = Self.allKinds
+        await expectEventually { radio.scanning == allKinds }
+
+        await store.send(.settings(.deviceManagement(.onDisappear)))
+        await expectEventually { radio.scanning.isEmpty }
+        await store.skipInFlightEffects(strict: false)
     }
 
     /// The rider tapped Pair and left Sensors before the 0x2A5C answer: that is the last

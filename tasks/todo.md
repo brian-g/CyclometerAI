@@ -5492,3 +5492,34 @@ headline is "Get everything in Acme Ride"; the banner is pinned under the title.
 - Full run: 4,408 passed, 3 failed, all in `RideSummaryPresentationTests`, which check every state change and didn't
   expect `isSummaryClosing` on a plain S10 close. Expectations updated; that suite then passed 29 of 29.
 - Existing snapshot references unchanged. 11 new ones.
+
+---
+
+## #800: Starting a ride leaves the app's navigation where it was (2026-12-26)
+
+- [x] `presentActiveRide` no longer selects the Rides tab
+- [x] What the tab switch was hiding: Settings entries commit at ride start; the S20 on screen reloads after S10;
+      the Routes map stops tracking, and pairing scans stop, under the dashboard
+- [x] Tests: tab kept from all three tabs, Settings entries, S20 reload, scans under the dashboard
+- [ ] On device: map dot and following come back on minimize; minimize and finish animations from Routes and Settings
+
+**Review.** Full suite: 4,015 passed, 2 failed, 1 without a result. The failures were `RideLockScreenSnapshotTests`' live
+timer drawn at 0:01 instead of 0:00 on a slow render. Both suites involved passed when rerun (34 tests).
+Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
+
+---
+
+## #797: Dashboard buttons in the side column on iPhone Duo
+
+- [x] `RideControlsColumn` (pure): the side safe area, when a button fits in it; otherwise the bottom row
+- [x] `RideControls` stacks vertically there; Finish above Resume, so Resume takes Pause's place
+- [x] Edit mode keeps the status bar there, so the grid no longer widens into the column (Brian: "edit mode should not
+      take that space"; the known gap left by #747 PR B)
+- [x] UX.md §S05
+- [x] Add and Done move into the column too, above the ride controls (Brian)
+- [x] Brian ran it on the Duo simulator (looks good)
+- [x] Full suite: 4,020 passed, 0 failed, 9 skipped, 12 expected failures; no snapshot reference changed
+- [x] Review fix: another app's Live Activity pushes the status icons down the column, onto Add when editing while paused
+      with a sensor missing. The stack's gaps now tighten when the full ones don't fit (`DashboardSideControls`)
+- [x] Review: Sensors showing or hiding moved Pause, Resume and Finish. Its place is now always kept (Brian's choice)
+- [x] Full suite after the review changes: 4,023 passed, 0 failed, 9 skipped, 12 expected failures
