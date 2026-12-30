@@ -28,12 +28,12 @@ struct PaywallView: View {
 
     private var hero: some View {
         VStack(spacing: Spacing.md) {
-            Image(systemName: store.feature.paywallSymbol)
+            Image(systemName: store.feature?.paywallSymbol ?? "lock.open.fill")
                 .font(.largeTitle)
                 .imageScale(.large)
                 .foregroundStyle(Color.cyPrimary)
                 .accessibilityHidden(true)
-            Text(store.feature.paywallHeadline)
+            Text(store.feature?.paywallHeadline ?? "Get everything in Acme Ride")
                 .font(.title.bold())
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
@@ -42,7 +42,7 @@ struct PaywallView: View {
 
     private var included: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Also included")
+            Text(store.feature == nil ? "Included" : "Also included")
                 .font(.subheadline.weight(.semibold))
                 .textCase(.uppercase)
                 .foregroundStyle(Color.cyTextSecondary)
@@ -124,7 +124,7 @@ struct PaywallView: View {
 
 @MainActor
 private func paywallPreview(
-    _ feature: GatedFeature,
+    _ feature: GatedFeature?,
     price: PaywallFeature.Price = .loaded("$9.99"),
     inFlight: PaywallFeature.InFlight? = nil,
     isAwaitingApproval: Bool = false
@@ -142,6 +142,10 @@ private func paywallPreview(
 
 #Preview("Loaded — Radar") {
     paywallPreview(.radar)
+}
+
+#Preview("Loaded — No trigger") {
+    paywallPreview(nil)
 }
 
 #Preview("Loaded — Sensors") {

@@ -239,4 +239,11 @@ struct GatedFeaturePaywallTests {
         #expect(Set(included) == Set(GatedFeature.allCases).subtracting([trigger, .arGlasses, .extraSensors]))
         #expect(included.count == Set(included).count)
     }
+
+    @Test("Opened for the unlock itself, the list is everything it includes (#789)")
+    func generalPaywallListsEverything() {
+        #expect(GatedFeature.paywallIncluded(besides: nil) == [
+            .extraDashboardPages, .radar, .weather, .appleHealth, .services,
+        ])
+    }
 }

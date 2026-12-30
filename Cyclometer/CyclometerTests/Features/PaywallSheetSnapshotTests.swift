@@ -23,7 +23,7 @@ final class PaywallSheetSnapshotTests: XCTestCase {
         }
     )
 
-    private func sheet(_ feature: GatedFeature) -> some View {
+    private func sheet(_ feature: GatedFeature?) -> some View {
         var state = PaywallFeature.State(feature: feature)
         state.price = .loaded("$9.99")
         return PaywallView(store: Store(initialState: state) { EmptyReducer() })
@@ -35,6 +35,14 @@ final class PaywallSheetSnapshotTests: XCTestCase {
     func testPaywallSheetRadar() {
         assertSnapshot(
             of: UIHostingController(rootView: sheet(.radar).preferredColorScheme(.light)),
+            as: .image(on: device, drawHierarchyInKeyWindow: true, traits: .snapshot(.light))
+        )
+    }
+
+    /// Opened for the unlock itself (#789): the whole list, under Included.
+    func testPaywallSheetGeneral() {
+        assertSnapshot(
+            of: UIHostingController(rootView: sheet(nil).preferredColorScheme(.light)),
             as: .image(on: device, drawHierarchyInKeyWindow: true, traits: .snapshot(.light))
         )
     }

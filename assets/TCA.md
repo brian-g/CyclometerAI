@@ -110,7 +110,7 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 ├── SettingsFeature                    (S12)
 │   ├── DeviceManagementFeature        (S11)
 │   ├── path: AccountsFeature          (S12.1, StackState)
-│   └── debugPaywall: PaywallFeature   (@Presents — Settings → Debug, debug builds)
+│   └── paywall: PaywallFeature        (@Presents — Unlock Acme Ride, and Settings → Debug)
 ├── StartSheetFeature                  (@Presents — S05.1)
 │   └── path: RoutePickerFeature       (S05.2, pushed on the sheet's own stack)
 ├── ActiveRideFeature                  (optional — S05 dashboard; accessory is a view, not a feature)
@@ -121,12 +121,14 @@ AppFeature                             (App/ — tab selection, ride lifecycle, 
 │   ├── AlertOrchestratorFeature
 │   ├── TrackPointRecorderFeature
 │   └── NavigationFeature              (route, turn alerts)
-└── RideSummaryFeature                 (@Presents — S10, post-ride)
+├── RideSummaryFeature                 (@Presents — S10, post-ride)
+└── TrialEndedFeature                  (@Presents — S24, day 29, #789)
+    └── paywall: PaywallFeature        (@Presents)
 ```
 
 `PaywallFeature` (S23, #788) has no one parent: each gate presents it with `@Presents` from its own
 trigger: S10, S15 (`Destination.paywall`), S14, S12.1, the Routes tab, S11, the dashboard, S05.1 and S20
-(#793, #667, #790, #791, #792). It needs no delegate, since `AppFeature`'s entitlement subscription
+(#793, #667, #790, #791, #792). Settings, S14's trial banner and S24 open it with no feature (#789). It needs no delegate, since `AppFeature`'s entitlement subscription
 carries an unlock everywhere.
 
 Radar and location are not child features: `ActiveRideFeature` consumes their clients
@@ -1068,6 +1070,7 @@ Cyclometer/
 │   │                                      // StravaRoutesFeature/View (S19's Strava tab, #634),
 │   │                                      // RouteLibrary+Load, ShareExtension/ShareRouteView (#678)
 │   ├── Paywall/                           // PaywallFeature/View, GatedFeature+Paywall (S23, #788)
+│   ├── TrialEnded/                        // TrialEndedFeature/View (S24, #789)
 │   ├── Settings/                          // SettingsFeature/View, DeviceManagement*, Accounts* (S12.1)
 │   └── Onboarding/                        // Onboarding*, Welcome*, SensorPairing*
 │

@@ -122,6 +122,20 @@ struct StravaReconnectAlertTests {
         #expect(store.state.stravaReconnect == .rideNotSentToStrava)
     }
 
+    /// SwiftUI closes a root alert when one comes up in a tab, and the rider never answered it.
+    @Test("closed by a tab's alert, it's still due, and asked again after")
+    func tabAlertIsNoAnswer() async {
+        let store = makeStore()
+        await store.send(refuse())
+        await store.send(.routes(.importResponse(.failure(RouteImportFailure(GPXImportError.malformed)))))
+        await store.send(.stravaReconnect(.dismiss))
+        #expect(store.state.stravaReconnect == nil)
+        #expect(store.state.isStravaReconnectDue)
+
+        await store.send(.routes(.alert(.dismiss)))
+        #expect(store.state.stravaReconnect == .rideNotSentToStrava)
+    }
+
     /// S10's Reconnect, still finishing as the rider closed it, can't resume the queue itself.
     @Test("reconnected before it could show, it never does, and the ride goes")
     func reconnectedFirst() async {

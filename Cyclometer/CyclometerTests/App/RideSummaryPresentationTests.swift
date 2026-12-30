@@ -159,6 +159,7 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
+            $0.isSummaryClosing = true
             $0.savingHealthChoiceIDs = [Self.rideId]
         }
         await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
@@ -192,6 +193,7 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
+            $0.isSummaryClosing = true
             $0.savingHealthChoiceIDs = [Self.rideId]
         }
         await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }
@@ -214,6 +216,7 @@ struct RideSummaryPresentationTests {
         await store.send(.rideSummary(.dismiss)) {
             $0.rideSummary?.$preferences.withLock { $0.syncDestinationDefaults = [.appleHealth: true] }
             $0.rideSummary = nil
+            $0.isSummaryClosing = true
             $0.savingHealthChoiceIDs = [Self.rideId]
         }
         await store.receive(\.healthChoiceSaved) { $0.savingHealthChoiceIDs = [] }

@@ -5469,3 +5469,26 @@ Branch `fix/814-unlock-finishes-action` → PR into `feat/monetization-main`. Th
   - Auto-end could fire as the dashboard's paywall slid away, and its Finish alert forgot the Add.
   - With the ride minimized, auto-end could drop a tab's tap, or open the dashboard under Strava's sign-in.
 - Full suite after the fixes: 4,380 run, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## #789: Trial UI — Settings row, Rides banner, day-29 sheet (2026-12-29)
+
+Branch `feat/789-trial-ui` → PR into `feat/monetization-main`. Brian chose: the row stays while Free; the paywall's
+headline is "Get everything in Acme Ride"; the banner is pinned under the title.
+
+### Plan
+
+- [x] Paywall with no trigger
+- [x] Settings row, Rides banner, S24
+- [x] UX.md, Monetization.md, TCA.md
+- [x] Simulator run
+- [x] Brian tries it on his iPhone
+- [x] Tests and snapshots
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Full run: 4,408 passed, 3 failed, all in `RideSummaryPresentationTests`, which check every state change and didn't
+  expect `isSummaryClosing` on a plain S10 close. Expectations updated; that suite then passed 29 of 29.
+- Existing snapshot references unchanged. 11 new ones.

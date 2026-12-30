@@ -92,7 +92,7 @@ struct TabPresentationIntentTests {
                 state.settings.path.append(.stravaAccount(account))
             case .debugPaywall:
                 // Settings → Debug → Show Paywall (#788).
-                state.settings.debugPaywall = PaywallFeature.State(feature: .radar)
+                state.settings.paywall = PaywallFeature.State(feature: .radar)
             // While Free (#667): S15's capsules, S14's swipe, a shared Strava route, S12.1's Connect.
             case .ridePaywall:
                 rideDetail.destination = .paywall(PaywallFeature.State(feature: .appleHealth))
@@ -142,7 +142,7 @@ struct TabPresentationIntentTests {
             case .stravaAlert: return state.routes.strava.alert != nil
             case .accountAlert:
                 return state.settings.path.contains { $0.stravaAccount?.alert != nil }
-            case .debugPaywall: return state.settings.debugPaywall != nil
+            case .debugPaywall: return state.settings.paywall != nil
             case .routeWeatherPaywall: return routeDetails.contains { $0.paywall != nil }
             case .ridesPaywall: return state.rides.paywall != nil || state.rides.syncAwaitingUnlock != nil
             case .routesPaywall:
@@ -501,7 +501,7 @@ struct TabPresentationIntentTests {
                 account.paywall = paywall
                 state.settings.path.append(.stravaAccount(account))
             case .sensors: state.settings.deviceManagement.paywall = paywall
-            case .debug: state.settings.debugPaywall = paywall
+            case .debug: state.settings.paywall = paywall
             case .routeInDetail: state.routes.detail = route
             case .routeOnRidesStack: state.rides.path.append(.route(route))
             case .routeOnRoutesStack: state.routes.path.append(.route(route))
@@ -520,7 +520,7 @@ struct TabPresentationIntentTests {
             case .account:
                 .settings(.path(.element(id: state.settings.path.ids.first!, action: .stravaAccount(.paywall(.presented(action))))))
             case .sensors: .settings(.deviceManagement(.paywall(.presented(action))))
-            case .debug: .settings(.debugPaywall(.presented(action)))
+            case .debug: .settings(.paywall(.presented(action)))
             case .routeInDetail: .routes(.detail(.presented(.paywall(.presented(action)))))
             case .routeOnRidesStack:
                 .rides(.path(.element(id: state.rides.path.ids.first!, action: .route(.paywall(.presented(action))))))

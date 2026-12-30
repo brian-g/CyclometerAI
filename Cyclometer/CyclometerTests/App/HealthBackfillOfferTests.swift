@@ -45,7 +45,11 @@ struct HealthBackfillOfferTests {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
-            $preferences.withLock { $0.hasAnsweredHealthBackfillOffer = hasAnswered }
+            $preferences.withLock {
+                $0.hasAnsweredHealthBackfillOffer = hasAnswered
+                // The day-29 sheet (#789) isn't what's tested here.
+                $0.hasSeenTrialEnded = true
+            }
             var state = AppFeature.State(entitlement: .free)
             state.settings.entitlement = .free
             state.hasCheckedForResumableRide = true
@@ -151,13 +155,13 @@ struct HealthBackfillOfferTests {
     @Test("it waits for the paywall that sold the unlock to close")
     func waitsForPaywall() async {
         let store = makeStore(Rides(deferred: 1)) {
-            $0.settings.debugPaywall = PaywallFeature.State(feature: .appleHealth)
+            $0.settings.paywall = PaywallFeature.State(feature: .appleHealth)
         }
         await store.send(.entitlementChanged(.unlocked))
         #expect(store.state.isHealthBackfillOfferDue)
         #expect(store.state.healthBackfill == nil)
 
-        await store.send(.settings(.debugPaywall(.dismiss)))
+        await store.send(.settings(.paywall(.dismiss)))
         await store.receive(\.healthBackfillCounted)
         #expect(store.state.healthBackfill != nil)
     }
