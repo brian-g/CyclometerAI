@@ -5176,3 +5176,4 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
 - [x] Full suite: 3,414 passed, 0 failed, 9 skipped, 12 expected failures (parameterised tests counted once)
 - [ ] VoiceOver reads the headers as headings: expected from the system header, not checked
 - [ ] After this reaches `feat/monetization-main`: re-record `trial-banner` there
+- [x] Review: a list left open past midnight kept the old day's groups under rows that had moved on. `dayChanged` regroups it

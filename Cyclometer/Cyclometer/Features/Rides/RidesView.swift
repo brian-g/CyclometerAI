@@ -26,6 +26,11 @@ struct RidesView: View {
         }
         .navigationTitle("Rides")
         .task { store.send(.task) }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged) {
+                store.send(.dayChanged)
+            }
+        }
     }
 
     private var rideList: some View {

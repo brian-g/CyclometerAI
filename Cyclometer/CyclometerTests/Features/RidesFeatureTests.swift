@@ -634,8 +634,9 @@ struct RidesFeatureTests {
         ])
     }
 
-    @Test("returning to the app in a new week moves the rides to Last Week")
-    func becomingActiveRegroups() async {
+    @Test("a new week moves the rides to Last Week, on returning to the app or at midnight with the list open",
+          arguments: [false, true])
+    func newWeekRegroups(atMidnight: Bool) async {
         let ride = Self.summary(startedAt: Self.now)
         let nextWeek = Self.now.addingTimeInterval(7 * 86_400)
         var state = RidesFeature.State(rides: [ride])
@@ -648,7 +649,7 @@ struct RidesFeatureTests {
         }
         #expect(store.state.sections.map(\.id) == [.thisWeek])
 
-        await store.send(.appBecameActive) {
+        await store.send(atMidnight ? .dayChanged : .appBecameActive) {
             $0.periods = RideListPeriods(now: nextWeek, calendar: Self.calendar)
         }
         #expect(store.state.sections.map(\.id) == [.lastWeek])

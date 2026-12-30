@@ -1533,7 +1533,7 @@ No Sketch frame: this section is the record.
 - Weeks start on the day the rider's region sets, and are the weeks Siri's ride totals count (`RidePeriod`)
 - Headers use the system's plain-list style and stick to the top while their rides scroll. VoiceOver reads them as headings
 - Lines divide the rides within a group. There is none under a group's last ride
-- The groups are worked out again each time the list loads and when the app returns to the foreground
+- The groups are worked out again each time the list loads, when the app returns to the foreground, and at midnight while the list is open
 - The "Ride Tracks Unavailable" notice stays above the first header
 
 ### Per-Row Content
