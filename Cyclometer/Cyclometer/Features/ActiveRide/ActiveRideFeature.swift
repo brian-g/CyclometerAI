@@ -910,11 +910,12 @@ struct ActiveRideFeature {
                 // pause behind an alert nobody sees, which also holds off every auto-resume. The
                 // ride stays active and still stopped, so the next tick after the sheet closes
                 // tries again. Held the same way while the dashboard is minimized and can't open
-                // (#711): `AppFeature` opens it for the alert otherwise. And while the paywall is up
-                // (#791): closing it would cancel the purchase it is finishing. And until the Add that
-                // opened it is finished (#814): the Finish alert would forget it.
+                // (#711): `AppFeature` opens it for the alert otherwise. And while the paywall is
+                // busy (#791): closing it would cancel the purchase it is finishing. An idle one closes for
+                // the alert, as a tab's does. And once it has closed, until the Add that opened it is
+                // finished (#814): the Finish alert would forget it.
                 guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked,
-                      state.paywall == nil, state.addAwaitingUnlock == nil
+                      !(state.paywall?.isBusy ?? (state.addAwaitingUnlock != nil))
                 else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))
@@ -1648,7 +1649,7 @@ struct ActiveRideFeature {
     private static func presentFinishAlert(_ state: inout State) {
         state.isAddWidgetPresented = false
         state.isSensorsSheetPresented = false
-        // Never one on screen: auto-end and End Ride wait for it (#791).
+        // Never a busy one from auto-end, which waits for it (#791).
         state.paywall = nil
         state.addAwaitingUnlock = nil
         state.finishAlert = AlertState {

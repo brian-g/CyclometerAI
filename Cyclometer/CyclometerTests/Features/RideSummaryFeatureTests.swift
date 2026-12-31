@@ -831,8 +831,8 @@ struct RideSummaryFeatureTests {
         await store.send(.syncDestinationTapped(.service(.strava)))
         await load(store)
         await store.send(.paywall(.dismiss))
-        #expect(store.state.alert != nil)
         await store.send(.paywallClosed)
+        #expect(store.state.alert != nil)
         await store.receive(.accessResolved(hasFullAccess: true))
         #expect(!store.state.isReconnecting)
         #expect(store.state.alert != nil)
@@ -871,6 +871,9 @@ struct RideSummaryFeatureTests {
 
         await store.send(.paywall(.dismiss))
         #expect(store.state.paywall == nil)
+        // Still sliding away: an alert set now would never show.
+        #expect(store.state.alert == nil)
+        await store.send(.paywallClosed)
         #expect(store.state.alert == RideSummaryFeature.unsavedTrackAlert(lost, calendar: Self.calendar))
     }
 

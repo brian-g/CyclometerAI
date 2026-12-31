@@ -2455,24 +2455,28 @@ struct ActiveRideFeatureStateMachineTests {
     }
 
     /// #791: closing the paywall for the Finish alert would cancel the purchase it is finishing.
-    @Test("Auto-end waits for the paywall to close")
+    @Test("Auto-end waits for a purchase in the paywall, then closes it, forgetting the Add that opened it")
     func autoEndWaitsForPaywall() async {
         let store = makeStore(
             state: {
                 var state = ActiveRideFeature.State(recordingState: .active)
                 state.hasFullAccess = false
+                state.addAwaitingUnlock = .widget
                 state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                state.paywall?.inFlight = .purchase
                 return state
             }(),
             isAutoPauseEnabled: false
         )
         await store.send(.autoEndTriggered)
-        await store.send(.paywall(.dismiss)) {
-            $0.paywall = nil
+        await store.send(.paywall(.presented(.purchaseFinished(.cancelled)))) {
+            $0.paywall?.inFlight = nil
         }
         store.exhaustivity = .off(showSkippedAssertions: false)
         await store.send(.autoEndTriggered)
         await store.receive(\.finishTapped)
+        #expect(store.state.paywall == nil)
+        #expect(store.state.addAwaitingUnlock == nil)
         #expect(store.state.finishAlert != nil)
     }
 

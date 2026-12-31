@@ -193,6 +193,39 @@ struct EntitlementsModelTests {
         #expect(fixture.start.value == nil)
     }
 
+    @Test("A ride started before the App Store can give the purchase date doesn't start a fresh trial")
+    func undecidedFallbackStartsNoTrial() async {
+        let purchaseDate = LockIsolated<Date?>(nil)
+        let start = LockIsolated<Date?>(nil)
+        let (changes, change) = AsyncStream<EntitlementsModel.Change>.makeStream()
+        let model = EntitlementsModel(sources: .init(
+            isUnlocked: { false },
+            purchase: { .cancelled },
+            restore: {},
+            displayPrice: { "$9.99" },
+            originalPurchaseDate: {
+                guard let date = purchaseDate.value else { throw EntitlementsError.productUnavailable }
+                return date
+            },
+            hasRideHistory: { true },
+            trialStart: .inMemory(start),
+            fallbackStart: .inMemory(),
+            changes: { changes },
+            now: { Self.date(6, 1) },
+            calendar: Self.calendar
+        ))
+        await model.listen()
+        var updates = model.updates().makeAsyncIterator()
+        #expect(await updates.next() == .trial(daysRemaining: 28))
+        await model.recordFirstRide(Self.date(6, 1))
+        #expect(start.value == nil)
+
+        // Back online, and the app comes forward.
+        purchaseDate.setValue(Self.date(3, 1))
+        change.yield(.other)
+        #expect(await updates.next() == .free)
+    }
+
     @Test("The fallback holds on a later launch that can't read the purchase date (#806)")
     func fallbackHoldsAcrossLaunches() async {
         let fixture = Fixture(

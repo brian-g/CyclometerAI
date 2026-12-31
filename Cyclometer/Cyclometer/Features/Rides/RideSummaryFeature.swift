@@ -388,14 +388,12 @@ struct RideSummaryFeature {
                     return .none
                 }
 
-            case .paywall(.dismiss):
-                if let alert = state.alertHeldByPaywall {
+            case .paywallClosed:
+                // Not on the paywall's dismiss: set while the sheet slides away, the alert would never show.
+                if state.paywall == nil, let alert = state.alertHeldByPaywall {
                     state.alert = alert
                     state.alertHeldByPaywall = nil
                 }
-                return .none
-
-            case .paywallClosed:
                 guard state.syncAwaitingUnlock != nil else { return .none }
                 return .run { [entitlements] send in
                     await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
