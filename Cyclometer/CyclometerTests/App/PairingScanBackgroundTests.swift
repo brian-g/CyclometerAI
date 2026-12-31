@@ -118,6 +118,7 @@ struct PairingScanBackgroundTests {
                 // What a ride started and finished through `AppFeature` needs, as in
                 // `RideSummaryPresentationTests`.
                 $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+                $0.calendar = Calendar(identifier: .gregorian)
                 $0.uuid = .incrementing
                 $0.locationClient = .testValue
                 $0.hapticsClient = .testValue

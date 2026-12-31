@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-30 — §S14 Date Groups (#813): the list is grouped under This Week, Last Week, Earlier This Month and month headers.  
 **Updated:** 2026-12-19 — §W4 and §W5 (#766): the watermarks no longer give most of their height to zone 1. Each starts where Z1 is as tall as an average of Z2–Z4, and keeps its top (max HR; 150 rpm). A reading off the scale is drawn at its edge, so coasting still drops to the bottom. The sheets' charts keep their full axes.  
 **Updated:** 2026-12-18 — §S12 defaults (#748): Auto-dim and Place Names start off, Resume When Moving starts on. Auto-pause and Show Live Activity stay on. A rider who has already saved settings keeps their own values.  
 **Updated:** 2026-12-18 — §S12's Zones rows (#746): each zone's segment is as wide as the zone, not a fifth of the bar. A narrow zone is at least 4 pt; Sprint is as wide as Zone 4; crowded labels move apart.  
@@ -1519,6 +1520,21 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
 > *Refer to `assets/design/Design.sketch` — S14.*
 
 **Wide display (#747):** where there's room for two columns — the inner display of an open iPhone Duo — S14 is the leading column and the ride a row picks (S15) fills the trailing one, the row highlighted. Until a row is tapped the trailing column shows `ContentUnavailableView` "Select a Ride" (`figure.outdoor.cycle`). Links from that S15 (its Route row's S20, and on) push within the trailing column. Picking another row replaces what it shows. Folded, or on any other iPhone, the two collapse to one stack and a row pushes S15 as before. Deleting the ride the trailing column shows closes it.
+
+### Date Groups (#813)
+No Sketch frame: this section is the record.
+
+- Each ride is under the first header that matches when it started:
+  1. **This Week**: the current calendar week
+  2. **Last Week**: the previous calendar week, even where it falls in the previous month
+  3. **Earlier This Month**: the rest of the current month
+  4. **The month's name**: "November" in the current year, "December 2025" for a prior one
+- Groups, and the rides in them, are newest first. A group with no rides has no header
+- Weeks start on the day the rider's region sets, and are the weeks Siri's ride totals count (`RidePeriod`)
+- Headers use the system's plain-list style and stick to the top while their rides scroll. VoiceOver reads them as headings
+- Lines divide the rides within a group. There is none under a group's last ride
+- The groups are worked out again each time the list loads, when the app returns to the foreground, and at midnight while the list is open
+- The "Ride Tracks Unavailable" notice stays above the first header
 
 ### Per-Row Content
 - Map thumbnail (56×56pt, rounded corners). A static image captured once after the ride ends, or at the next launch if that capture failed (#177), never a live map per row, which would be a performance issue: the recorded track in `brMapTravelPath` over a muted map with points of interest hidden, stored on the ride in light and dark. It is framed so the track fills the square, with its stroke 3pt from the edge on the longer axis (#280). A ride that barely moved is shown at least 200 m across. Place and road names can't be switched off in MapKit's standard style, so a few may show. A ride recorded before #177, or with no GPS track, shows a placeholder.

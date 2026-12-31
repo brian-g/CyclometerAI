@@ -5160,3 +5160,20 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
       with a sensor missing. The stack's gaps now tighten when the full ones don't fit (`DashboardSideControls`)
 - [x] Review: Sensors showing or hiding moved Pause, Resume and Finish. Its place is now always kept (Brian's choice)
 - [x] Full suite after the review changes: 4,023 passed, 0 failed, 9 skipped, 12 expected failures
+
+---
+
+## #813: Rides list grouped by date (2026-12-30)
+
+- [x] `RideListSections.swift`: period boundaries from `RidePeriod`, sections derived from the flat list
+- [x] `RidesFeature`: `periods` set by each read, and again on `appBecameActive` from `AppFeature`
+- [x] `RidesView`: a `Section` per group
+- [x] UX.md §S14, TCA.md §8
+- [x] Tests written: `RideListSectionsTests`, `RidesFeatureTests`, `AppFeatureTests`, snapshot fixture
+- [x] No line under a group's last ride (Brian)
+- [x] Brian approved the look
+- [x] Re-recorded `populated` and `tracks-unavailable`; `empty` and `history-unavailable` unchanged
+- [x] Full suite: 3,414 passed, 0 failed, 9 skipped, 12 expected failures (parameterised tests counted once)
+- [ ] VoiceOver reads the headers as headings: expected from the system header, not checked
+- [ ] After this reaches `feat/monetization-main`: re-record `trial-banner` there
+- [x] Review: a list left open past midnight kept the old day's groups under rows that had moved on. `dayChanged` regroups it

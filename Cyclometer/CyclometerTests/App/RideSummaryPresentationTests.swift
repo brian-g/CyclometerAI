@@ -30,6 +30,7 @@ struct RideSummaryPresentationTests {
             } withDependencies: {
                 $0.continuousClock = TestClock()
                 $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+                $0.calendar = Calendar(identifier: .gregorian)
                 $0.uuid = .incrementing
                 $0.bleHRClient = .testValue
                 $0.variaRadarClient = .testValue

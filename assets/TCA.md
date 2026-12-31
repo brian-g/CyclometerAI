@@ -1046,7 +1046,8 @@ Cyclometer/
 │   │   │                                  // RideBanner
 │   │   ├── SensorHealth/                  // SensorHealthFeature (#391), SensorsButton + SensorsSheet (#464, #466)
 │   │   └── Calibration/                   // WheelCalibrationFeature, WheelCalibration, CalibrationWindowProbe
-│   ├── Rides/                             // RidesFeature/View, RideDetail*, RideSummary*, SyncQueueFeature (#630),
+│   ├── Rides/                             // RidesFeature/View, RideListSections (#813), RideDetail*, RideSummary*,
+│   │                                      // SyncQueueFeature (#630),
 │   │                                      // StartSheet*, RoutePicker*, RideWeatherSummary +
 │   │                                      // RideWindExposure (S15 Weather, #151)
 │   ├── Routes/                            // RoutesFeature/View, RouteDetail*, RouteFilter,
