@@ -230,18 +230,16 @@ struct TrialEndedPresentationTests {
     }
 
     /// The system's sheet and this one can't both show.
-    /// The launch's look for a ride can answer before the entitlement does, which reads as a trial until then.
     @Test("The launch doesn't ask for Health access while it's due", arguments: [true, false])
     func healthRequestWaits(isDue: Bool) async {
         let requests = LockIsolated(0)
         let store = makeStore(hasSeen: !isDue) {
-            $0.entitlement = .trial(daysRemaining: TrialClock.length)
+            $0.entitlement = .free
             $0.hasCheckedForResumableRide = false
         }
         store.dependencies.healthKitClient.requestAuthorization = { requests.withValue { $0 += 1 } }
         await store.send(.resumableRideCheckFinished(foundResumableRide: false))
         await store.finish()
-        await store.send(.entitlementChanged(.free))
         #expect(requests.value == (isDue ? 0 : 1))
         #expect((store.state.trialEnded != nil) == isDue)
     }

@@ -995,19 +995,12 @@ struct AppFeature {
                 // to resume, a command to carry out or a Strava alert left unanswered asks at the next
                 // launch instead.
                 let showsStravaAlert = state.isStravaReconnectDue && state.preferences.stravaAccount == nil
-                let asksForHealth = held == nil && !opensSharedRoute && !showsStravaAlert
+                let asksForHealth = held == nil && !opensSharedRoute && !showsStravaAlert && !state.isTrialEndedDue
                     && state.preferences.hasCompletedOnboarding
                 return .merge(
                     replay,
-                    .run { [healthKitClient, entitlements, hasSeenTrialEnded = state.preferences.hasSeenTrialEnded] send in
-                        // Asked, not read from `entitlement`: that's a trial until the first answer, and the
-                        // day-29 sheet would come up under the system's (#789).
-                        if asksForHealth {
-                            let entitlement = await entitlements.state()
-                            if hasSeenTrialEnded || entitlement != .free {
-                                try? await healthKitClient.requestAuthorization()
-                            }
-                        }
+                    .run { [healthKitClient] send in
+                        if asksForHealth { try? await healthKitClient.requestAuthorization() }
                         // Retries any thumbnail a past Finish failed to capture (#177), and any Apple
                         // Health workout that didn't land (#277). After the request, so a workout
                         // of a type just granted lands now.
