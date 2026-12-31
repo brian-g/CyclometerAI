@@ -28,11 +28,13 @@ struct DeviceListView: View {
     var body: some View {
         let paired = store.pairedRoles
         let reassignable = store.reassignableIDs
+        let locked = store.lockedIDs
         List {
             Section {
                 ForEach(store.listedDevices) { device in
                     let roles = paired[device.id] ?? []
-                    DeviceRow(device: device, pairedRoles: roles) {
+                    let isLocked = locked.contains(device.id)
+                    DeviceRow(device: device, pairedRoles: roles, isLocked: isLocked) {
                         store.send(
                             roles.isEmpty
                                 ? .pairButtonTapped(device.id)
@@ -40,7 +42,8 @@ struct DeviceListView: View {
                         )
                     }
                     // Tapping a combo sensor re-opens the role prompt —
-                    // BLE.md §5.0's "reassignable without re-pairing". Rows
+                    // BLE.md §5.0's "reassignable without re-pairing" — and
+                    // tapping a locked radar opens the paywall (#790). Rows
                     // with nothing to choose carry no row gesture at all, so the
                     // Pair button is their only tap target: a whole-row gesture
                     // layered over it in a list that re-sorts every sweep is the
@@ -48,8 +51,14 @@ struct DeviceListView: View {
                     .contentShape(.rect)
                     .gesture(
                         TapGesture().onEnded { store.send(.rowTapped(device.id)) },
-                        isEnabled: reassignable.contains(device.id)
+                        isEnabled: reassignable.contains(device.id) || isLocked
                     )
+                    // VoiceOver doesn't announce a tap gesture, so the unlock is an action.
+                    .accessibilityActions {
+                        if isLocked {
+                            Button("Unlock") { store.send(.rowTapped(device.id)) }
+                        }
+                    }
                 }
 
                 // Always last, and always present: the scan runs for as long as this
@@ -82,6 +91,11 @@ struct DeviceListView: View {
         // to back on a collision, and one `.confirmationDialog` cannot present the
         // second while the first is still dismissing.
         .alert($store.scope(state: \.collisionAlert, action: \.collisionAlert))
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { paywall in
+            PaywallView(store: paywall)
+        }
         .refreshable { await store.send(.refreshRequested).finish() }
         .task { await store.send(.task).finish() }
         .onDisappear { store.send(.onDisappear) }
@@ -120,6 +134,8 @@ private struct DeviceRow: View {
     /// discovered. Not `device.roles`, which is live tenancy in the reporting client
     /// and so is empty for a paired sensor that is out of range.
     let pairedRoles: Set<SensorRole>
+    /// A paired radar while Free (#790).
+    let isLocked: Bool
     let onAction: () -> Void
 
     private var isPaired: Bool { !pairedRoles.isEmpty }
@@ -134,10 +150,12 @@ private struct DeviceRow: View {
             title: device.name ?? "Unknown Sensor",
             subtitle: subtitle
         ) {
-            // Only for a device that is actually up: a reconnecting sensor's last
+            // Battery only for a device that is actually up: a reconnecting sensor's last
             // known level would sit next to a "Reconnecting…" subtitle and read as
-            // current.
-            if let battery = device.batteryPercent, device.isConnected {
+            // current. The lock is hidden from VoiceOver because the subtitle says it.
+            if isLocked {
+                SensorLockSymbol()
+            } else if let battery = device.batteryPercent, device.isConnected {
                 SensorBatteryLabel(percent: battery)
             }
             SensorRowButton(isPaired ? "Unpair" : "Pair",
@@ -150,6 +168,7 @@ private struct DeviceRow: View {
     /// sensor that hasn't delivered a measurement yet would otherwise look idle.
     private var subtitle: String? {
         guard isPaired else { return nil }
+        if isLocked { return "Unlock to use" }
         switch device.connectionState {
         case .active, .connected, .none:
             // Declaration order (radar, HR, speed, then cadence), not alphabetical — it
@@ -217,6 +236,36 @@ private func stubbedDevices<Client>(
                 $0.permissionsClient = .mock(initial: [.bluetooth: .granted])
             }
         )
+    }
+}
+
+/// The trial is over (#790): the paired radar is locked, the paired strap isn't.
+#Preview("Manage Sensors — radar locked") {
+    let store = withDependencies {
+        $0.defaultFileStorage = .inMemory
+        $0.defaultInMemoryStorage = InMemoryStorage()
+    } operation: {
+        @Shared(.appPreferences) var preferences
+        @Shared(.entitlement) var entitlement
+        $entitlement.withLock { $0 = .free }
+        $preferences.withLock {
+            $0.pairedSensors = [
+                PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515"),
+                PairedSensor(peripheralID: UUID(), role: .heartRate, displayName: "Polar H10")
+            ]
+        }
+        return Store(initialState: DeviceManagementFeature.State()) {
+            DeviceManagementFeature()
+        } withDependencies: {
+            $0.bleCSCClient = .testValue
+            $0.variaRadarClient = .testValue
+            $0.bleHRClient = .testValue
+            $0.permissionsClient = .mock(initial: [.bluetooth: .granted])
+            $0.entitlements = .free
+        }
+    }
+    NavigationStack {
+        DeviceManagementView(store: store)
     }
 }
 

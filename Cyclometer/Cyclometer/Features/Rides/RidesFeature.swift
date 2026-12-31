@@ -68,7 +68,13 @@ struct RidesFeature {
         var hasUnfinishedPresentation: Bool {
             (detail?.hasUnfinishedPresentation ?? false) || path.hasUnfinishedPresentation
         }
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool {
+            (paywall?.isBusy ?? (syncAwaitingUnlock != nil)) || (detail?.hasBusyPaywall ?? false) || path.hasBusyPaywall
+        }
         mutating func closePresentations() {
+            paywall = nil
+            syncAwaitingUnlock = nil
             detail?.closePresentations()
             path.closePresentations()
         }
@@ -77,6 +83,13 @@ struct RidesFeature {
         mutating func showList() {
             detail = nil
             path.removeAll()
+        }
+
+        /// The trial ended (#667): Strava's routes close, as their tab hides. Not under an Edit sheet
+        /// holding changes, which closing would drop unasked (#691).
+        mutating func closeStravaRoutes() {
+            guard !hasUnfinishedPresentation else { return }
+            path.closeStravaRoutes()
         }
 
         /// Shows `ride` in the detail column, over nothing (#747): a row, or Open Ride. Not over
@@ -110,6 +123,24 @@ struct RidesFeature {
         /// Strava records written since launch (#632), laid over the statuses the list read, so
         /// a row's Sync swipe follows an upload.
         @SharedReader(.liveStravaSyncRecords) var liveSyncRecords
+
+        /// While Free, a row's Sync swipe opens the paywall instead of sending the ride (#667).
+        @SharedReader(.entitlement) var entitlement
+        @Presents var paywall: PaywallFeature.State?
+        /// The ride whose Sync swipe opened the paywall, sent once an unlock has closed it (#814).
+        /// Kept until `accessResolved`, so the app's own alerts wait for it.
+        var syncAwaitingUnlock: UUID?
+
+        /// The App Store's price for the trial banner, nil until it answers.
+        var trialBannerPrice: String?
+        /// The trial's last days, when the banner counts them down (Monetization.md §3): 19 to 28.
+        static let trialBannerDays = 1...10
+        /// The days the trial banner counts, or nil when it isn't shown (#789).
+        var trialBannerDaysLeft: Int? {
+            guard case .trial(let daysRemaining) = entitlement, Self.trialBannerDays.contains(daysRemaining),
+                  !preferences.hasDismissedTrialBanner else { return nil }
+            return daysRemaining
+        }
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
 
@@ -158,6 +189,14 @@ struct RidesFeature {
         case path(StackActionOf<RideRoutePath>)
         /// The row's Sync swipe (#632).
         case syncSwiped(UUID)
+        case paywall(PresentationAction<PaywallFeature.Action>)
+        case paywallClosed
+        /// The trial banner is on screen (#789): only then is its price asked for.
+        case trialBannerAppeared
+        case trialBannerPriceLoaded(String?)
+        case trialBannerTapped
+        case trialBannerDismissed
+        case accessResolved(hasFullAccess: Bool)
         case delegate(Delegate)
 
         @CasePathable
@@ -168,6 +207,8 @@ struct RidesFeature {
             /// Send the ride to Strava (#632), from a row's Sync swipe or S15's Synced To row:
             /// `AppFeature` queues it.
             case uploadToStrava(rideId: UUID)
+            /// A ride waits on Strava being reconnected, from S15's Synced To row.
+            case reconnectStrava
             /// Write the ride's workout to Apple Health, from S15's Synced To row (#632).
             case addToAppleHealth(rideId: UUID)
             /// The rider asked to reset a store that failed to open (#206). `AppFeature`
@@ -177,6 +218,7 @@ struct RidesFeature {
     }
 
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.entitlements) var entitlements
     @Dependency(\.date.now) var now
     @Dependency(\.calendar) var calendar
 
@@ -307,21 +349,64 @@ struct RidesFeature {
 
             case .syncSwiped(let id):
                 guard let ride = state.rides.first(where: { $0.id == id }), state.offersSync(ride) else { return .none }
+                guard state.entitlement.hasFullAccess else {
+                    state.syncAwaitingUnlock = id
+                    state.paywall = PaywallFeature.State(feature: .services)
+                    return .none
+                }
+                return .send(.delegate(.uploadToStrava(rideId: id)))
+
+            case .trialBannerAppeared:
+                return .run { [entitlements] send in
+                    await send(.trialBannerPriceLoaded(try? await entitlements.displayPrice()))
+                }
+
+            case .trialBannerPriceLoaded(let price):
+                state.trialBannerPrice = price
+                return .none
+
+            case .trialBannerTapped:
+                state.syncAwaitingUnlock = nil
+                state.paywall = PaywallFeature.State(feature: nil)
+                return .none
+
+            case .trialBannerDismissed:
+                state.$preferences.withLock { $0.hasDismissedTrialBanner = true }
+                return .none
+
+            case .paywallClosed:
+                guard state.syncAwaitingUnlock != nil else { return .none }
+                // Asked, not read from `entitlement`: the unlock can close the paywall before that updates.
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let id = state.syncAwaitingUnlock else { return .none }
+                state.syncAwaitingUnlock = nil
+                guard hasFullAccess, let ride = state.rides.first(where: { $0.id == id }), state.offersSync(ride)
+                else { return .none }
                 return .send(.delegate(.uploadToStrava(rideId: id)))
 
             case .path(.element(id: _, action: .ride(.delegate(.uploadToStrava(let id))))),
                  .detail(.presented(.delegate(.uploadToStrava(let id)))):
                 return .send(.delegate(.uploadToStrava(rideId: id)))
 
+            case .path(.element(id: _, action: .ride(.delegate(.reconnectStrava)))),
+                 .detail(.presented(.delegate(.reconnectStrava))):
+                return .send(.delegate(.reconnectStrava))
+
             case .path(.element(id: _, action: .ride(.delegate(.addToAppleHealth(let id))))),
                  .detail(.presented(.delegate(.addToAppleHealth(let id)))):
                 return .send(.delegate(.addToAppleHealth(rideId: id)))
 
-            case .path, .detail, .delegate:
+            case .path, .detail, .paywall, .delegate:
                 return .none
             }
         }
         .ifLet(\.$detail, action: \.detail) { RideDetailFeature() }
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
         .forEach(\.path, action: \.path)
     }
 

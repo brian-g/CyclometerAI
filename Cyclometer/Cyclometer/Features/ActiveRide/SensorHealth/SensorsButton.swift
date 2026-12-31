@@ -64,6 +64,11 @@ extension SensorHealthFeature.Device {
                                          isConnected: false, batteryPercent: nil)
     static let sampleRadarLow = Self(id: radarID, roles: [.radar], name: "Varia RTL515",
                                      isConnected: true, batteryPercent: 18)
+    static let sampleRadarLocked = {
+        var device = sampleRadarLow
+        device.isLocked = true
+        return device
+    }()
     static let sampleHeartRateLow = Self(id: heartRateID, roles: [.heartRate], name: "HRM-Pro",
                                          isConnected: true, batteryPercent: 9)
     static let sampleHeartRateHealthy = Self(id: heartRateID, roles: [.heartRate], name: "HRM-Pro",

@@ -34,8 +34,8 @@ extension GeocodingClient: DependencyKey {
         }
     }
 
-    static let testValue = GeocodingClient { _ in throw GeocodingError.unavailable }
-    static let previewValue = testValue
+    static let testValue: GeocodingClient = GeocodingClient { _ in throw GeocodingError.unavailable }
+    static let previewValue: GeocodingClient = testValue
 }
 
 extension DependencyValues {

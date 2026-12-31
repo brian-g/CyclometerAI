@@ -93,12 +93,13 @@ struct WeatherSheet: View {
     var onAppear: () -> Void = {}
 
     @State private var detent = PresentationDetent.medium
+    @Environment(\.timelineNow) private var timelineNow
 
     var body: some View {
         NavigationStack {
             // Once a minute, as the card: the strip's "Now" moves on the hour.
             TimelineView(.everyMinute) { context in
-                WeatherList(metrics: metrics(context.date))
+                WeatherList(metrics: metrics(timelineNow(context.date)))
             }
                 .navigationTitle("Weather")
                 .navigationBarTitleDisplayMode(.inline)

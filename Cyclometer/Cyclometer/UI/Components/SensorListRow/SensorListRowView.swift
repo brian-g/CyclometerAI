@@ -58,6 +58,16 @@ struct SensorListRowView<Trailing: View>: View {
     }
 }
 
+/// The trailing lock on a radar's row while Free (#790, #792). Hidden from VoiceOver: the row's
+/// subtitle, "Unlock to use", says it.
+struct SensorLockSymbol: View {
+    var body: some View {
+        Image(systemName: "lock")
+            .foregroundStyle(Color.cyTextSecondary)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The trailing action button in a sensor row — "Pair" or "Unpair" on S11.
 ///
 /// Plain text rather than a capsule: S11 puts one on *every* row, paired or not, and a

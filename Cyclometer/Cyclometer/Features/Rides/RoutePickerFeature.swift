@@ -69,8 +69,12 @@ struct RoutePickerFeature {
             newRouteIDs = Set(ordered.filter { RouteOrder.isNew($0, now: now) }.map(\.id))
         }
 
-        /// One tab per connected service; with none, no tabs (UX.md §S05.2).
-        var isStravaConnected: Bool { preferences.stravaAccount != nil }
+        /// Strava's routes are part of the unlock (#667).
+        @SharedReader(.entitlement) var entitlement
+
+        /// One tab per connected service; with none, no tabs (UX.md §S05.2). While Free, Strava
+        /// reads as not connected.
+        var isStravaConnected: Bool { preferences.stravaAccount != nil && entitlement.hasFullAccess }
 
         var showsStrava: Bool { isStravaConnected && source == .strava }
     }
@@ -86,7 +90,7 @@ struct RoutePickerFeature {
         case rowAppeared(UUID)
         case thumbnailLoaded(UUID, MapThumbnailImages?)
         case sourceChanged(RouteSource)
-        /// Strava's account came or went (connect, disconnect, a refused refresh).
+        /// Strava's tab came or went (connect, disconnect, a refused refresh, the trial's end, an unlock).
         case stravaConnectionChanged(Bool)
         case strava(StravaRoutesFeature.Action)
         case delegate(Delegate)

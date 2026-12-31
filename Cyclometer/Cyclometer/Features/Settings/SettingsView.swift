@@ -4,16 +4,25 @@ import ComposableArchitecture
 /// S12. Each section reads the store itself; the numeric fields are `NumericEntryRow`s, which own
 /// their focus and commit on blur (#439). The zones are summary rows, each pushing its editor (#714).
 struct SettingsView: View {
-    let store: StoreOf<SettingsFeature>
+    @Bindable var store: StoreOf<SettingsFeature>
 
     var body: some View {
         Form {
+            if store.showsUnlockRow {
+                UnlockSection(store: store)
+            }
             GeneralSection(store: store)
             ZonesSection(store: store)
             AccountsSection(store: store)
             AboutSection()
+            if store.isDebugMenuShown {
+                DebugSection(store: store)
+            }
         }
         .navigationTitle("Settings")
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
         .task { await store.send(.task).finish() }
         // A dim preview the slider never ended gives the rider's brightness back (#471).
         .onDisappear { store.send(.dimPreviewEnded) }
@@ -36,6 +45,26 @@ struct SettingsNavigationStack: View {
             switch pathStore.case {
             case .stravaAccount(let accountStore):
                 AccountsView(store: accountStore)
+            }
+        }
+    }
+}
+
+/// Unlock Acme Ride (#789), with what's left of the trial under it. A tap opens the paywall.
+private struct UnlockSection: View {
+    let store: StoreOf<SettingsFeature>
+
+    var body: some View {
+        Section {
+            Button { store.send(.unlockRowTapped) } label: {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text("Unlock Acme Ride")
+                    if case .trial(let daysRemaining) = store.entitlement {
+                        Text(daysRemaining == 1 ? "1 day left in trial" : "\(daysRemaining) days left in trial")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.cyTextSecondary)
+                    }
+                }
             }
         }
     }
@@ -319,6 +348,15 @@ private struct AccountsSection: View {
                     }
                 }
             }
+            // The way back to the unlock's offer after Not Now (#793); gone once none wait.
+            if store.showsAddDeferredRides {
+                Button(store.deferredHealthRideCount == 1
+                    ? "Add 1 Ride to Apple Health"
+                    : "Add \(store.deferredHealthRideCount) Rides to Apple Health"
+                ) {
+                    store.send(.addDeferredRidesTapped)
+                }
+            }
         }
     }
 }
@@ -341,6 +379,59 @@ private struct AboutSection: View {
     }
 }
 
+/// Settings → Debug (Monetization.md §7), debug builds only: moves the trial so its states can be
+/// seen without waiting 28 days. Verbatim text, so none of it reaches the String Catalog.
+private struct DebugSection: View {
+    let store: StoreOf<SettingsFeature>
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: entitlementDescription)
+            } label: {
+                Text(verbatim: "Entitlement")
+            }
+            Menu {
+                ForEach(1...TrialClock.length, id: \.self) { day in
+                    Button { store.send(.debugTrialDaySet(day)) } label: { Text(verbatim: "Day \(day)") }
+                }
+            } label: {
+                Text(verbatim: "Set Trial Day")
+            }
+            Button { store.send(.debugTrialDaySet(TrialClock.length + 1)) } label: {
+                Text(verbatim: "Expire Trial")
+            }
+            Button(role: .destructive) { store.send(.debugTrialDaySet(nil)) } label: {
+                Text(verbatim: "Reset Trial")
+            }
+            Menu {
+                ForEach(GatedFeature.allCases, id: \.self) { feature in
+                    Button { store.send(.debugPaywallTapped(feature)) } label: {
+                        Text(verbatim: feature.paywallHeadline)
+                    }
+                }
+            } label: {
+                Text(verbatim: "Show Paywall")
+            }
+        } header: {
+            Text(verbatim: "Debug")
+        } footer: {
+            Text(verbatim: "Reset clears the trial start in iCloud, for every device on this Apple ID. The next ride starts a new trial.")
+        }
+    }
+
+    private var entitlementDescription: String {
+        switch store.entitlement {
+        case .trial(let daysRemaining):
+            "Trial day \(TrialClock.length - daysRemaining + 1), \(daysRemaining) left"
+        case .free:
+            "Free"
+        case .unlocked:
+            "Unlocked"
+        }
+    }
+}
+
 // MARK: - Previews
 
 // HealthKit and ActivityKit are stubbed: neither has a `previewValue`, and `.task` reads both.
@@ -354,9 +445,13 @@ private func previewStore(
     customCircumferenceDraft: String? = nil,
     restingOverrideDraft: String? = nil,
     maxOverrideDraft: String? = nil,
-    isStravaDisconnected: Bool = false
+    isStravaDisconnected: Bool = false,
+    entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length),
+    deferredHealthRideCount: Int = 0
 ) -> StoreOf<SettingsFeature> {
     var state = SettingsFeature.State()
+    state.entitlement = entitlement
+    state.deferredHealthRideCount = deferredHealthRideCount
     state.isSystemLiveActivityEnabled = isSystemLiveActivityEnabled
     state.$preferences.withLock {
         $0.isAutoDimEnabled = isAutoDimEnabled
@@ -384,11 +479,21 @@ private func previewStore(
         liveActivity.isEnabled = { isSystemLiveActivityEnabled }
         $0.liveActivityClient = liveActivity
         $0.screenClient = .testValue
+        // `.task` counts again, so the client has to agree.
+        $0.persistenceClient = .mock(deferredHealthRideCount: deferredHealthRideCount)
     }
 }
 
 #Preview("Default") {
     SettingsNavigationStack(store: previewStore(isSystemLiveActivityEnabled: true))
+}
+
+#Preview("Trial expired") {
+    SettingsNavigationStack(store: previewStore(entitlement: .free))
+}
+
+#Preview("Unlocked, rides to add to Health") {
+    SettingsNavigationStack(store: previewStore(entitlement: .unlocked, deferredHealthRideCount: 3))
 }
 
 #Preview("Live Activities off in iOS") {

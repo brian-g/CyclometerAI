@@ -119,6 +119,15 @@ struct ActiveRideMapView: View {
         }
     }
 
+    /// What the map is bound to: `position`, except on the widget in an App Store replay (#655).
+    private var mapPosition: Binding<MapCameraPosition> {
+        #if DEBUG && targetEnvironment(simulator)
+        // Once the route is in, so the camera's move places its arrows.
+        if surface == .widget, route.count > 1, let replay = Replay.mapPosition { return .constant(replay) }
+        #endif
+        return $position
+    }
+
     private func map(scope: Namespace.ID?) -> some View {
         MapReader { proxy in
             map(scope: scope, proxy: proxy)
@@ -126,7 +135,7 @@ struct ActiveRideMapView: View {
     }
 
     private func map(scope: Namespace.ID?, proxy: MapProxy) -> some View {
-        Map(position: $position, interactionModes: surface.interactionModes, scope: scope) {
+        Map(position: mapPosition, interactionModes: surface.interactionModes, scope: scope) {
             UserAnnotation()
             // Declared before the track so it draws beneath it: the route ahead, and the track over
             // the part already ridden. Both in content of their own, without the scale, so a pinch

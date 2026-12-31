@@ -19,6 +19,11 @@ struct RideSummaryView: View {
             RideSummaryList(store: store)
         }
         .alert($store.scope(state: \.alert, action: \.alert))
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { paywall in
+            PaywallView(store: paywall)
+        }
         .task { await store.send(.task).finish() }
     }
 }
@@ -156,7 +161,8 @@ private struct SyncToCapsules: View {
 
     private var capsules: some View {
         ForEach(store.syncRows) { row in
-            SyncToCapsule(destination: row.destination, isFilled: row.isChosen, needsReconnect: row.needsReconnect) {
+            SyncToCapsule(destination: row.destination, isFilled: row.isChosen,
+                          needsReconnect: row.needsReconnect, isLocked: row.isLocked) {
                 store.send(.syncDestinationTapped(row.destination))
             }
         }
@@ -208,6 +214,7 @@ private func previewList(
     sensorHealth: [UUID: SensorHealthReport] = [:],
     connectedServices: [ConnectedService] = [],
     syncDestinationDefaults: [SyncDestination: Bool] = [:],
+    hasFullAccess: Bool = true,
     rideId: UUID = UUID()
 ) -> some View {
     withDependencies {
@@ -222,6 +229,7 @@ private func previewList(
         }
         var state = RideSummaryFeature.State(rideId: rideId)
         state.load = load
+        state.hasFullAccess = hasFullAccess
         state.summary = RideListSummary(id: rideId, title: "", startedAt: .now,
                                         distanceMeters: 52_000, durationSeconds: 7_265)
         state.stats = stats
@@ -289,4 +297,9 @@ private func previewStrava(isDisconnected: Bool = false) -> ConnectedService {
 /// Strava revoked access: its capsule offers Reconnect (#631).
 #Preview("Ride Summary — Sync To reconnect") {
     previewList(connectedServices: [previewStrava(isDisconnected: true)])
+}
+
+/// The trial is over: both capsules are locked, and open the paywall (#793).
+#Preview("Ride Summary — Sync To locked") {
+    previewList(connectedServices: [previewStrava()], hasFullAccess: false)
 }

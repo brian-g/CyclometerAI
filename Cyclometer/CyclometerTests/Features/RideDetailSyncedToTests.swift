@@ -34,6 +34,7 @@ struct RideDetailSyncedToTests {
         stats: RideStats? = Self.stats(),
         account: ConnectedService? = Self.account(),
         healthPresence: HealthWorkoutPresence? = HealthWorkoutPresence.absent,
+        initialEntitlement: EntitlementState = .unlocked,
         configure: (inout RideDetailFeature.State) -> Void = { _ in },
         dependencies: (inout DependencyValues) -> Void = { _ in }
     ) -> TestStoreOf<RideDetailFeature> {
@@ -43,6 +44,8 @@ struct RideDetailSyncedToTests {
             $0.defaultFileStorage = storage
             $0.defaultInMemoryStorage = memory
         } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             var state = RideDetailFeature.State(summary: Self.summary)
             state.$preferences.withLock { $0.connectedServices = account.map { [$0] } ?? [] }
             state.stats = stats
@@ -100,6 +103,32 @@ struct RideDetailSyncedToTests {
     func recordWithoutAccount() {
         let syncedTo = makeStore(stats: Self.stats(strava: Self.synced), account: nil).state.syncedTo
         #expect(syncedTo?.capsules == [Capsule(destination: .appleHealth, isSent: false), Capsule(destination: .service(.strava), isSent: true)])
+    }
+
+    @Test("Queued with Strava disconnected: Strava grey, and the line says it isn't connected",
+          arguments: [SyncStatus.pending, .uploading, .processing], [true, false])
+    func waitingOnReconnect(_ status: SyncStatus, keepsRecord: Bool) async {
+        // Strava dropping the account keeps its record; the rider disconnecting removes it.
+        let account = keepsRecord ? Self.account(isDisconnected: true) : nil
+        let store = makeStore(stats: Self.stats(strava: RideSyncRecord(service: .strava, status: status)), account: account)
+        #expect(store.state.syncedTo?.capsules.last == Capsule(destination: .service(.strava), isSent: false))
+        #expect(store.state.syncedTo?.status == .notConnected)
+
+        // Reconnect and the capsule both lead to S12.1.
+        await store.send(.syncRetryTapped)
+        await store.receive(.delegate(.reconnectStrava))
+        await store.send(.syncedToTapped(.service(.strava)))
+        await store.receive(.delegate(.reconnectStrava))
+    }
+
+    @Test("While Free, a ride waiting on a reconnect opens the paywall")
+    func waitingOnReconnectWhileFree() async {
+        let store = makeStore(stats: Self.stats(strava: RideSyncRecord(service: .strava, status: .pending)), account: nil,
+                              initialEntitlement: .free)
+        #expect(store.state.syncedTo?.capsules.last == Capsule(destination: .service(.strava), isSent: false, isLocked: true))
+        store.exhaustivity = .off
+        await store.send(.syncRetryTapped)
+        #expect(store.state.destination?.paywall != nil)
     }
 
     @Test("Apple Health is filled for our workout, another source's, or one owed", arguments: [(HealthWorkoutPresence?, Bool)]([
@@ -280,5 +309,171 @@ struct RideDetailSyncedToTests {
         #expect(asked.value.first?.0 == Self.summary.id)
         #expect(asked.value.first?.1 == Self.summary.startedAt)
         #expect(asked.value.first?.2 == stats.endedAt)
+    }
+
+    // MARK: - While Free (#667)
+
+    @Test("While Free the unsent capsules lock; a sent one doesn't")
+    func freeLocksUnsent() {
+        #expect(makeStore(initialEntitlement: .free).state.syncedTo?.capsules == [
+            Capsule(destination: .appleHealth, isSent: false, isLocked: true),
+            Capsule(destination: .service(.strava), isSent: false, isLocked: true),
+        ])
+        let sent = makeStore(stats: Self.stats(strava: Self.synced), healthPresence: .ours, initialEntitlement: .free)
+        #expect(sent.state.syncedTo?.capsules == [
+            Capsule(destination: .appleHealth, isSent: true), Capsule(destination: .service(.strava), isSent: true),
+        ])
+    }
+
+    /// Exhaustive: no delegate follows, and the ride isn't marked owed a workout.
+    @Test("While Free a locked capsule opens its own paywall and sends nothing", arguments: [
+        (SyncDestination.appleHealth, GatedFeature.appleHealth), (.service(.strava), .services),
+    ])
+    func lockedOpensPaywall(_ destination: SyncDestination, _ feature: GatedFeature) async {
+        let store = makeStore(initialEntitlement: .free)
+        await store.send(.syncedToTapped(destination)) {
+            $0.syncAwaitingUnlock = destination
+            $0.destination = .paywall(PaywallFeature.State(feature: feature))
+        }
+        #expect(store.state.stats?.isHealthWorkoutOwed == false)
+    }
+
+    @Test("While Free, Apple Health doesn't lock, or do anything, until Health has answered")
+    func freeWaitsForHealth() async {
+        let store = makeStore(healthPresence: nil, initialEntitlement: .free)
+        #expect(store.state.syncedTo?.capsules.first == Capsule(destination: .appleHealth, isSent: false))
+        await store.send(.syncedToTapped(.appleHealth))
+        await store.send(.healthPresenceLoaded(.absent)) { $0.healthPresence = .absent }
+        #expect(store.state.syncedTo?.capsules.first?.isLocked == true)
+    }
+
+    @Test("Adding the rides finished while Free asks Health again, so the capsule fills")
+    func addedRidesReread() async {
+        let store = makeStore(dependencies: { $0.healthKitClient.workoutPresence = { _, _, _ in .ours } })
+        await store.send(.healthWorkoutsAdded)
+        await store.receive(.healthPresenceLoaded(.ours)) { $0.healthPresence = .ours }
+        #expect(store.state.syncedTo?.capsules.first?.isSent == true)
+    }
+
+    @Test("While Free, Retry opens the paywall and sends nothing")
+    func freeRetryOpensPaywall() async {
+        let store = makeStore(stats: Self.stats(strava: Self.failed), initialEntitlement: .free)
+        await store.send(.syncRetryTapped) {
+            $0.syncAwaitingUnlock = .service(.strava)
+            $0.destination = .paywall(PaywallFeature.State(feature: .services))
+        }
+    }
+
+    // MARK: - An unlock finishes the tap (#814)
+
+    enum LockedTap: CaseIterable {
+        case appleHealth, strava, retry, reconnect
+
+        var action: RideDetailFeature.Action {
+            switch self {
+            case .appleHealth: .syncedToTapped(.appleHealth)
+            case .strava: .syncedToTapped(.service(.strava))
+            case .retry, .reconnect: .syncRetryTapped
+            }
+        }
+
+        var delegate: RideDetailFeature.Action.Delegate {
+            switch self {
+            case .appleHealth: .addToAppleHealth(rideId: summary.id)
+            case .strava, .retry: .uploadToStrava(rideId: summary.id)
+            case .reconnect: .reconnectStrava
+            }
+        }
+    }
+
+    private func makeLockedStore(_ tap: LockedTap) -> TestStoreOf<RideDetailFeature> {
+        let record: RideSyncRecord? = switch tap {
+        case .appleHealth, .strava: nil
+        case .retry: Self.failed
+        case .reconnect: RideSyncRecord(service: .strava, status: .pending)
+        }
+        let store = makeStore(stats: Self.stats(strava: record), account: tap == .reconnect ? nil : Self.account(),
+                              initialEntitlement: .free)
+        store.exhaustivity = .off
+        return store
+    }
+
+    /// The shared entitlement stays Free throughout: the unlock can close the paywall before it updates.
+    @Test("An unlock sends the ride where the tap was sending it, once the paywall has closed", arguments: LockedTap.allCases)
+    func unlockFinishesTheTap(_ tap: LockedTap) async {
+        let store = makeLockedStore(tap)
+        store.dependencies.entitlements = .unlocked
+
+        await store.send(tap.action)
+        #expect(store.state.destination?.paywall != nil)
+        await store.send(.destination(.dismiss))
+        store.exhaustivity = .on
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: true)) {
+            if tap == .appleHealth {
+                $0.stats?.isHealthWorkoutOwed = true
+            } else {
+                $0.syncAwaitingUnlock = nil
+            }
+        }
+        // Apple Health's is held until here, so `AppFeature` doesn't count the ride as one to offer.
+        if tap == .appleHealth {
+            await store.receive(.delegate(tap.delegate)) { $0.syncAwaitingUnlock = nil }
+        } else {
+            await store.receive(.delegate(tap.delegate))
+        }
+        await store.send(.paywallClosed)
+    }
+
+    @Test("Closing the paywall without unlocking sends nothing, then or on a later unlock", arguments: LockedTap.allCases)
+    func closingForgetsTheTap(_ tap: LockedTap) async {
+        let store = makeLockedStore(tap)
+        store.dependencies.entitlements = .free
+
+        await store.send(tap.action)
+        await store.send(.destination(.dismiss))
+        store.exhaustivity = .on
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: false)) { $0.syncAwaitingUnlock = nil }
+        store.dependencies.entitlements = .unlocked
+        await store.send(.paywallClosed)
+        #expect(store.state.stats?.isHealthWorkoutOwed == false)
+    }
+
+    @Test("A ride that reached Strava by the time of the unlock isn't sent again")
+    func unlockSkipsASentRide() async {
+        let store = makeStore(stats: Self.stats(strava: Self.synced), initialEntitlement: .free,
+                              configure: { $0.syncAwaitingUnlock = .service(.strava) })
+        await store.send(.accessResolved(hasFullAccess: true)) { $0.syncAwaitingUnlock = nil }
+    }
+
+    @Test("An answer that lands with the paywall open again waits for that one to close")
+    func answerUnderANewPaywall() async {
+        let store = makeStore(initialEntitlement: .free, configure: {
+            $0.syncAwaitingUnlock = .service(.strava)
+            $0.destination = .paywall(PaywallFeature.State(feature: .services))
+        })
+        await store.send(.accessResolved(hasFullAccess: true))
+    }
+
+    @Test("While Free a filled Apple Health capsule still opens Health")
+    func freeSentStillOpens() async {
+        let opened = LockIsolated<[URL]>([])
+        let store = makeStore(healthPresence: .ours, initialEntitlement: .free, dependencies: {
+            $0.openURL = OpenURLEffect { url in opened.withValue { $0.append(url) }; return true }
+        })
+        await store.send(.syncedToTapped(.appleHealth))
+        await store.finish()
+        #expect(opened.value == [RideDetailFeature.healthAppURL])
+    }
+
+    @Test("The Route row links to a Strava route only with full access, and to a saved one always")
+    func stravaRouteLink() throws {
+        let strava = RouteSummary.cachedStrava(try GPXRouteImporter.route(from: StravaRoutesFeatureTests.gpx),
+                                               stravaRouteID: "1", fetchedAt: .distantPast)
+        let saved = RouteSummary.previewRoutes[0]
+        #expect(makeStore(configure: { $0.route = strava }).state.linkedRoute == strava)
+        #expect(makeStore(initialEntitlement: .free, configure: { $0.route = strava }).state.linkedRoute == nil)
+        #expect(makeStore(initialEntitlement: .free, configure: { $0.route = saved }).state.linkedRoute == saved)
     }
 }

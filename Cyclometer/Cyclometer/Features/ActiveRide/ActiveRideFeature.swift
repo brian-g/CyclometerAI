@@ -110,6 +110,7 @@ struct ActiveRideFeature {
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.rideDataBuffer) var rideDataBuffer
     @Dependency(\.audioClient) var audioClient
+    @Dependency(\.entitlements) var entitlements
 
     @ObservableState
     struct State: Equatable {
@@ -122,6 +123,11 @@ struct ActiveRideFeature {
         /// A resumed ride reads it back from its `Ride` (`State(resuming:)`, #197), so a ride
         /// killed mid-route comes back still navigating.
         var route: RouteReference? = nil
+        /// Every feature, for this ride (Monetization.md §3 "Mid-ride expiry"): the trial or the
+        /// unlock at the ride's start. `AppFeature` sets it and only ever raises it mid-ride, so a
+        /// trial running out or a refund waits for the next ride. In-ride gates read this, never
+        /// `EntitlementsClient`.
+        var hasFullAccess = true
         var recordingState: RideRecordingState = .idle
         var elapsedSeconds: Int = 0
         /// The ride's heart rate (#726): W4, W12 and the Heart Rate sheet read it.
@@ -250,6 +256,15 @@ struct ActiveRideFeature {
         var wasRadarEverPaired: Bool = false
         var isRadarSidebarVisible: Bool { wasRadarEverPaired }
         var isRadarOffline: Bool { wasRadarEverPaired && radarConnectionState != .active }
+        /// The paired sensors, for the Sensors button and sheet (#466). While Free the radar is locked
+        /// (#792).
+        var sensorDevices: [SensorHealthFeature.Device] {
+            sensorHealth.devices.map { device in
+                var device = device
+                device.isLocked = !hasFullAccess && device.roles.contains(.radar)
+                return device
+            }
+        }
         var alertOrchestrator = AlertOrchestratorFeature.State()
         var trackRecorder = TrackPointRecorderFeature.State()
         /// Per-vehicle radar history keyed by `RadarTarget.id`, feeding
@@ -397,6 +412,12 @@ struct ActiveRideFeature {
         var dashboardLayout: DashboardLayout {
             isEditingDashboard ? preferences.dashboardLayout : preferences.dashboardLayout.prunedEmptyPages()
         }
+        /// The pages past the Free tier's, while the ride is Free (#791): still saved, but drawn under
+        /// the unlock offer. Counted in the layout as shown, so emptying page 1 brings page 2 forward.
+        var obscuredPageIDs: Set<DashboardPage.ID> {
+            guard !hasFullAccess else { return [] }
+            return Set(dashboardLayout.pages.dropFirst(Limits.freeDashboardPages).map(\.id))
+        }
         /// S07 edit mode (#141): widgets wiggle and can be removed, and the dashboard can't be
         /// minimised until Done. New pages come only from S08's "Empty page" (UX.md §S05
         /// "Customization" 5), not by themselves.
@@ -416,12 +437,17 @@ struct ActiveRideFeature {
         /// which reports it here so End Ride's intent can tell (#691).
         var isWidgetDetailPresented = false
         /// The Finish alert has nowhere to show: the dashboard is minimized, and a tab's sheet holding
-        /// the rider's unfinished work keeps it from opening (#711). Set by `AppFeature`.
+        /// the rider's unfinished work, or a tab's busy paywall, keeps it from opening (#711). Set by `AppFeature`.
         var isFinishAlertBlocked = false
         /// Any of the dashboard's sheets is up. The Finish alert can't show over one (#691).
         var isShowingSheet: Bool {
-            isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented
+            isAddWidgetPresented || isSensorsSheetPresented || isWidgetDetailPresented || paywall != nil
         }
+        /// The paywall, from an obscured page or from adding one while Free (#791).
+        @Presents var paywall: PaywallFeature.State?
+        /// What opened the paywall, finished once an unlock has closed it (#814). Nil for a lock's
+        /// own tap, which the unlock itself answers.
+        var addAwaitingUnlock: AddAwaitingUnlock?
         @Presents var finishAlert: AlertState<Action.FinishAlert>?
         /// The rider could swipe the dashboard down now: it isn't in edit mode, and neither the
         /// Finish alert nor one of its sheets is over it. A Spotlight result minimizes it only then
@@ -437,6 +463,17 @@ struct ActiveRideFeature {
         var visibleDashboardPage: Int {
             min(max(dashboardPage, 0), dashboardLayout.pages.count - 1)
         }
+        /// The page the rider is on is obscured (#791), so S07's Add opens the paywall.
+        var isVisiblePageObscured: Bool {
+            obscuredPageIDs.contains(dashboardLayout.pages[visibleDashboardPage].id)
+        }
+    }
+
+    enum AddAwaitingUnlock: Equatable {
+        /// S07's Add, on an obscured page.
+        case widget
+        /// S08's Empty page.
+        case emptyPage
     }
 
     enum Action: Equatable {
@@ -467,6 +504,12 @@ struct ActiveRideFeature {
         case addWidgetSelected(widgetID: String, size: WidgetSize)
         /// S08's "Empty page" (#142): a blank page after the one the rider is on.
         case addEmptyPageTapped
+        /// A lock on the dashboard: an obscured page's Unlock (#791), W7's or W10's (#792).
+        case unlockTapped(GatedFeature)
+        case paywall(PresentationAction<PaywallFeature.Action>)
+        /// The paywall is off screen: S08 can't show over it (#814).
+        case paywallClosed
+        case accessResolved(hasFullAccess: Bool)
         /// S08 (#517): the rider expanded or collapsed a section.
         case addWidgetCollapsedCategoriesChanged(Set<WidgetCategory>)
         /// The toolbar's Sensors button (#464, #466), shown while a paired sensor is missing or low.
@@ -692,6 +735,12 @@ struct ActiveRideFeature {
                 return .none
             case .addWidgetTapped:
                 guard state.isEditingDashboard else { return .none }
+                // Add adds to the rider's page, and an obscured one takes nothing (#791).
+                guard !state.isVisiblePageObscured else {
+                    state.addAwaitingUnlock = .widget
+                    state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                    return .none
+                }
                 state.addWidgetCell = nil
                 state.isAddWidgetPresented = true
                 return .none
@@ -741,11 +790,38 @@ struct ActiveRideFeature {
                 let index = state.visibleDashboardPage
                 let page = state.dashboardLayout.pages[index]
                 // The rider is already on a blank page; another beside it would be pruned unused.
-                guard !page.placements.isEmpty,
-                      setDashboardLayout(state.dashboardLayout.insertingBlankPage(id: uuid(), after: page.id), in: &state)
+                guard !page.placements.isEmpty else { return .none }
+                // Over S08, which stays open until an unlock adds the page (#814).
+                guard state.hasFullAccess else {
+                    state.addAwaitingUnlock = .emptyPage
+                    state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                    return .none
+                }
+                guard setDashboardLayout(state.dashboardLayout.insertingBlankPage(id: uuid(), after: page.id), in: &state)
                 else { return .none }
                 state.dashboardPage = index + 1
                 state.isAddWidgetPresented = false
+                return .none
+            case .unlockTapped(let feature):
+                guard !state.hasFullAccess else { return .none }
+                state.addAwaitingUnlock = nil
+                state.paywall = PaywallFeature.State(feature: feature)
+                return .none
+            case .paywallClosed:
+                guard state.addAwaitingUnlock != nil else { return .none }
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                guard state.paywall == nil, let add = state.addAwaitingUnlock else { return .none }
+                state.addAwaitingUnlock = nil
+                guard hasFullAccess else { return .none }
+                // The unlock can close the paywall before `AppFeature` raises this. With it raised,
+                // the tap can simply be sent again.
+                state.hasFullAccess = true
+                return .send(add == .widget ? .addWidgetTapped : .addEmptyPageTapped)
+            case .paywall:
                 return .none
             case .addWidgetCollapsedCategoriesChanged(let collapsed):
                 state.$preferences.withLock { $0.collapsedWidgetCategories = collapsed }
@@ -805,7 +881,8 @@ struct ActiveRideFeature {
                     rideId: state.rideId,
                     endedAt: date.now,
                     summary: makeRideSummaryUpdate(from: state),
-                    finishInputs: finishInputs(from: state)
+                    finishInputs: finishInputs(from: state),
+                    hasFullAccess: state.hasFullAccess
                 )
                 // State is mutated here, synchronously, rather than through child actions:
                 // `AppFeature` tears the ride down on the delegate below, so an action sent to
@@ -833,8 +910,12 @@ struct ActiveRideFeature {
                 // pause behind an alert nobody sees, which also holds off every auto-resume. The
                 // ride stays active and still stopped, so the next tick after the sheet closes
                 // tries again. Held the same way while the dashboard is minimized and can't open
-                // (#711): `AppFeature` opens it for the alert otherwise.
-                guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked
+                // (#711): `AppFeature` opens it for the alert otherwise. And while the paywall is
+                // busy (#791): closing it would cancel the purchase it is finishing. An idle one closes for
+                // the alert, as a tab's does. And once it has closed, until the Add that opened it is
+                // finished (#814): the Finish alert would forget it.
+                guard state.recordingState == .active, !state.isWidgetDetailPresented, !state.isFinishAlertBlocked,
+                      !(state.paywall?.isBusy ?? (state.addAwaitingUnlock != nil))
                 else { return .none }
                 // A pause like any other: the rider can cancel the Finish alert.
                 return .merge(pause(&state), .send(.finishTapped))
@@ -965,6 +1046,22 @@ struct ActiveRideFeature {
 
                 return effects.isEmpty ? .none : .merge(effects)
             case .radarTargetsUpdated(let targets):
+                // Free: the radar stays connected, but nothing is shown, counted or alerted (#792).
+                guard state.hasFullAccess else {
+                    // A radar up before the launch's guess of full access was corrected had started a
+                    // count. Back to no radar, unless it has passes.
+                    if state.vehiclePassCount == 0 { state.vehiclePassCount = nil }
+                    guard !state.radarTargets.isEmpty || state.alertOrchestrator.activeAlertLevel != .clear
+                    else { return .none }
+                    // The launch's guess of full access was wrong (`rideAccessResolved`): what it let
+                    // through goes, silently. A Danger tone would otherwise repeat for good, as no
+                    // later frame would end it.
+                    state.radarTargets = []
+                    resetVehiclePassTracking(&state)
+                    return .send(.alertOrchestrator(.hardDisconnected))
+                }
+                // An unlock mid-ride, with the radar already up: counted from here.
+                if state.isRadarPaired { state.vehiclePassCount = state.vehiclePassCount ?? 0 }
                 state.radarTargets = targets
                 let newLevel = AlertLevel.level(for: targets)
 
@@ -1015,7 +1112,8 @@ struct ActiveRideFeature {
                 case .active:
                     state.isRadarPaired = true
                     state.wasRadarEverPaired = true
-                    state.vehiclePassCount = state.vehiclePassCount ?? 0
+                    // Nil while Free: nothing is counted, so the ride has no radar to report (#792).
+                    if state.hasFullAccess { state.vehiclePassCount = state.vehiclePassCount ?? 0 }
                     return .cancel(id: CancelID.radarLossTimer)
                 case .reconnecting:
                     // Badge stays paired during the 10s grace window (PRD §9.1);
@@ -1052,7 +1150,8 @@ struct ActiveRideFeature {
                 // product choice (favor one haptic over a spam of them for a
                 // flapping connection) over a literal reading of that line; PRD
                 // §8.3's general Alert Rules apply the same guard everywhere else.
-                return .send(.alertOrchestrator(.alertLevelChanged(.advisory)))
+                // Free, a lost radar changes nothing for the rider, so it is silent (#792).
+                return .send(.alertOrchestrator(state.hasFullAccess ? .alertLevelChanged(.advisory) : .hardDisconnected))
             case .locationUpdated(let update):
                 // `coordinate` always takes the freshest fix — the live map marker is
                 // best-effort, and there is nothing better to show. What a poor fix does
@@ -1096,7 +1195,9 @@ struct ActiveRideFeature {
                 return .merge(
                     .send(.speed(.gpsSpeedReceived(update.speed))),
                     .send(.calibration(.locationUpdated(update))),
-                    .send(.weather(.locationUpdated(update))),
+                    // Each forecast is billed, so a Free ride asks for none (#792). Rain ahead and the
+                    // wind map need one first, so this stops them too.
+                    state.hasFullAccess ? .send(.weather(.locationUpdated(update))) : .none,
                     // Only while a route is being followed: a free ride, and a ride with turn-by-turn
                     // off, never involve navigation at all (#197).
                     state.navigation.isFollowingRoute ? .send(.navigation(.locationUpdated(update))) : .none
@@ -1278,6 +1379,7 @@ struct ActiveRideFeature {
             }
         }
         .ifLet(\.$finishAlert, action: \.finishAlert)
+        .ifLet(\.$paywall, action: \.paywall) { PaywallFeature() }
         // The charts' inputs, once a second rather than on every reading (#776). After the ride's own
         // `Reduce`, so this second's altitude sample is in; and on every tick, paused or not, since the
         // sensors keep reading through a pause and the charts keep moving with them.
@@ -1547,6 +1649,9 @@ struct ActiveRideFeature {
     private static func presentFinishAlert(_ state: inout State) {
         state.isAddWidgetPresented = false
         state.isSensorsSheetPresented = false
+        // Never a busy one from auto-end, which waits for it (#791).
+        state.paywall = nil
+        state.addAwaitingUnlock = nil
         state.finishAlert = AlertState {
             TextState("Finish Ride")
         } actions: {

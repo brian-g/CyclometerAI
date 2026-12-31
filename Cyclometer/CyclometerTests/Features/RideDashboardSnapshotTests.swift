@@ -122,6 +122,25 @@ final class RideDashboardSnapshotTests: XCTestCase {
         })
     }
 
+    /// Page 1 emptied, so the full page is second, and obscured while Free (#791). In edit mode, which
+    /// keeps the empty page: no wiggle, remove buttons or slots reach an obscured one.
+    func testRideDashboardObscured() {
+        assertDashboard(configure: {
+            $0.hasFullAccess = false
+            $0.dashboardPage = 1
+        }, isEditing: true)
+    }
+
+    /// While Free (#792): the lane keeps its place, with a lock and no vehicle.
+    func testRideDashboardRadarLocked() {
+        assertDashboard(configure: {
+            $0.hasFullAccess = false
+            $0.isRadarPaired = true
+            $0.radarConnectionState = .active
+            $0.wasRadarEverPaired = true
+        })
+    }
+
     /// S07: Add and Done beside the island, no grabber.
     func testRideDashboardEditMode() {
         assertDashboard(isEditing: true)

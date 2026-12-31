@@ -56,8 +56,16 @@ struct DashboardSpreadView: View {
             let widths = pageWidths(in: proxy)
             HStack(spacing: 0) {
                 ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                    DashboardPageView(page: page, store: store)
-                        .frame(width: widths[index])
+                    Group {
+                        // A branch, not a modifier: a live page draws as if there were no lock. An
+                        // unlock rebuilds the page, once.
+                        if store.obscuredPageIDs.contains(page.id) {
+                            ObscuredDashboardPage(page: page, store: store)
+                        } else {
+                            DashboardPageView(page: page, store: store)
+                        }
+                    }
+                    .frame(width: widths[index])
                     if index == 0 {
                         Spacer(minLength: 0)
                     }

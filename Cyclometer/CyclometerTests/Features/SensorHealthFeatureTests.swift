@@ -98,7 +98,7 @@ struct SensorHealthFeatureTests {
         let store = makeStore()
         #expect(store.state.devices.map(\.title) == ["Radar", "Speed & Cadence"])
         #expect(store.state.devices.map(\.name) == ["Varia RTL515", "Wahoo RPM"])
-        #expect(store.state.devicesNeedingAttention.map(\.id) == [Self.radar, Self.combo])
+        #expect(store.state.devices.filter(\.needsAttention).map(\.id) == [Self.radar, Self.combo])
         #expect(store.state.devices.allSatisfy { $0.isMissing })
     }
 
@@ -108,7 +108,7 @@ struct SensorHealthFeatureTests {
         await store.send(.statusChanged(.radar, isConnected: true)) { $0.connectedRoles = [.radar] }
         await store.send(.batteryReported(.radar, 5))
         #expect(store.state.devices.isEmpty)
-        #expect(store.state.devicesNeedingAttention.isEmpty)
+        #expect(store.state.devices.filter(\.needsAttention).isEmpty)
     }
 
     @Test("A combo CSC sensor is connected only once both its roles are, and reads its lower level")
@@ -131,7 +131,7 @@ struct SensorHealthFeatureTests {
         #expect(combo?.isConnected == true)
         #expect(combo?.batteryPercent == 40)
         // The radar is still missing; the combo, up and healthy, no longer counts.
-        #expect(store.state.devicesNeedingAttention.map(\.id) == [Self.radar])
+        #expect(store.state.devices.filter(\.needsAttention).map(\.id) == [Self.radar])
     }
 
     @Test("A connected sensor that reads 20% or less is low for the rest of the ride, whatever it reads after")
@@ -142,16 +142,16 @@ struct SensorHealthFeatureTests {
             $0.log.recordConnected(peripheral: Self.radar)
         }
         await store.send(.batteryReported(.radar, 21)) { $0.log.recordBattery(21, peripheral: Self.radar) }
-        #expect(store.state.devicesNeedingAttention.isEmpty)
+        #expect(store.state.devices.filter(\.needsAttention).isEmpty)
 
         await store.send(.batteryReported(.radar, 20)) { $0.log.recordBattery(20, peripheral: Self.radar) }
-        #expect(store.state.devicesNeedingAttention.map(\.isBatteryLow) == [true])
+        #expect(store.state.devices.filter(\.needsAttention).map(\.isBatteryLow) == [true])
 
         // A sagging cell reads high again between transmissions (BLE.md §14.5): the button stays, at
         // the level that tripped it, rather than flicking off and on as the cell rebounds.
         await store.send(.batteryReported(.radar, 95))
         await store.send(.batteryReported(.radar, 21))
-        #expect(store.state.devicesNeedingAttention.map(\.batteryPercent) == [20])
+        #expect(store.state.devices.filter(\.needsAttention).map(\.batteryPercent) == [20])
     }
 
     @Test("A low sensor that drops counts as missing, not low; reconnected, it is low again")
@@ -168,7 +168,7 @@ struct SensorHealthFeatureTests {
         let dropped = store.state.devices.first
         #expect(dropped?.isMissing == true)
         #expect(dropped?.isBatteryLow == false)
-        #expect(store.state.devicesNeedingAttention.count == 1)
+        #expect(store.state.devices.filter(\.needsAttention).count == 1)
 
         await store.send(.statusChanged(.radar, isConnected: true)) { $0.connectedRoles = [.radar] }
         await store.send(.batteryReported(.radar, 90))

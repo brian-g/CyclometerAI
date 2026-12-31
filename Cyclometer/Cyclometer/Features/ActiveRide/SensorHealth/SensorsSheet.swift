@@ -35,12 +35,16 @@ struct SensorsList: View {
                     icon: style.symbol,
                     iconTint: style.tint,
                     title: device.title,
-                    subtitle: device.name
+                    subtitle: device.isLocked ? "Unlock to use" : device.name
                 ) {
-                    VStack(alignment: .trailing) {
-                        SensorStatusBadge(status: device.isConnected ? .connected : .searching)
-                        if device.isConnected, let battery = device.batteryPercent {
-                            SensorBatteryLabel(percent: battery)
+                    if device.isLocked {
+                        SensorLockSymbol()
+                    } else {
+                        VStack(alignment: .trailing) {
+                            SensorStatusBadge(status: device.isConnected ? .connected : .searching)
+                            if device.isConnected, let battery = device.batteryPercent {
+                                SensorBatteryLabel(percent: battery)
+                            }
                         }
                     }
                 }
@@ -53,6 +57,11 @@ struct SensorsList: View {
 
 #Preview("Missing and low") {
     SensorsList(devices: [.sampleRadarLow, .sampleHeartRateHealthy, .sampleComboMissing])
+}
+
+/// A Free ride (#792).
+#Preview("Radar locked") {
+    SensorsList(devices: [.sampleRadarLocked, .sampleHeartRateHealthy])
 }
 
 #Preview("All connected, dark") {

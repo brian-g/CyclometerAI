@@ -46,8 +46,8 @@ extension OverpassClient: DependencyKey {
 
     /// Throws rather than returning `[]`: an empty answer would be stored as a route that is
     /// entirely `.unknown` and never looked up again. Thrown, the route stays un-looked-up.
-    static let testValue = OverpassClient { _ in throw OverpassError.unavailable }
-    static let previewValue = testValue
+    static let testValue: OverpassClient = OverpassClient { _ in throw OverpassError.unavailable }
+    static let previewValue: OverpassClient = testValue
 
     // MARK: - Request
 

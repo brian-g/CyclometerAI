@@ -11,6 +11,8 @@ extension Logger {
         case accounts
         case alerts, audio, ble, csc, healthkit, hr, location, navigation, network
         case permissions, persistence, radar, recording, routes
+        /// The trial and the Lifetime Unlock (Monetization.md): StoreKit and the trial's start.
+        case purchases
         /// Lowercase like the rest, so a filter written in their style matches.
         case liveActivity = "liveactivity"
     }

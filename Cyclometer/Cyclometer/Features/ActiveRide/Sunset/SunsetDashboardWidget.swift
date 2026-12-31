@@ -13,6 +13,7 @@ struct SunsetDashboardWidget: DashboardWidget {
 
     /// The device's, which decides what "today" is.
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.timelineNow) private var timelineNow
 
     var body: some View {
         let coordinate = store.sunsetFix?.coordinate
@@ -20,7 +21,7 @@ struct SunsetDashboardWidget: DashboardWidget {
         // alone also carries it past sunset and midnight, with no fix needed.
         TimelineView(.everyMinute) { context in
             SunsetWidget(
-                countdown: Sunset.countdown(now: context.date, coordinate: coordinate, timeZone: timeZone),
+                countdown: Sunset.countdown(now: timelineNow(context.date), coordinate: coordinate, timeZone: timeZone),
                 detail: { store.liveMapSheet }
             )
         }

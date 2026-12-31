@@ -21,6 +21,18 @@ struct RideWorkout: Sendable, Equatable {
     var heartRateZoneStartsBPM: [Int]? = nil
 }
 
+/// What a finished ride's Apple Health workout is waiting on (#277, #793). Stored as `Ride`'s
+/// `isHealthWorkoutOwed` and `isHealthWorkoutDeferred`, written together from this so a ride is
+/// never both.
+enum HealthWorkoutStatus: Equatable, Sendable {
+    /// None to write: the rider didn't choose Apple Health, or the ride can't have one (#606).
+    case none
+    /// `RideHealthWorkout.backfill` writes it.
+    case owed
+    /// Finished while Free: waits until the rider unlocks and adds it (Monetization.md §4.1).
+    case deferred
+}
+
 /// A finished ride still owed its Apple Health workout (#277): everything `RideWorkout` is
 /// built from apart from the track, which is read separately.
 struct OwedHealthWorkout: Sendable, Equatable {
@@ -30,4 +42,6 @@ struct OwedHealthWorkout: Sendable, Equatable {
     var distanceMeters: Double
     /// `Ride.durationSeconds`, which excludes paused time — the energy estimate's moving time.
     var movingSeconds: TimeInterval
+    /// `Ride.activeKilocalories`, stored at the finish. Nil when it had no estimate, or not yet.
+    var activeKilocalories: Double? = nil
 }

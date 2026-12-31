@@ -46,6 +46,30 @@ final class WeatherWidgetSnapshotTests: XCTestCase {
         return RainOutlook(forecast, now: WeatherReading.fixtureNow)
     }
 
+    // MARK: - Locked while Free (#792)
+
+    private func locked(_ size: WidgetSize, _ scheme: ColorScheme) -> some View {
+        LockedWidget(title: "Weather") {}
+            .frame(width: size == .oneByOne ? 196 : 393, height: 96)
+            .preferredColorScheme(scheme)
+    }
+
+    func testWeatherOneByOneLocked() {
+        assertWidget(locked(.oneByOne, .light))
+    }
+
+    func testWeatherOneByOneLockedDark() {
+        assertWidget(locked(.oneByOne, .dark), dark: true)
+    }
+
+    func testWeatherTwoByOneLocked() {
+        assertWidget(locked(.twoByOne, .light), size: .twoByOne)
+    }
+
+    func testWeatherTwoByOneLockedDark() {
+        assertWidget(locked(.twoByOne, .dark), size: .twoByOne, dark: true)
+    }
+
     // MARK: - 1×1
 
     /// A westerly on a rider heading east: the arrow points up.

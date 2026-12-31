@@ -113,6 +113,9 @@ struct AppPreferencesTests {
         // Added by #628, both default empty.
         preferences.connectedServices = [Self.stravaAccount]
         preferences.syncDestinationDefaults = [.appleHealth: false, .service(.strava): true]
+        // Added by #789, both default false.
+        preferences.hasDismissedTrialBanner = true
+        preferences.hasSeenTrialEnded = true
 
         let data = try JSONEncoder().encode(preferences)
         #expect(try JSONDecoder().decode(AppPreferences.self, from: data) == preferences)
@@ -133,6 +136,11 @@ struct AppPreferencesTests {
         #expect(decoded.isAutoDimEnabled == false)
         // Added by #471; dims to #110's fixed 10%.
         #expect(decoded.autoDimBrightness == 0.1)
+        // Added by #793: an unlock's offer hasn't been answered.
+        #expect(decoded.hasAnsweredHealthBackfillOffer == false)
+        // Added by #789: neither has been shown.
+        #expect(decoded.hasDismissedTrialBanner == false)
+        #expect(decoded.hasSeenTrialEnded == false)
         // Added by #94, likewise absent from an older document.
         #expect(decoded.isAutoPauseEnabled)
         // Added by #267; motion also resumes a manual pause (#748).

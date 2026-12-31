@@ -153,6 +153,17 @@ struct AppPreferences: Codable, Equatable, Sendable {
     /// `SyncDestination.rawValue`.
     var syncDestinationDefaults: [SyncDestination: Bool] = [:]
 
+    /// Whether the rider has answered "Add N rides to Apple Health?" since they unlocked (#793,
+    /// Monetization.md §4.1): it's asked once, and every launch reports the unlock again. Cleared
+    /// when the app goes back to Free, so unlocking after a refund asks about the rides since.
+    var hasAnsweredHealthBackfillOffer: Bool = false
+
+    /// Whether the rider has put away the Rides tab's trial banner (#789): it stays away.
+    var hasDismissedTrialBanner: Bool = false
+
+    /// Whether the day-29 sheet has been shown and closed (#789): it's shown once.
+    var hasSeenTrialEnded: Bool = false
+
     /// Whether `destination` starts chosen in S10's Sync To: the rider's last choice. Never chosen,
     /// Apple Health is on and a service is off: nothing uploads without the rider choosing it
     /// (PRD §8.12, #631). `finalizeRide` reads Apple Health's, so a ride whose S10 never closed
@@ -241,6 +252,15 @@ struct AppPreferences: Codable, Equatable, Sendable {
         ) ?? false
         hasCompletedWelcomeStep = try container.decodeIfPresent(
             Bool.self, forKey: .hasCompletedWelcomeStep
+        ) ?? false
+        hasAnsweredHealthBackfillOffer = try container.decodeIfPresent(
+            Bool.self, forKey: .hasAnsweredHealthBackfillOffer
+        ) ?? false
+        hasDismissedTrialBanner = try container.decodeIfPresent(
+            Bool.self, forKey: .hasDismissedTrialBanner
+        ) ?? false
+        hasSeenTrialEnded = try container.decodeIfPresent(
+            Bool.self, forKey: .hasSeenTrialEnded
         ) ?? false
         turnLeadDistanceMeters = try container.decodeIfPresent(
             Double.self, forKey: .turnLeadDistanceMeters

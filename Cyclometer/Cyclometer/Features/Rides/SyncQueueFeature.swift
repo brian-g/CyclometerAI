@@ -13,6 +13,9 @@ private let logger = Logger.cyclometer(.network)
 /// left `pending`, `uploading` or `processing` by a quit is found again by `resume`, which runs at
 /// launch, whenever the app becomes active, and when Strava becomes able to take uploads.
 ///
+/// Not gated while Free (#667): every way in is, so a ride here was sent while the rider had full
+/// access, and finishes sending after the trial ends (Brian), as its Health workout does (#793).
+///
 /// One ride: `pending` → `uploading` (the GPX goes up) → `processing` (Strava has the file; its
 /// upload id is kept) → `synced` with the activity id, or `failed` with Strava's reason. Strava
 /// rejecting the file as a duplicate is `synced` with the existing activity: many riders' Strava
@@ -66,6 +69,8 @@ struct SyncQueueFeature {
         /// Picks up every record left with work to do.
         case resume
         case owedFetched([OwedSync])
+        /// The rider chose not to send what is waiting ("Ride Not Sent to Strava").
+        case dropWaiting
         case jobFinished(rideId: UUID, outcome: JobOutcome)
     }
 
@@ -122,7 +127,8 @@ struct SyncQueueFeature {
                 state.isRetryPending = false
                 // A hold saved before a relaunch: resumed when it resets, not on the next `.active`.
                 if let heldUntil = state.heldUntil, heldUntil > date.now { return resume(after: heldUntil) }
-                guard holdReason(state) == nil else { return .none }
+                // Read even when Strava can't take uploads: `AppFeature` tells the rider about a ride
+                // still waiting on an account Strava dropped.
                 return .run { [persistenceClient] send in
                     do {
                         await send(.owedFetched(try await persistenceClient.fetchRidesOwedSync()))
@@ -132,7 +138,7 @@ struct SyncQueueFeature {
                 }
 
             case .owedFetched(let owed):
-                // Read again: the fetch was a suspension, and a 429 can have landed meanwhile.
+                // Checked after the fetch, a suspension: a 429 can have landed meanwhile.
                 guard holdReason(state) == nil else { return .none }
                 let rideIds = owed
                     .filter { $0.record.service == .strava && !state.inFlight.contains($0.rideId) }
@@ -141,6 +147,27 @@ struct SyncQueueFeature {
                 logger.info("strava resume: \(rideIds.count, privacy: .public) upload(s)")
                 state.inFlight.formUnion(rideIds)
                 return upload(rideIds, canLookUp: canLookUp(state))
+
+            case .dropWaiting:
+                // No retry left to find the account disconnected and ask the rider again.
+                state.isRetryPending = false
+                state.retryAttempt = 0
+                return .merge(
+                    .cancel(id: CancelID.retry),
+                    .cancel(id: CancelID.heldResume),
+                    .run { [persistenceClient] _ in
+                        do {
+                            // Only `pending` never reached Strava. Any other may have, and its record is
+                            // what stops a second copy if the rider sends it again (#663).
+                            for owed in try await persistenceClient.fetchRidesOwedSync()
+                            where owed.record.service == .strava && owed.record.status == .pending {
+                                try await persistenceClient.deleteSyncRecord(owed.rideId, .strava)
+                            }
+                        } catch {
+                            logger.error("strava queue couldn't be dropped: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                )
 
             case let .jobFinished(rideId, outcome):
                 state.inFlight.remove(rideId)
@@ -387,7 +414,8 @@ private struct StravaUploadJob {
                 gpx: Data(GPXExporter.buildXML(inputs).utf8),
                 name: inputs.ride.title,
                 description: notes.isEmpty ? nil : notes,
-                externalID: rideId.uuidString
+                externalID: rideId.uuidString,
+                isTrainer: IndoorRide.isIndoor(inputs.trackPoints)
             ))
         } catch {
             if !SyncFailure.mayHaveLanded(error) {

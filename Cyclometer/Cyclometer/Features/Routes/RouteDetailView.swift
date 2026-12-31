@@ -22,6 +22,8 @@ struct RouteDetailView: View {
     /// static stored properties.
     static let elevationChartHeight: CGFloat = 120
 
+    @Environment(\.timelineNow) private var timelineNow
+
     var body: some View {
         // The screen's, not the list's: the header is half the screen, and the toolbar's bottom is
         // where the title passes under it (`RideDetailView`).
@@ -31,7 +33,7 @@ struct RouteDetailView: View {
             TimelineView(.everyMinute) { context in
                 RouteDetailList(
                     store: store,
-                    now: context.date,
+                    now: timelineNow(context.date),
                     screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
                     toolbarBottom: proxy.safeAreaInsets.top,
                     isUseRouteHidden: isUseRouteHidden
@@ -105,7 +107,7 @@ struct RouteDetailList<MapHeader: View>: View {
             if !store.summary.isStravaRoute {
                 RouteWeatherSection(weather: store.weather, hours: store.state.forecastHours(at: now),
                                     now: now, unit: unit, windExposure: store.windExposure,
-                                    narrative: store.weatherNarrative)
+                                    narrative: store.weatherNarrative) { store.send(.weatherLockTapped) }
             }
             // Hidden rather than empty for a route never ridden — UX.md §S20.
             if !store.previousRides.isEmpty {
@@ -175,6 +177,9 @@ struct RouteDetailList<MapHeader: View>: View {
             RouteMapSheet(store: store)
         }
         .alert($store.scope(state: \.alert, action: \.alert))
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall)) { paywall in
+            PaywallView(store: paywall)
+        }
     }
 }
 

@@ -2,7 +2,16 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-31 — §S23: auto-end closes an idle paywall opened from the dashboard, as it does a tab's.  
 **Updated:** 2026-12-30 — §S14 Date Groups (#813): the list is grouped under This Week, Last Week, Earlier This Month and month headers.  
+**Updated:** 2026-12-29 — An unlock finishes the tap that opened the paywall (#814): the rule is in §S23, and §S07, §S08, §S10, §S12.1, §S14 and §S15 say what each finishes.  
+**Updated:** 2026-12-28 — Radar and weather while Free (#792): §W7 and §W10 show locks, and no radar alert fires. §S05.1 and §S20 show one locked Weather row, §S08 doesn't list Weather, and §S15 keeps recorded weather. The radar's row in §S05.1 and the Sensors sheet is locked. No WeatherKit call is made. On §S11 and §S02, an unlock from Pair now finishes the pairing.  
+**Updated:** 2026-12-28 — Dashboard pages while Free (#791): §S05 "Obscured pages" is new; §S07's Add and §S08's Empty page open the paywall.  
+**Updated:** 2026-12-27 — Strava disconnected with a ride to send: §S10's Finish Ride queues the ride and an alert says it wasn't sent; §S15's Synced To draws it unsent, with Reconnect.  
+**Updated:** 2026-12-26 — Radar while Free (#790): on §S11 and §S02, Pair on a radar opens the paywall, and a paired radar shows a lock and "Unlock to use". §S23 no longer lists "Unlimited sensors".  
+**Updated:** 2026-12-26 — Services while Free (#667): §S15's unsent Synced To capsules lock; §S14's Sync swipe and §S12.1's Connect, Reconnect and Retry open the paywall; Strava's routes (§S19, §S05.2) and segments (§S15) hide, as with Strava not connected; a Strava route shared to the app opens the paywall.  
+**Updated:** 2026-12-26 — §S10 Sync To's Locked state built (#793). §S12 Accounts (#793): Add N Rides to Apple Health, and the alert that offers the same rides on the unlock.  
+**Updated:** 2026-12-25 — §S23 Paywall (#788): new. The unlock prompt every locked feature opens: the trigger's headline, the other features (AR glasses not listed), "Unlock Acme Ride — <App Store price> once", "No subscription. Yours forever." and Restore Purchase. An unlock closes it; a cancel, a pending purchase or a failure leaves it open. No Sketch frame: this section is the record.  
 **Updated:** 2026-12-19 — §W4 and §W5 (#766): the watermarks no longer give most of their height to zone 1. Each starts where Z1 is as tall as an average of Z2–Z4, and keeps its top (max HR; 150 rpm). A reading off the scale is drawn at its edge, so coasting still drops to the bottom. The sheets' charts keep their full axes.  
 **Updated:** 2026-12-18 — §S12 defaults (#748): Auto-dim and Place Names start off, Resume When Moving starts on. Auto-pause and Show Live Activity stay on. A rider who has already saved settings keeps their own values.  
 **Updated:** 2026-12-18 — §S12's Zones rows (#746): each zone's segment is as wide as the zone, not a fifth of the bar. A narrow zone is at least 4 pt; Sprint is as wide as Zone 4; crowded labels move apart.  
@@ -146,6 +155,7 @@ All design artifacts are in `assets/design/`. These files are the source of trut
 | [S18](#s18-ar-hud-configuration) | AR HUD Configuration | Phase 3 | Stub |
 | [S19](#s19-route-management) | Route Management | M8 | Stub |
 | [S20](#s20-route-detail) | Route Detail | M8 | Stub |
+| [S23](#s23-paywall) | Paywall | M12 | Complete |
 
 ---
 
@@ -184,6 +194,7 @@ Units should always be set baseline aligned with their corresponding values.
 - `turnOverlay` (0.9) — the centred turn instruction's card (`TurnInstructionOverlay`, Sketch `Sxx - Route overlay`).
 - `unavailable` (0.4) — an §S08 Add Widget entry the current page can't take.
 - `liveActivityCard` (0.85) — the §S22 Live Activity's `bgPrimary` card on the Lock Screen. The least that keeps its text at WCAG AA over any wallpaper (`LiveActivityContrastTests`).
+- `obscuredPage` (0.6) — the `bgSecondary` wash over an obscured dashboard page's blur (§S05 "Obscured pages", #791).
 
 ### Navigation Pattern
 The navigation in the app will follow standard iOS application guidelines patterns. In this case, the application to model is the Apple Music app. The bottom TabView should have the following 3 items:
@@ -346,7 +357,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
 
 ### Interactions
 - BLE scan + discovered device list
-- Tap a row to pair; role assignment and the replace-or-cancel prompt behave exactly as in S11
+- Tap a row to pair; role assignment, the replace-or-cancel prompt and the radar paywall behave exactly as in S11
 - Pull to refresh restarts the scan
 - "Next" without pairing any sensor is a valid exit path
 
@@ -428,6 +439,8 @@ the screen differs only in its title, the **Next** button, and the helper text, 
   - Location is read, never requested (S01 owns the prompt), and only for a free ride. With location off the group reads "Turn on Location to see the weather here". When WeatherKit fails with no usable network (airplane mode, no Wi-Fi or cellular) it reads "Offline: Weather unavailable" (#204). With location on but no fix in time, or WeatherKit failing online, it reads "Weather unavailable": turning on location would fix neither. The rest of the sheet works either way
   - Footer, only under WeatherKit data: the Apple Weather mark (`Spacing.weatherMark` high, scaled with Dynamic Type; the service's name until it loads) and a "Legal" link on the mark's baseline (the mark is cropped to its glyphs, which have no descenders, so its bottom edge is the baseline), as WeatherKit's terms require
 
+  - **While Free** (#792): the group is one row, "Unlock to use" in `textSecondary` with a trailing `lock`, and nothing is fetched, the location included. Tapping it opens the paywall (§S23), "Live weather on your ride". An unlock there loads the weather; closing it leaves the row
+
 - Group: Sensors
   - Sensor type (icon)
   - Sensor name — from the `PairedSensor` record, so a sensor that is out of range is still named
@@ -435,6 +448,7 @@ the screen differs only in its title, the **Next** button, and the helper text, 
   - Icon and tint per sensor type, shared with S11 (`SensorRowStyle`)
   - When Connected, the battery level if supported
   - A warning under the row when the sensor's last ride flagged it (#391): "LOW BATTERY ON LAST RIDE", or "UNRELIABLE CONNECTION ON LAST RIDE — CHECK BATTERY OR MOUNT". Shown full width under the row in `cyRatingBad`, whatever the status. It comes from the last ride and not from this sheet, because a sagging cell reads high at rest. The one exception is the radar, whose rechargeable cell doesn't sag: while it is connected and reads above 20%, its low-battery warning is hidden (#707). See BLE.md §14.5
+  - **While Free** (#792): the radar's row reads "Unlock to use" with a `lock` in place of its name, status, battery and warning, as on §S11, so the rider doesn't set off thinking it is watching. Display only
 
 **One row per paired role, whatever its connection state.** The list is built from the durable records, not
 from live client status: a rider setting up a ride needs to see that the strap they paired is the one about
@@ -486,7 +500,7 @@ pair *from*.
 - Choosing pops back to S05.1, whose Route row shows the route's name, or "None"
 - Empty library: "No Routes", pointing to the Routes tab — the picker does not import files; that is S19's
 - **Source tabs** (Phase 2, PRD §8.12), as Design.sketch — S05.2 draws them: a segmented control under the title, **Local** (the saved routes above) and then one tab per connected service (**Strava**; **Ride with GPS** once it ships). With no service connected there are no tabs, only the saved routes
-- Opens on the tab of the route already chosen: **Strava** for a Strava route while Strava is connected, otherwise **Local** (#636)
+- Opens on the tab of the route already chosen: **Strava** for a Strava route while Strava is connected, otherwise **Local** (#636). While Free there are no tabs, as with Strava not connected (#667)
 - **Strava tab:** the rider's Strava ride routes, rows as on S19's Strava tab, with the Local tab's checkmark on the chosen one in place of S19's chevron, and a spinner in its place while a route is fetched. Choosing one pops back to S05.1 and selects it; one not yet cached is fetched first. The picker imports nothing: Strava routes are a cache that follows Strava (PRD §8.12), and a cached one can be chosen offline
 - A failed read says so ("Couldn't Load Routes") rather than showing an empty library
 
@@ -574,6 +588,14 @@ The grid always occupies the full screen height between the Dynamic Island and t
 
 **Two pages side by side** When the dashboard is wider than tall, as on an open iPhone Duo, each screen shows two pages side by side, each half the width (#747). They pair as 1–2, 3–4 and so on. An odd last page stands alone in the left half, beside empty space. A swipe moves a whole spread, and the paging indicator shows one dot per spread. When the device is partly folded like a book, each page takes its own side of the fold and the fold stays empty, so no widget crosses the hinge. The decision follows the dashboard's shape, never the device model.
 
+**Obscured pages** (assets/Monetization.md §4; Sketch "S05 - Obscured"; built #791). With the trial over and no Lifetime Unlock, page 1 stays live and every page after it is obscured. The factory layout has 5 pages, so a rider who never customized sees pages 2–5 obscured.
+- The page is drawn as it is, blurred (14 pt) under a 60% `bgSecondary` wash, so the text reads over any widget, a map included. With Reduce Transparency on it is plain `bgSecondary`
+- Centred on it: "More Dashboard Pages" (`largeTitle`), "This page is saved. Unlock Acme Ride to use it again." (`title3`) and **Unlock** (`glassProminent`, `primary`, large), which opens the paywall (§S23). No price: the paywall has it. This copy replaces Sketch's "Free Trial Expired", which a refunded rider would also see (Brian, #791)
+- Its widgets take no taps or long press, and VoiceOver reads only the offer. A swipe still pages, and a drag down still minimizes the ride
+- Only the page is covered: the radar lane, turn instructions, banners, page dots and ride controls stay as they are. Side by side, page 1 is live beside an obscured page 2
+- The layout isn't changed. An unlock brings the pages back at once, mid-ride too; a trial that ends mid-ride waits for the next ride
+- A rider who empties page 1 loses it on Done, as always, and page 2 moves up and is live: one page either way (Brian, #791)
+
 **Side safe areas** The grid bleeds into the top and bottom safe areas only, never the sides. On iPhone Duo the status bar and Dynamic Island sit in a column on the trailing edge, so the grid ends where that column begins, and the bottom toolbar's buttons stack in the space beneath them (#797, see Bottom Toolbar). The paging indicator sits in the bottom toolbar's row, centred on the screen, its bottom flush with the buttons' bottom edge (#447). The factory default shows two paging dots, signalling that multi-page use is a first-class pattern, not an edge case. The widgets for the second page are TBD for this document. 
 
 **Customisation** The rider configures the dashboard by choosing which widgets to display, their sizes, and their positions. The layout must satisfy:
@@ -648,7 +670,7 @@ All toolbar buttons use `.buttonStyle(.glass)` (iOS 26), `.labelStyle(.iconOnly)
 
 The row fits its widest case, paused with Sensors showing (Resume, Finish · Sensors, Bell), with room between for about 13 page dots on a 402 pt screen. There is no overflow or priority order (#464, #466): a future toolbar button has to revisit that.
 
-**Sheet: Sensors** (#466). The Sensors button opens it, at the medium detent and expandable to large. One row per paired device, drawn as §S11's device rows are (a combo lists both its roles, "Speed & Cadence"), with its status, Connected or Searching, and while connected its lowest battery level this ride as `SensorBatteryLabel`, so a low one shows in red at the level that tripped the button. It has no pairing or forgetting actions; those stay on §S11.
+**Sheet: Sensors** (#466). The Sensors button opens it, at the medium detent and expandable to large. One row per paired device, drawn as §S11's device rows are (a combo lists both its roles, "Speed & Cadence"), with its status, Connected or Searching, and while connected its lowest battery level this ride as `SensorBatteryLabel`, so a low one shows in red at the level that tripped the button. It has no pairing or forgetting actions; those stay on §S11. While Free (#792) the radar's row reads "Unlock to use" with a `lock`, and the radar doesn't count toward the Sensors button.
 
 **Key Layout Decisions:**
 - [x] S05.4 factory default layout resolved — see table above; rider-customisable after first launch
@@ -788,6 +810,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 - Empty state (radar paired, no vehicles): strip present, no icons, `brRatingGood` neutral
 - Disconnected state (was paired, lost signal): strip grayed, "Radar offline" label
 - Hidden entirely when no radar device is paired
+- **While Free** (#792): a neutral strip with a centred `lock` in `textSecondary`, connected or not, and no vehicles. It appears as the live strip does, once the radar has connected this ride. Tapping anywhere on it opens the paywall (§S23), "Radar alerts on your dashboard"; the long press still enters edit mode, where a tap does nothing. VoiceOver: "Radar, Unlock to use", a button. A trial that ends mid-ride changes nothing until the next ride; an unlock mid-ride brings the vehicles and alerts at once
 - Sheet: Radar detail
 
 ---
@@ -840,6 +863,7 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
   - 2x1: the rain on the left with its start after it; the wind, smaller, with its arrow, sits left of the temperature on the right
 - Fetched from WeatherKit at the rider's position when a location fix arrives and the forecast is 10 minutes old. A failed request is retried after a minute, and a request with no answer after 10 minutes is replaced. The last forecast is kept until it is an hour old, checked against the clock each minute, so it goes even when no fix arrives (tunnel, GPS lost)
 - Empty state "—": no location, WeatherKit unreachable, or a forecast over an hour old. Always on the dashboard
+- **While Free** (#792): the title, a `lock` and "Unlock to use", at both sizes. Tapping it opens the paywall (§S23), "Live weather on your ride", in place of the sheet. No forecast is fetched, so there is no rain banner and no wind map. VoiceOver: "Weather, Unlock to use". A trial that ends mid-ride changes nothing until the next ride; after an unlock mid-ride the next location fix fetches
 - VoiceOver: "Weather, 14 kilometers per hour, headwind, 18 degrees Celsius"; in rain, "Rain, 70% chance, from 3 PM", and on the 2x1 the wind and temperature after it
 - Sheet: Weather — the sky, then Wind (with the same arrow), From (compass point), Temperature and Humidity as sheet readings; the next three hours as S05.1's hourly strip; WeatherKit's attribution in the footer. With nothing to show, the footer reads "Offline: Weather unavailable" when the last request failed with no usable network (#204), otherwise "Weather unavailable". The card keeps its "—"
 - **Wind map (#561):** the sheet's first section, a map 220 pt high (S20's map's height when #561 built it; S20's is a half-screen header since #570), only when there is weather and a fix to centre on. Arrows point the way the wind blows, longer for a stronger wind (16 to 34 pt, full length from about 43 km/h), in `textPrimary` edged in `bgPrimary`; none in a calm (under 0.5 m/s). They are sized in screen points and lie on the map plane, beneath the rider's dot. Static: animation is a later issue
@@ -1090,6 +1114,8 @@ As built (#534): **Speed Gauge** in S08's Ride section, after Speed; W1 itself i
 - Background layer named `background` in Sketch; tinted `brRatingOkayBg` / `brRatingBadBg` by alert level; neutral at L0
 - Vehicle icons named `car` (neutral/L1), `warning` (L2), `critical` (L3) in Sketch; colored `brRatingOkay` / `brRatingBad` accordingly
 
+- **While Free** (#792): the radar stays paired and connected, but the strip shows a lock (§W7), no haptic or tone plays, losing the link included, and no passes are counted: the ride is saved as one with no radar
+
 ### Haptic
 
 - Minimum 3 seconds before re-trigger at same level
@@ -1140,6 +1166,8 @@ As built (#141): Add (`plus`) and Done (`checkmark`) are glass capsules the Dyna
 
 As built (#367): a press held a quarter of a second on a widget lifts it — it stops wiggling, grows 5% and draws above the rest — and a drag carries it, remove button and all. A swipe that moves before the hold ends still pages. On release the widget's top-left goes to the nearest cell: it moves there if the spot is empty once it has left it, or swaps with a widget of the same size whose top-left is there. Any other drop — onto a different-size widget, half onto a same-size one, off the grid — springs back. The widget keeps its size, it can't be dragged to another page, and nothing shifts to make room. Moves save at once. In edit mode VoiceOver reads each widget as one element, "Speed, row 1, full width", with Move Up, Down, Left and Right actions; each goes to the nearest spot that way a drag could drop it, jumping a widget in the way, and is offered only when there is one.
 
+While Free (#791, §S05 "Obscured pages"): an obscured page stays obscured in edit mode, with no wiggle, remove buttons or slots. Add on one opens the paywall (§S23), "Build more dashboard pages", instead of S08; an unlock there opens S08 for that page, now live (#814). Side by side, Add is for page 1, the live one, even when the rider was on page 2 before unfolding.
+
 ### Open UX Questions
 
 - [ ] Reflow (#367): when a 2×2 is dropped onto a row holding two 1×1s, do the 1×1s move down, swap, or is the drop refused? (Refused today.)
@@ -1172,6 +1200,10 @@ As built (#517): every heading — Page and each category — is `.headline`, up
 - **Route:** Map, Directions, Route Elevation, Climb, Distance Remaining, ETA
 
 A category with nothing to list isn't drawn, so Power is hidden for now. A widget that needs a sensor is listed only while one is paired for that role. Today that is Cadence, which needs a cadence sensor, and Power's widgets will be gated on a power meter in the same way. Heart always shows, because Watch heart rate arrives through HealthKit and has no pairing record. A widget already on a page stays there if its sensor is unpaired.
+
+While Free (#791): **Empty page** opens the paywall (§S23) over the sheet, which stays open. An unlock there adds the page and closes S08, as the tap would have (#814).
+
+While Free (#792): the **Weather** category isn't listed (Brian). A Weather widget already on a page stays there, locked (§W10).
 
 ### Open UX Questions
 
@@ -1226,14 +1258,15 @@ A full-height sheet titled **Finish Ride**, presented when the rider confirms Fi
 > **Revised 2026-11-23.** Design.sketch — S10 - Ride Summary Sync Options draws Sync To as a section of the summary, not a sheet behind a Sync button, and the Sketch frame wins. The rider picks the ride's destinations there, and nothing waits on a Sync tap.
 
 - One toggle capsule for **Apple Health**, first, then one per service with an account: the destination's mark, and its name. With no service connected the section is Apple Health alone. On the page, not in a card, between Notes and Summary; one row, or one capsule per line when they don't fit
-- A service whose account is disconnected shows a "􁅥" (`point.3.filled.connected.trianglepath.dotted`) in place of its mark, drawn unselected. Tapping it reconnects in place, the same sign-in as S12.1's Reconnect, and selects it for this ride (#631). Until then it isn't sent, and its remembered choice is kept. A sign-in missing a scope raises S12.1's permissions alert (#669); one without “Upload your activities” isn't saved, so a disconnected capsule still offers Reconnect, and a live account, reached from the alert's Sign In Again, still uploads
+- A service whose account is disconnected shows a "􁅥" (`point.3.filled.connected.trianglepath.dotted`) in place of its mark, drawn unselected. Tapping it reconnects in place, the same sign-in as S12.1's Reconnect, and selects it for this ride (#631). Its remembered choice is kept. When that choice is to send, Finish Ride queues the ride to go once Strava is reconnected, and the alert below says so (it was skipped without a word before). A sign-in missing a scope raises S12.1's permissions alert (#669); one without “Upload your activities” isn't saved, so a disconnected capsule still offers Reconnect, and a live account, reached from the alert's Sign In Again, still uploads
 - Each toggle defaults to the rider's last choice for that destination, remembered in AppPreferences on Finish Ride, even for a ride sent nowhere (#670). Never chosen, Apple Health is on and a service is off: nothing uploads without the rider's choice (PRD §8.12)
 - A selected capsule is `primaryDark` for every destination, with `textOnPrimary` for its symbol and name (Brian, #637). Not each service's brand color: Strava's brand guidelines keep Strava orange to Strava's own marks (PRD §8.12)
 - Each capsule should use a symbol before the name of the service. Apple Health: figure.run, Strava: cyclometer.brands.strava-icon, Ride with GPS: cyclometer.brands.ride-with-gps-icon, Trailforks: tbd, Tribos studio: tbd. Built (#631): Strava uses the `stravaMark` template asset until `cyclometer.brands.strava-icon` exists
+- **Ride Not Sent to Strava** — an alert, on whatever screen the rider is by then, when a ride they sent finds Strava disconnected, whether that was known at Finish Ride or Strava refused the upload after it: "Strava is no longer connected. Reconnect, and your ride will upload. Don't Send also turns Strava off for your next rides." **Reconnect** opens §S12.1, whose connect sends the waiting ride; **Don't Send**, for a rider who removed the app on Strava on purpose, turns the Strava choice off and drops the rides still waiting, except one Strava may already have; **Not Now** leaves them waiting. It waits for S10, a ride or a sheet to close, or for the next launch if the app was closed before the rider answered it, and shows once however many rides were refused. Offline and other passing failures don't raise it: they retry by themselves
 - **Strava** uploads on Finish Ride, so the name and description edited above go with it. The upload runs in the app, not the sheet: closing S10 never cancels it
 - **Apple Health** is written on Finish Ride, with the services, and only when its row is on (below). Not automatic: once a ride can also go to Strava, an automatic Health write duplicates it — Strava's app imports Health workouts, so the ride could land on Strava twice, and Strava's own workout could come back into Fitness beside this one. Health is a destination the rider picks, like any service
 - Progress and failures are on the ride's S15 Synced To row and S14's Sync swipe, not here: S10 is gone by the time an upload finishes
-- **Locked** (assets/Monetization.md §4, §5; not built: #667): with the trial over and no Lifetime Unlock, Apple Health and every service row show a lock icon in place of the toggle, and nothing is written or uploaded. Tapping a locked row opens the paywall with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). The rows read `EntitlementsClient`, never dates or StoreKit
+- **Locked** (assets/Monetization.md §4, §5; built #793): with the trial over and no Lifetime Unlock, Apple Health and every service capsule show a `lock` in place of the mark, on a clear capsule with a border, and nothing is written, uploaded or queued. A ride begun in the trial finishes unlocked. An unlock while S10 is up turns the capsules back into toggles. Tapping a locked capsule opens the paywall (§S23) with that row's headline ("Save rides to Apple Health", "Send rides to Strava and more"). An unlock there turns that destination on for this ride, even if it was last left off, or opens Strava's sign-in if Strava needs reconnecting (#814). The rows read `EntitlementsClient`, never dates or StoreKit
 
 The sheet specified before this revision, kept for its row details:
 
@@ -1250,7 +1283,7 @@ The sheet specified before this revision, kept for its row details:
 
 An outdoor cycling `HKWorkout` is written to Apple Health on S10's Finish Ride with its Apple Health row on. The summary never waits on it — a failed write never costs the ride or the summary. The ride then appears in the iOS Fitness app.
 
-- **The choice survives a kill.** `finalizeRide` marks the ride owed a workout (`isHealthWorkoutOwed`) when the rider's remembered Apple Health choice is on, so a ride whose app is killed before Finish Ride follows that choice. Finish Ride sets or clears it from the row as left
+- **The choice survives a kill.** `finalizeRide` marks the ride owed a workout (`isHealthWorkoutOwed`) when the rider's remembered Apple Health choice is on (while Free, deferred until the unlock: #793), so a ride whose app is killed before Finish Ride follows that choice. Finish Ride sets or clears it from the row as left
 - **Retried until it lands** (#277): a write the rider chose that fails, or never ran because the app was killed or the ride was closed out at the next launch, is retried on the next S10's Finish Ride, and at the next launch unless that launch resumes an unfinished ride. A skipped duplicate counts as done. Without Workouts share access, nothing is attempted: rides wait and are written once it is allowed. A ride closed out as an orphan (a new ride was started before the unfinished one was found) that the rider never ended gets no workout, since its end time is the relaunch. An orphan the rider had already ended keeps its real end time and export, so it gets its workout like any other ride (#584)
 
 - **Deleted with the ride** (#452), from S10 or §S14: the workout and the distance, energy and route samples written with it. It waits for any write of the same workout still in flight, and goes before the ride does, so a Health delete that fails leaves the ride in the list to delete again. Each type is deleted only where the app still has share access: without it nothing of that type was written, or the app can no longer remove it
@@ -1343,6 +1376,19 @@ row subtitle, not by position.
   for both radar and speed is released from both, and claiming one profile of an already-paired device is
   unpair-then-pair
 
+### Radar While Free
+
+Radar comes with the Lifetime Unlock (assets/Monetization.md §4, §5; built #790). With the trial over:
+
+- **Pair on a radar** opens the paywall (§S23), "Radar alerts on your dashboard", ahead of any
+  replace-or-cancel prompt. An unlock there finishes the pairing once the paywall has closed, prompts
+  included (Brian, #792). Closed without unlocking, nothing is paired
+- **A radar paired during the trial stays paired.** Its subtitle reads "Unlock to use", and a `lock` in
+  `textSecondary` takes the battery level's place. Tapping the row opens the same paywall; Unpair still works
+- **Unlocking** clears the lock at once, with no re-pairing
+- Heart rate, speed and cadence sensors are unaffected. The 3-sensor limit can't be reached with one sensor
+  per role, so it has no UI yet
+
 ### One Sensor Per Role — Replace or Cancel
 
 Exactly one sensor is paired per role, app-wide in MVP and per-bike in Phase 2 (DataModel.md §3.9); heart
@@ -1385,6 +1431,10 @@ a confirmation:
 > *Refer to `assets/design/Design.sketch` — S12.*
 
 ### Settings Sections
+
+**Unlock Acme Ride** (#789, assets/Monetization.md §3)
+- The first section, a button of its own: "Unlock Acme Ride", with "28 days left in trial" ("1 day left in trial") under it, `subheadline`, `textSecondary`. It opens the paywall (§S23)
+- Shown from a fresh install, before any ride. While Free it stays, without the days. Gone once unlocked. No Sketch frame: this section is the record
 
 **General** (no section header)
 - Units: Metric (km) | Imperial (miles) [Defaults from iOS]
@@ -1443,6 +1493,10 @@ a confirmation:
 - Reset Cadence Zones to Defaults restores 60–69 / 70–84 / 85–94 / 95–109 / 110+
 - No footer. Nothing outside the app owns cadence zones, so the boundaries are stored as set (`AppPreferences.cadenceZones`), not as overrides
 
+**Accounts** — Add N Rides to Apple Health (#793, assets/Monetization.md §4.1)
+- The last row of Accounts, a button: "Add 3 Rides to Apple Health", "Add 1 Ride to Apple Health". Shown while rides finished on the Free tier wait to be added, and only with full access. It adds them at once and goes away. No Sketch frame: this section is the record
+- On the unlock the app asks once, in an alert: "Add 3 rides to Apple Health?" / "You finished them before you unlocked Acme Ride. You can also add them later in Settings.", with **Add Rides** and **Not Now** of equal weight. It never covers the paywall, a ride or S10: it waits for them to close
+
 **About**
 - Version (read from bundle, shown as `CFBundleShortVersionString (CFBundleVersion)`)
 - Privacy Policy — a link that opens the published policy, https://acmeapps.xyz/ride/privacy/, in Safari (#598). No policy text is bundled: the copy drifted from both the app and the site
@@ -1477,6 +1531,7 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
   activities"), with Reconnect to grant it
 - **Disconnect** (destructive), confirmed by an alert: "Disconnect Strava?", "Rides already uploaded stay on Strava.
   Segments and Strava routes shown in Acme Ride are removed." Disconnect revokes access and pops to S12
+- **While Free** (#667): Connect, Reconnect, Sign In Again and an upload's Retry open the paywall ("Send rides to Strava and more"). An unlock there goes on to Strava's sign-in, or sends the upload again (#814). A connected account stays connected, and Disconnect still works
 - Connected footer: "Powered by Strava" mark (Strava's orange version in light mode, its white version in dark)
 - **Uploads** (#632): while connected and something is on its way to Strava or failed, a section under the athlete card, one row per ride: its name, then "Uploading…", "Processing on Strava" (with a spinner), the queue's reason while it waits ("Offline"), or Strava's reason when it failed, with **Retry**. A ride drops out once it is on Strava. The only place an upload's progress shows (Brian)
 - As built (#629): the Permissions lines name Strava's consent-screen labels: "Uploads need “Upload your activities”.",
@@ -1521,6 +1576,10 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
 
 **Wide display (#747):** where there's room for two columns — the inner display of an open iPhone Duo — S14 is the leading column and the ride a row picks (S15) fills the trailing one, the row highlighted. Until a row is tapped the trailing column shows `ContentUnavailableView` "Select a Ride" (`figure.outdoor.cycle`). Links from that S15 (its Route row's S20, and on) push within the trailing column. Picking another row replaces what it shows. Folded, or on any other iPhone, the two collapse to one stack and a row pushes S15 as before. Deleting the ride the trailing column shows closes it.
 
+### Trial Banner (#789)
+- Days 19–28 of the trial, pinned under the title, over the empty state too: "Trial ends in 10 days — Unlock for $9.99", the App Store's price. Until it loads, or offline, "… — Unlock Acme Ride". `subheadline` semibold in `textPrimary` (brand green is under AA at this size) on `bgSecondary`
+- A tap opens the paywall (§S23). The × puts it away for good. Gone once unlocked. No Sketch frame: this section is the record
+
 ### Date Groups (#813)
 No Sketch frame: this section is the record.
 
@@ -1540,7 +1599,7 @@ No Sketch frame: this section is the record.
 - Map thumbnail (56×56pt, rounded corners). A static image captured once after the ride ends, or at the next launch if that capture failed (#177), never a live map per row, which would be a performance issue: the recorded track in `brMapTravelPath` over a muted map with points of interest hidden, stored on the ride in light and dark. It is framed so the track fills the square, with its stroke 3pt from the edge on the longer axis (#280). A ride that barely moved is shown at least 200 m across. Place and road names can't be switched off in MapKit's standard style, so a few may show. A ride recorded before #177, or with no GPS track, shows a placeholder.
 - Ride name and date/time, relative within the previous week ("Today at 3:45 PM", "Yesterday at 2:05 PM" in the locale's own pattern; "Tuesday 9:10 AM"), absolute beyond it; the year shows only when it isn't the current one
 - Elapsed time and distance side by side on the trailing edge, each a small `HeroNumber` in the vertical layout with its label beneath (`time`, then the S12 distance unit), as Design.sketch draws them (#248). Time is hours and minutes without seconds ("0:45", "1:18"), truncated rather than rounded. The list is plain (edge to edge), as drawn, and so is S19's
-- Swipe actions: trailing — Delete (`brDestructive`), which deletes the ride's Health workout too (§S10, #452). Leading — Sync (`info`, #632): for a ride whose Strava upload failed, or one never sent while Strava is connected, as §S15's Synced To offers it. It sends the ride at once; not offered for a ride on its way or on Strava, since a second upload would be a second activity. Make Route (green) is deferred: making a route from a ride has no issue yet (#248)
+- Swipe actions: trailing — Delete (`brDestructive`), which deletes the ride's Health workout too (§S10, #452). Leading — Sync (`info`, #632): for a ride whose Strava upload failed, or one never sent while Strava is connected, as §S15's Synced To offers it. It sends the ride at once; not offered for a ride on its way or on Strava, since a second upload would be a second activity. While Free it opens the paywall ("Send rides to Strava and more") instead (#667), and an unlock there sends the ride (#814). Make Route (green) is deferred: making a route from a ride has no issue yet (#248)
 
 ### Empty State
 
@@ -1611,7 +1670,7 @@ Sections appear on screen in the order listed below.
     - **Place:** its own Weather section, after Time (Brian moved it there from Sketch's title-block placeholder). Shown even when the Speed, Pace and Time sections aren't. Absent for a ride with no weather: one from before #151, or one where every fetch failed.
     - **Temperature and Humidity:** the lowest to the highest reading, "57–63 °F" and "58–70 %"; one value when the range rounds flat. Temperature in the locale's weather unit, as §S05.1.
     - **Wind:** a bar of the ride's moving time spent in headwind, crosswind and tailwind (`cyRatingBad`, `cyRatingOkay`, `cyRatingGood`), then each share as a whole percent, the three adding to 100. Each moving second's direction of travel comes from the track, from the point at least 20 m back in the same stretch of riding, and is set against the latest sample at or before it. Headwind, crosswind and tailwind each cover 45° either side of dead ahead, abeam and astern, W10's quarters (`RelativeWind`). Seconds under a wind below 0.5 m/s don't count; if every sample was that light the row is a single Wind reading, "Calm". With no track, there's no wind row.
-    - **Footer:** WeatherKit's mark and Legal link once the attribution loads. Offline, "Apple Weather" stands in for the mark, with the Legal link to WeatherKit's fixed legal page, so stored weather is never shown uncredited.
+    - **Footer:** WeatherKit's mark and Legal link once the attribution loads. Offline, "Apple Weather" stands in for the mark, with the Legal link to WeatherKit's fixed legal page, so stored weather is never shown uncredited. While Free (#792) the footer is the offline one: the ride's recorded weather stays, and WeatherKit isn't asked for the mark. A ride recorded while Free has no weather, so no section.
     - **Paragraph (#651):** where Apple Intelligence is available, the section's last row is a paragraph from the on-device model, in `textSecondary`, one sentence each for the sky, the air and the wind. The app puts each into words first, and the model only narrates them; the text has no figures or units, checked before it's stored, as S20's route narrative (#203). Written the first time S15 shows the ride, once its track is read, and stored with it, so rides from before #651 get one too. Last, so the rows above don't move when it lands. Absent without Apple Intelligence, and the section is otherwise unchanged.
       - **Sky:** the conditions in time order, each change placed early on, midway or late on; more than three changes read as changeable.
       - **Air:** cold under 5 °C, cool under 12, mild under 20, warm under 27, hot above; a trend when the first and last readings are 3 °C apart and the low and high fall in their bands ("cool, turning mild"; "cold, getting warmer" when the band stays the same), otherwise the spread ("between cool and warm"); dry under 35 % mean humidity, humid from 70 %.
@@ -1651,7 +1710,9 @@ Sections appear on screen in the order listed below.
     - **Place:** the last row of the Summary card, under Strava Segments when that row shows (#633). "Synced To" with the capsules beside it, or under it when they don't fit. S10's capsule (`SyncToCapsule`), a size smaller. The label and the capsules are centred on each other, not baseline-aligned: an exception to the baseline rule (Brian, #632).
     - **Shown:** for a ride with a Strava record or in Health, or one never sent while Strava is connected (with no Strava capsule when Strava isn't connected and the ride has no record).
     - **No progress on S15** (Brian): a ride pending, uploading or processing is drawn sent. Progress is on §S12.1's Uploads section.
+    - **Waiting on a reconnect:** a ride queued while Strava isn't connected is drawn unsent, with "Strava isn't connected" and **Reconnect** on the line under the capsules. Reconnect, or the capsule, opens §S12.1. While Free both open the paywall.
     - **A grey capsule sends at once**, with no confirmation (Brian): Strava is queued, and Apple Health is marked owed and written, as S10's close writes it.
+    - **While Free** (#667): a capsule the ride wasn't sent to is locked, as on S10, and opens the paywall with that destination's headline; so does **Retry**. An unlock there sends the ride where the tap was sending it, or opens §S12.1 if Strava needs reconnecting (#814). A sent one still opens Health or Strava. An upload queued before the trial ended finishes sending (Brian). The Strava Segments row hides, and a ride's Strava route keeps its name in the Route row without a link, as after a disconnect.
     - **A failed upload:** the Strava capsule is grey, and a line under the capsules gives Strava's reason with **Retry**. No dialog.
     - **Apple Health** is filled for the app's workout (found by its sync identifier), for another source's cycling workout over the ride (an Apple Watch Outdoor Cycle, which the write skipped as a duplicate), and while the workout is owed. Tapping a filled one opens Health: iOS has no public link to one workout.
     - **Strava, filled:** opens the activity in the Strava app, else the web. With `activity:read_all` granted, the activity is checked first (`GET /activities/:id`). A 404 means it was deleted on Strava, so the record is removed, the line reads "Deleted on Strava. Tap Strava to upload it again.", and the capsule is grey. Without that scope a private activity also answers 404, so it isn't checked. Offline, it just opens. Not handled: after the rider connects a different Strava athlete, the old athlete's activities answer 404 too, so they'd read as deleted (Brian, #632: not fixed).
@@ -1759,12 +1820,13 @@ Sections appear on screen in the order listed below.
   - **Footers**, under the list: "Couldn't reach Strava." with Try Again when a read fails (offline, rate limit, server error); "Private routes need permission to view them. Reconnect Strava in Settings to allow it." without `read_all`; then Powered by Strava (`PoweredByStravaFooter`), always
   - **Strava unreachable**, with nothing read this session: the routes opened in the last seven days, which open offline, over "Couldn't reach Strava. Showing routes opened in the last seven days."
   - **Opening:** a route Strava answers 404 for (deleted there, or private without `read_all`) is removed, with the alert "Route Not on Strava" — "This route was deleted on Strava, or is private."; offline with no cached copy, "Couldn't Reach Strava" — "Check your connection and try again." The empty state reads "Routes you make on Strava appear here.", or the `read_all` line when that scope is missing
-  - Disconnecting, or Strava refusing a refresh, removes the tabs, and S19 shows Local
+  - Disconnecting, or Strava refusing a refresh, removes the tabs, and S19 shows Local. So does the end of the trial (#667, Brian): Strava's routes are part of the unlock, which brings the tabs back without reconnecting
 - **From the share sheet** (Phase 2, #678): Acme Ride appears in the share sheet for a web link or text, so a route shared from the Strava app (Share → More), which sends the route's `strava.com/routes/<id>` URL, opens here. Nothing is imported (PRD §8.12)
   - The share extension's sheet, with the standard close (§Sheet standards): a Strava route reads "Route Ready" — "Open Acme Ride to see it." iOS gives a share extension no supported way to open its app, so the rider opens it; anything else (an activity, a segment, another site, a `strava.app.link` short link) reads "Can't Open This" — "Acme Ride opens routes shared from Strava."
   - When the app next becomes active, within ten minutes of the share, it shows the Routes tab on the **Strava** tab, pops to the list, and opens the route as a row tap does, so Back lands on the Strava list. Its 404 alert, offline fallback and "Couldn't Reach Strava" apply; without `read_all`, a shared route's 404 reads "Can't Open Route" with the footer's `read_all` line (a row's still reads "Route Not on Strava": without `read_all` the list holds public routes only). Later than ten minutes, or over onboarding, the share is dropped and the app opens where the rider left it
   - During a ride, or while its S10 is waiting or up, the tab doesn't change under the dashboard: the route waits, however long the ride, and opens once S10 closes (Finish Ride or Delete). A later share replaces it
   - Strava not connected: §S12.1 opens on the Settings tab with "Connect Strava to open the route you shared." under the button; connecting opens the route. A connect missing a permission raises §S12.1's permissions alert first, and the route opens when the alert closes. Leaving S12.1 or changing tab first drops it, and S12.1 stops giving the reason
+  - While Free (#667): the paywall opens on the Routes tab ("Send rides to Strava and more"). Unlocking there opens the route, or S12.1 first as above; closing it drops the route. A Strava route's S20 left open as the trial ends closes. The shared route is also dropped under the Start Sheet, the store reset's alert or a sheet holding unsaved edits, which the paywall doesn't close. With "Ride Not Sent to Strava" up, the route waits for the answer, then the paywall opens; Reconnect opens S12.1 instead, whose connect opens the route
 - Route filter action — Opens a sheet that contains basic filter options: distance slider (min, max), elevation gain slider (max). 
 
 ### Open UX Questions
@@ -1797,6 +1859,7 @@ Sections appear on screen in the order listed below.
   - The route's start is a fixed coordinate, so location permission plays no part. Centred, in `textSecondary`: "Offline: Weather unavailable" when WeatherKit fails with no usable network (airplane mode, no Wi-Fi or cellular); "Weather unavailable" for any other failure, or a route with no geometry. A spinner while it loads
   - Replaces the prototype's `WindDirectionView`; the compass label carries no degrees, as on S05.1 and W10
   - A Strava route (Phase 2) shows no weather and no forecast wind: none of its points are sent to WeatherKit (PRD §8.12, OQ-S4). The section is hidden, and the map sheet's Map Options has no Wind toggle (#634)
+  - **While Free** (#792): one locked row, as §S05.1's Weather group, and nothing is fetched. No forecast wind either, so none on the map sheet. A Strava route still has no section
 - **Previous rides**: date, elapsed time, conditions. Each row opens that ride's S15 (#426)
   - Conditions (#204) are the date's second line in `textSecondary`: the sky recorded most often during the ride (the earliest on a tie) and its temperature range, "Partly Cloudy · 14–18 °C", as S15 quotes it. Words rather than a symbol, since the recorded conditions don't say whether the sun was up. A ride with none recorded (before #151, or every request failed) shows the date alone
 - "Use Route" in the toolbar — sets active route in Start Sheet and navigates to S05.1. Absent while a ride is recording, as on S19. Never shortened: under a long name the hidden toolbar title truncates instead (#634)
@@ -1856,6 +1919,78 @@ Apple Watch and CarPlay, as built (#712, the `.small` family; no Sketch frame):
 - **Bottom row:** elapsed time on the left, distance on the right, in `.body` medium with monospaced digits, stepping down to `.subheadline` then `.footnote` when a long metric ride or a larger text size doesn't fit, rather than cutting either value. Text size stops growing at XXX Large (`cyCaptionMax`), digits included, since the tile can't grow (#712 review). There, a 9 h+ metric ride is wider than any text style allows, so the footnote step may shrink to 70% rather than cut; distance's unit is footnote `textSecondary`, matching speed's. D-DIN's smallest hero is too tall for a second row in the tile.
 - **Stale:** values dim to `textSecondary`, with no room for "Reconnecting…" (VoiceOver says it). A Watch out of the phone's range, which gets no updates, dims the same way.
 - **CarPlay:** draws the same `.small` view; a view can't tell it from the Watch. The Mac menu bar keeps the island's views.
+
+---
+
+## S23 — Paywall
+
+**Phase:** M12  
+**Purpose:** The one unlock prompt. It opens only when the rider reaches for a locked feature or for the unlock itself (#789), never at launch (assets/Monetization.md §5).  
+
+No Sketch frame: this section is the record (Brian, #788). As built: `Features/Paywall/` (`PaywallFeature`, `PaywallView`, `GatedFeature+Paywall`).
+
+### Layout
+
+A sheet at the large detent, closed with the standard close button (§Sheet standards).
+
+- **Hero:** the trigger's SF Symbol, `largeTitle` at large scale, `cyPrimary`; under it the headline, `title` bold, centred.
+- **ALSO INCLUDED:** `subheadline` semibold, all caps, `textSecondary`. Then one row for each other feature, AR glasses and extra sensors excepted (below): symbol (`cyPrimary`, in one column) and title (`body`). It scrolls at large text sizes.
+- **Pinned at the bottom**, so it stays in reach at any text size:
+  - **"Unlock Acme Ride — $9.99 once"**: full width, `glassProminent`, `cyPrimary`, large. The price is the App Store's `displayPrice` for the rider's storefront, never a written-in one. Until it loads the button reads "Unlock Acme Ride" with a spinner and is disabled.
+  - "No subscription. Yours forever.", `footnote`, `textSecondary`.
+  - When the price can't load (offline, or the product isn't live): "Can't reach the App Store." and a **Try Again** link. The button stays disabled.
+  - **Restore Purchase**: a plain link, `subheadline` (Apple requires it for a non-consumable).
+
+The product name is "Acme Ride", what riders see everywhere else, not §5's "Cyclometer" (Brian, #788).
+
+### Headlines and rows
+
+| Trigger (`GatedFeature`) | Headline | Its row elsewhere | Symbol |
+|---|---|---|---|
+| none (#789): Settings' row, S14's banner, §S24 | Get everything in Acme Ride | — | `lock.open.fill` |
+| `extraSensors` | Use more than 3 sensors | — (not listed) | `sensor.tag.radiowaves.forward` |
+| `extraDashboardPages` | Build more dashboard pages | More dashboard pages | `rectangle.stack` |
+| `radar` | Radar alerts on your dashboard | Radar alerts | `dot.radiowaves.forward` |
+| `arGlasses` | Ride data in your glasses | — (not listed) | `eyeglasses` |
+| `weather` | Live weather on your ride | Live weather | `cloud.sun.fill` |
+| `appleHealth` | Save rides to Apple Health | Apple Health workouts | `heart.fill` |
+| `services` | Send rides to Strava and more | Strava and more | `arrow.up.forward.app` |
+
+The rows keep this order, without the trigger's. With no trigger all five show, under **INCLUDED** rather than ALSO INCLUDED. AR glasses have no row: the app doesn't drive any yet (§S18, Phase 3), so the paywall doesn't sell them (Brian, #788). Nor do extra sensors, until a rider can pair a 4th (Brian, #790). Both headlines stay for the gates' own triggers. Radar's copy stays factual, with no safety fear.
+
+### Outcomes
+
+While a purchase or restore is in flight, both buttons are disabled and the active one shows a spinner.
+
+- **Purchase unlocks:** the sheet closes.
+- **Cancelled:** the sheet stays open, and nothing is said.
+- **Pending** (Ask to Buy, Strong Customer Authentication): stays open, with "Waiting for approval. Acme Ride unlocks when it's approved." under the tagline.
+- **Failed:** alert "Purchase Didn't Go Through" / "You haven't been charged. Try again in a moment."
+- **Completed, but not verified** by StoreKit: nothing unlocks. Alert "Couldn't Verify Purchase" / "The App Store completed your purchase, but this iPhone couldn't verify it. Tap Restore Purchase to try again. You won't be charged twice."
+- **Restore finds the unlock:** the sheet closes.
+- **Restore finds nothing:** alert "No Purchase Found" / "This Apple Account hasn't unlocked Acme Ride."
+- **Restore cancelled at sign-in:** nothing is said.
+- **Restore failed:** alert "Couldn't Restore" / "Can't reach the App Store. Try again in a moment."
+- **Unlocked from elsewhere while open** (an Ask to Buy approval, Family Sharing, another device): the sheet closes.
+
+**An unlock finishes the tap that opened the sheet** (Brian, #814): once the sheet has closed, whatever the rider tapped happens, with no second tap. A restore, or an unlock from elsewhere, counts too. Closing without unlocking does nothing, and a later unlock doesn't bring the tap back.
+
+Each gate opens the sheet from its own trigger (#790–#793, #667); radar's are Pair (§S11) and the W7 lock, weather's the locks on W10, §S05.1 and §S20. Auto-end closes one opened from the dashboard or, with the ride minimized, from a tab, unless a purchase or restore is running or its alert is still up: then it waits for the rider to tap OK. It also waits for the tap an unlock is finishing, Strava's sign-in included (#814). Debug builds can open it from Settings → Debug → Show Paywall, for any trigger.
+
+---
+
+## S24 — Trial Ended
+
+**Phase:** M12 (#789)  
+**Purpose:** Tell the rider, once, that the trial is over: what's locked and what stays free (assets/Monetization.md §3).  
+
+No Sketch frame: this section is the record. As built: `Features/TrialEnded/`.
+
+- A sheet at the large detent: "Your Trial Has Ended", `title` bold, centred. **NOW LOCKED** lists what the paywall sells (§S23). **STILL FREE** lists recording rides with your sensors, one dashboard page, ride history, routes and GPX export. Then "Nothing you set up was deleted. It all comes back when you unlock."
+- Pinned at the bottom: **Unlock** and **Continue with Free**, drawn alike, so neither carries more weight. Unlock opens the paywall over the sheet; closing that returns to it, and an unlock closes both. The close button and a swipe are Continue with Free
+- **When:** the first time the app is Free with nothing else on screen. It waits for a ride, minimized or not, its S10, the Start Sheet, onboarding, a route file still importing, and any tab's sheet
+- **Once:** never again after the rider closes it. Killing the app with it up isn't closing it, nor is an alert in a tab taking its place, such as Duplicate Route's: it comes back after
+- Start Ride from Siri, a control or the Home Screen closes it for the Start Sheet, and it comes back after that ride. A route shared from Strava waits for the rider to close it
 
 ---
 

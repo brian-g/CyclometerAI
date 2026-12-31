@@ -2438,6 +2438,74 @@ struct ActiveRideFeatureStateMachineTests {
         }
     }
 
+    @Test("The Finish alert forgets an Add waiting on the paywall, so S08 can't open over it (#814)")
+    func finishAlertForgetsTheAdd() async {
+        let store = makeStore(state: {
+            var state = ActiveRideFeature.State(recordingState: .paused)
+            state.hasFullAccess = false
+            state.isEditingDashboard = true
+            state.addAwaitingUnlock = .widget
+            return state
+        }(), isAutoPauseEnabled: false)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        await store.send(.finishTapped)
+        #expect(store.state.finishAlert != nil)
+        await store.send(.accessResolved(hasFullAccess: true))
+        #expect(!store.state.isAddWidgetPresented)
+    }
+
+    /// #791: closing the paywall for the Finish alert would cancel the purchase it is finishing.
+    @Test("Auto-end waits for a purchase in the paywall, then closes it, forgetting the Add that opened it")
+    func autoEndWaitsForPaywall() async {
+        let store = makeStore(
+            state: {
+                var state = ActiveRideFeature.State(recordingState: .active)
+                state.hasFullAccess = false
+                state.addAwaitingUnlock = .widget
+                state.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+                state.paywall?.inFlight = .purchase
+                return state
+            }(),
+            isAutoPauseEnabled: false
+        )
+        await store.send(.autoEndTriggered)
+        await store.send(.paywall(.presented(.purchaseFinished(.cancelled)))) {
+            $0.paywall?.inFlight = nil
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        await store.send(.autoEndTriggered)
+        await store.receive(\.finishTapped)
+        #expect(store.state.paywall == nil)
+        #expect(store.state.addAwaitingUnlock == nil)
+        #expect(store.state.finishAlert != nil)
+    }
+
+    /// Its tick can land as the paywall slides away, and the Finish alert forgets the Add (#814).
+    @Test("Auto-end waits for the Add an unlock goes on to")
+    func autoEndWaitsForTheAdd() async {
+        let store = makeStore(
+            state: {
+                var state = ActiveRideFeature.State(recordingState: .active)
+                state.hasFullAccess = false
+                state.isEditingDashboard = true
+                state.isAddWidgetPresented = true
+                state.addAwaitingUnlock = .emptyPage
+                return state
+            }(),
+            isAutoPauseEnabled: false
+        )
+        store.dependencies.uuid = .incrementing
+        let pages = store.state.dashboardLayout.pages.count
+        await store.send(.autoEndTriggered)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        await store.send(.accessResolved(hasFullAccess: true))
+        await store.receive(\.addEmptyPageTapped)
+        #expect(store.state.dashboardLayout.pages.count == pages + 1)
+        await store.send(.autoEndTriggered)
+        await store.receive(\.finishTapped)
+        #expect(store.state.finishAlert != nil)
+    }
+
     /// #700: a widget's detail sheet is the widget's own, so the Finish alert can't close it or
     /// show over it. Auto-end waits rather than pause the ride behind an alert nobody sees, and
     /// goes ahead on the first tick after the sheet closes.
@@ -4598,13 +4666,15 @@ struct ActiveRideFeatureDashboardEditTests {
     /// `UUIDGenerator.incrementing`'s first id: the page S08's "Empty page" inserts.
     private let insertedPageID = UUID(0)
 
-    private func makeStore(layout: DashboardLayout? = nil) -> TestStoreOf<ActiveRideFeature> {
+    private func makeStore(layout: DashboardLayout? = nil, hasFullAccess: Bool = true) -> TestStoreOf<ActiveRideFeature> {
         withDependencies {
             $0.defaultFileStorage = storage
         } operation: {
             @Shared(.appPreferences) var preferences
             if let layout { $preferences.withLock { $0.dashboardLayout = layout } }
-            return TestStore(initialState: ActiveRideFeature.State(recordingState: .active)) {
+            var state = ActiveRideFeature.State(recordingState: .active)
+            state.hasFullAccess = hasFullAccess
+            return TestStore(initialState: state) {
                 ActiveRideFeature()
             } withDependencies: {
                 $0.defaultFileStorage = storage
@@ -4895,6 +4965,140 @@ struct ActiveRideFeatureDashboardEditTests {
             $0.isAddWidgetPresented = true
         }
         await store.send(.addEmptyPageTapped)
+    }
+
+    // ── While Free (#791) ──────────────────────────────────────────────────────
+
+    @Test("Free obscures every page after the first; full access obscures none", arguments: [true, false])
+    func obscuredPages(hasFullAccess: Bool) {
+        let store = makeStore(hasFullAccess: hasFullAccess)
+        let later = Set(DashboardLayout.factory.pages.dropFirst().map(\.id))
+        #expect(!later.isEmpty)
+        #expect(store.state.obscuredPageIDs == (hasFullAccess ? [] : later))
+        #expect(store.state.dashboardLayout == .factory)
+    }
+
+    @Test("Free: Empty page opens the paywall over the picker and leaves the layout alone")
+    func emptyPageOpensPaywallWhileFree() async {
+        let layout = DashboardLayout(pages: [DashboardPage(placements: [Self.pace])])
+        let store = makeStore(layout: layout, hasFullAccess: false)
+
+        await store.send(.dashboardLongPressed) {
+            $0.isEditingDashboard = true
+        }
+        await store.send(.addWidgetTapped) {
+            $0.isAddWidgetPresented = true
+        }
+        await store.send(.addEmptyPageTapped) {
+            $0.addAwaitingUnlock = .emptyPage
+            $0.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+        }
+        #expect(store.state.isAddWidgetPresented)
+        #expect(store.state.preferences.dashboardLayout == layout)
+    }
+
+    @Test("Free: Add on an obscured page opens the paywall, not the picker")
+    func addOnObscuredPageOpensPaywall() async {
+        let layout = DashboardLayout(pages: [DashboardPage(placements: [Self.pace]), DashboardPage(placements: [Self.speed])])
+        let store = makeStore(layout: layout, hasFullAccess: false)
+
+        await store.send(.dashboardLongPressed) {
+            $0.isEditingDashboard = true
+        }
+        await store.send(.dashboardPageChanged(1)) {
+            $0.dashboardPage = 1
+        }
+        await store.send(.addWidgetTapped) {
+            $0.addAwaitingUnlock = .widget
+            $0.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+        }
+        #expect(store.state.preferences.dashboardLayout == layout)
+    }
+
+    /// The ride's own access is still Free as the paywall closes: `AppFeature` raises it separately.
+    @Test("An unlock from Empty page adds the page; closing without one adds nothing, then or later (#814)", arguments: [true, false])
+    func emptyPagePaywallClosing(unlocks: Bool) async {
+        let layout = DashboardLayout(pages: [DashboardPage(placements: [Self.pace])])
+        let store = makeStore(layout: layout, hasFullAccess: false)
+        store.dependencies.entitlements = unlocks ? .unlocked : .free
+        store.dependencies.uuid = .incrementing
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.dashboardLongPressed)
+        await store.send(.addWidgetTapped)
+        await store.send(.addEmptyPageTapped)
+        await store.send(.paywall(.dismiss))
+        #expect(store.state.preferences.dashboardLayout == layout, "the sheet is still closing")
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: unlocks)) { $0.addAwaitingUnlock = nil }
+        if unlocks {
+            await store.receive(\.addEmptyPageTapped)
+            #expect(store.state.preferences.dashboardLayout.pages.count == 2)
+            #expect(store.state.dashboardPage == 1)
+            #expect(!store.state.isAddWidgetPresented)
+        } else {
+            store.dependencies.entitlements = .unlocked
+            await store.send(.paywallClosed)
+            await store.finish()
+            #expect(store.state.preferences.dashboardLayout == layout)
+            #expect(store.state.isAddWidgetPresented)
+        }
+    }
+
+    @Test("An unlock from Add on an obscured page opens the picker for that page; closing without one doesn't (#814)", arguments: [true, false])
+    func obscuredAddPaywallClosing(unlocks: Bool) async {
+        let layout = DashboardLayout(pages: [DashboardPage(placements: [Self.pace]), DashboardPage(placements: [Self.speed])])
+        let store = makeStore(layout: layout, hasFullAccess: false)
+        store.dependencies.entitlements = unlocks ? .unlocked : .free
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.dashboardLongPressed)
+        await store.send(.dashboardPageChanged(1))
+        await store.send(.addWidgetTapped)
+        await store.send(.paywall(.dismiss))
+        #expect(!store.state.isAddWidgetPresented, "the sheet is still closing")
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: unlocks)) { $0.addAwaitingUnlock = nil }
+        if unlocks {
+            await store.receive(\.addWidgetTapped)
+            #expect(store.state.isAddWidgetPresented)
+            #expect(store.state.visibleDashboardPage == 1)
+            #expect(!store.state.isVisiblePageObscured)
+        } else {
+            store.dependencies.entitlements = .unlocked
+            await store.send(.paywallClosed)
+            await store.finish()
+            #expect(!store.state.isAddWidgetPresented)
+            #expect(store.state.obscuredPageIDs.count == 1)
+        }
+    }
+
+    @Test("An obscured page's Unlock opens the paywall; with full access a stale tap does nothing", arguments: [true, false])
+    func unlockPages(hasFullAccess: Bool) async {
+        let store = makeStore(hasFullAccess: hasFullAccess)
+        if hasFullAccess {
+            await store.send(.unlockTapped(.extraDashboardPages))
+        } else {
+            await store.send(.unlockTapped(.extraDashboardPages)) {
+                $0.paywall = PaywallFeature.State(feature: .extraDashboardPages)
+            }
+        }
+    }
+
+    /// One page is live either way, so a rider may trade page 1 for the next (Brian, #791).
+    @Test("Free: emptying page 1 brings page 2 forward, live")
+    func emptiedFirstPageBringsTheNextForward() async {
+        let first = DashboardPage(placements: [Self.pace])
+        let second = DashboardPage(placements: [Self.speed])
+        let store = makeStore(layout: DashboardLayout(pages: [first, second]), hasFullAccess: false)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.dashboardLongPressed)
+        await store.send(.removeWidgetTapped(pageID: first.id, widgetID: PaceDashboardWidget.id))
+        #expect(store.state.obscuredPageIDs == [second.id])
+        await store.send(.dashboardEditingDoneTapped)
+        #expect(store.state.dashboardLayout.pages == [second])
+        #expect(store.state.obscuredPageIDs.isEmpty)
     }
 
     // ── S08 from an empty cell (#368) ──────────────────────────────────────────

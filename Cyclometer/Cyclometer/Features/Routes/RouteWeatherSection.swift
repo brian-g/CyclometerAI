@@ -20,12 +20,16 @@ struct RouteWeatherSection: View {
     /// `RouteDetailFeature.State.weatherNarrative` (#651): nil until written, and without Apple
     /// Intelligence.
     var narrative: String? = nil
+    /// The locked row's tap, for the paywall (#792).
+    var onUnlock: () -> Void = {}
 
     var body: some View {
         Section {
             switch weather {
             case .loading:
                 centered { ProgressView() }
+            case .locked:
+                LockedWeatherRow(onUnlock: onUnlock)
             case .unavailable(.offline):
                 centered { message("Offline: Weather unavailable") }
             case .unavailable(.failed):
@@ -137,6 +141,10 @@ struct RouteWeatherSection: View {
 
 #Preview("Loading") {
     List { RouteWeatherSection(weather: .loading, hours: [], now: WeatherReading.fixtureNow, unit: .metric) }
+}
+
+#Preview("Locked") {
+    List { RouteWeatherSection(weather: .locked, hours: [], now: WeatherReading.fixtureNow, unit: .metric) }
 }
 
 #Preview("Offline") {

@@ -9,11 +9,19 @@ struct CyclometerApp: App {
 
     /// Built here rather than in the `WindowGroup`: an intent can launch the app in the
     /// background without a scene, and the command center needs the store then too (#523).
-    private let store = Store(initialState: AppFeature.State()) {
-        AppFeature()
-    }
+    private let store: StoreOf<AppFeature>
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        // Before the store, which reads its dependencies as it is made (#655).
+        Replay.current?.install()
+        #endif
+        store = Store(initialState: AppFeature.State()) {
+            AppFeature()
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        Replay.current?.drive(store)
+        #endif
         AppFonts.registerFonts()
         DocumentFolders.create()
         // In `init`, which every launch runs, scene or not: an intent that reads an
@@ -37,6 +45,9 @@ struct CyclometerApp: App {
     var body: some Scene {
         WindowGroup {
             AppView(store: store)
+                #if DEBUG && targetEnvironment(simulator)
+                .environment(\.timelineNow, Replay.timelineNow)
+                #endif
         }
         // No `.modelContainer`: no view reads SwiftData directly (no `@Query`, no
         // `modelContext`). Every read goes through `PersistenceClient`, whose stores a reset

@@ -553,11 +553,11 @@ struct AppFeatureTests {
             $0.calendar = Calendar(identifier: .gregorian)
             $0.rideEndIntentClient = rideEndIntent
             var client = PersistenceClient.mock(
-                onFinalizeRide: { id, endedAt, summary, url, owesHealthWorkout in
+                onFinalizeRide: { id, endedAt, summary, url, healthWorkout in
                     finalized.withValue { $0.append((id, endedAt, url)) }
                     finalizedSummaries.withValue { $0.append(summary) }
                     // Owed only as the remembered Apple Health choice says (#631).
-                    guard owesHealthWorkout else { return }
+                    guard healthWorkout == .owed else { return }
                     owed.withValue {
                         $0.append(OwedHealthWorkout(
                             rideId: id,

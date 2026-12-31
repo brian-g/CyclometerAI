@@ -158,6 +158,11 @@ final class RouteDetailSnapshotTests: XCTestCase {
                           named: "weather-calm")
     }
 
+    /// While Free (#792).
+    func testRouteDetailWeatherLocked() {
+        assertBothSchemes(screen(RouteSummary.previewRoutes[3], rides: [], weather: .locked), named: "weather-locked")
+    }
+
     func testRouteDetailWeatherLoading() {
         assertBothSchemes(screen(RouteSummary.previewRoutes[3], rides: [], weather: .loading), named: "weather-loading")
     }

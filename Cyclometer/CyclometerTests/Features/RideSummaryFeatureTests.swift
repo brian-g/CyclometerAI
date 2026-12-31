@@ -41,6 +41,7 @@ struct RideSummaryFeatureTests {
         clock: any Clock<Duration> = TestClock(),
         load: RideSummaryFeature.State.Load = .waiting,
         finalized: Bool? = true,
+        hasFullAccess: Bool = true,
         // On, unlike the S12 default (#748), so the place-name tests reach the geocoder.
         isPlaceNameLookupEnabled: Bool = true,
         seed: (inout AppPreferences) -> Void = { _ in },
@@ -58,6 +59,7 @@ struct RideSummaryFeatureTests {
             var state = RideSummaryFeature.State(rideId: Self.summary.id)
             state.load = load
             state.finalized = finalized
+            state.hasFullAccess = hasFullAccess
             return TestStore(initialState: state) {
                 RideSummaryFeature()
             } withDependencies: {
@@ -705,8 +707,8 @@ struct RideSummaryFeatureTests {
         let store = makeStore(persistenceClient: .mock(), seed: { $0.connectedServices = [Self.strava()] })
 
         #expect(store.state.syncRows == [
-            RideSummaryFeature.SyncRow(destination: .appleHealth, isChosen: true, needsReconnect: false),
-            RideSummaryFeature.SyncRow(destination: .service(.strava), isChosen: false, needsReconnect: false),
+            RideSummaryFeature.SyncRow(destination: .appleHealth, isChosen: true, needsReconnect: false, isLocked: false),
+            RideSummaryFeature.SyncRow(destination: .service(.strava), isChosen: false, needsReconnect: false, isLocked: false),
         ])
     }
 
@@ -736,7 +738,7 @@ struct RideSummaryFeatureTests {
         })
 
         #expect(store.state.syncRows.last == RideSummaryFeature.SyncRow(
-            destination: .service(.strava), isChosen: true, needsReconnect: true
+            destination: .service(.strava), isChosen: true, needsReconnect: true, isLocked: false
         ))
         #expect(store.state.syncChoices == [.appleHealth: true])
     }
@@ -755,6 +757,124 @@ struct RideSummaryFeatureTests {
             $0.syncToggles[.appleHealth] = false
         }
         #expect(store.state.preferences.syncDestinationDefaults.isEmpty)
+    }
+
+    // MARK: Locked while Free (#793)
+
+    @Test("while Free each capsule is locked, opens its own paywall, and is left out of what closing commits",
+          arguments: [(SyncDestination.appleHealth, GatedFeature.appleHealth), (.service(.strava), .services)])
+    func lockedCapsuleOpensPaywall(destination: SyncDestination, feature: GatedFeature) async {
+        // Disconnected too: the lock wins, so a tap never starts a sign-in.
+        let store = makeStore(persistenceClient: .mock(), hasFullAccess: false,
+                              seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] })
+
+        #expect(store.state.syncRows.map(\.isLocked) == [true, true])
+        #expect(store.state.syncChoices.isEmpty)
+        await store.send(.syncDestinationTapped(destination)) {
+            $0.syncAwaitingUnlock = destination
+            $0.paywall = PaywallFeature.State(feature: feature)
+        }
+    }
+
+    /// The ride's own access is still Free as the paywall closes: `AppFeature` raises it separately.
+    @Test("an unlock turns the tapped destination on, even one last left off, and closing commits it (#814)",
+          arguments: [SyncDestination.appleHealth, .service(.strava)], [true, false])
+    func unlockTurnsTheTappedDestinationOn(destination: SyncDestination, wasChosen: Bool) async {
+        let store = makeStore(persistenceClient: .mock(), hasFullAccess: false, seed: {
+            $0.connectedServices = [Self.strava()]
+            $0.syncDestinationDefaults = [destination: wasChosen]
+        })
+        store.dependencies.entitlements = .unlocked
+
+        await store.send(.syncDestinationTapped(destination)) {
+            $0.syncAwaitingUnlock = destination
+            $0.paywall = PaywallFeature.State(feature: destination.gatedFeature)
+        }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: true)) {
+            $0.syncAwaitingUnlock = nil
+            $0.hasFullAccess = true
+            $0.syncToggles[destination] = true
+        }
+        #expect(store.state.syncChoices[destination] == true)
+    }
+
+    @Test("an unlock from a disconnected Strava goes on to its sign-in")
+    func unlockReconnects() async {
+        let store = makeStore(persistenceClient: .mock(), hasFullAccess: false,
+                              seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] },
+                              stravaAuth: Self.connecting(.success(())))
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(.syncDestinationTapped(.service(.strava)))
+        await store.send(.paywall(.dismiss))
+        #expect(!store.state.isReconnecting, "the sheet is still closing")
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: true)) { $0.isReconnecting = true }
+        await store.receive(\.reconnectFinished) { $0.syncToggles[.service(.strava)] = true }
+        await store.receive(\.delegate.serviceConnected)
+    }
+
+    @Test("no sign-in starts over the unsaved-track alert the paywall held back")
+    func unlockLeavesTheHeldAlertUp() async {
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track()], rides: [Self.summary]
+        ), hasFullAccess: false, seed: { $0.connectedServices = [Self.strava(isDisconnected: true)] })
+        unsavedTrack(in: store.dependencies).withLock {
+            $0[Self.summary.id] = Self.startedAt.addingTimeInterval(60)...Self.startedAt.addingTimeInterval(95)
+        }
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(.syncDestinationTapped(.service(.strava)))
+        await load(store)
+        await store.send(.paywall(.dismiss))
+        await store.send(.paywallClosed)
+        #expect(store.state.alert != nil)
+        await store.receive(.accessResolved(hasFullAccess: true))
+        #expect(!store.state.isReconnecting)
+        #expect(store.state.alert != nil)
+        #expect(store.state.syncRows.last?.needsReconnect == true)
+    }
+
+    @Test("closing the paywall without unlocking turns nothing on, then or on a later unlock")
+    func closingForgetsTheTappedDestination() async {
+        let store = makeStore(persistenceClient: .mock(), hasFullAccess: false)
+        store.dependencies.entitlements = .free
+
+        await store.send(.syncDestinationTapped(.appleHealth)) {
+            $0.syncAwaitingUnlock = .appleHealth
+            $0.paywall = PaywallFeature.State(feature: .appleHealth)
+        }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.accessResolved(hasFullAccess: false)) { $0.syncAwaitingUnlock = nil }
+        store.dependencies.entitlements = .unlocked
+        await store.send(.paywallClosed)
+    }
+
+    @Test("the unsaved-track alert waits for the paywall to close, since it's shown only once")
+    func unsavedTrackAlertWaitsForPaywall() async {
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.track()], rides: [Self.summary]
+        ), hasFullAccess: false)
+        let lost = Self.startedAt.addingTimeInterval(60)...Self.startedAt.addingTimeInterval(95)
+        unsavedTrack(in: store.dependencies).withLock { $0[Self.summary.id] = lost }
+        store.exhaustivity = .off
+
+        await store.send(.syncDestinationTapped(.appleHealth))
+        await load(store)
+        #expect(store.state.load == .loaded)
+        #expect(store.state.alert == nil)
+
+        await store.send(.paywall(.dismiss))
+        #expect(store.state.paywall == nil)
+        // Still sliding away: an alert set now would never show.
+        #expect(store.state.alert == nil)
+        await store.send(.paywallClosed)
+        #expect(store.state.alert == RideSummaryFeature.unsavedTrackAlert(lost, calendar: Self.calendar))
     }
 
     @Test("tapping a disconnected Strava reconnects it, chooses it, and tells the parent")

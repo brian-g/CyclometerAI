@@ -46,7 +46,8 @@ final class RideSummarySnapshotTests: XCTestCase {
         pairedSensors: [PairedSensor] = [],
         sensorHealth: [UUID: SensorHealthReport] = [:],
         connectedServices: [ConnectedService] = [],
-        syncDestinationDefaults: [SyncDestination: Bool] = [:]
+        syncDestinationDefaults: [SyncDestination: Bool] = [:],
+        hasFullAccess: Bool = true
     ) -> some View {
         let storage = FileStorage.inMemory
         let store = withDependencies {
@@ -63,6 +64,7 @@ final class RideSummarySnapshotTests: XCTestCase {
             let points = RideSummaryFeatureTests.track(count: 600)
             var state = RideSummaryFeature.State(rideId: Self.summary.id)
             state.load = .loaded
+            state.hasFullAccess = hasFullAccess
             state.summary = Self.summary
             state.stats = stats
             state.trackSegments = RideMapThumbnail.drawableSegments(points)
@@ -146,6 +148,13 @@ final class RideSummarySnapshotTests: XCTestCase {
     func testRideSummarySyncToReconnect() {
         assertBothSchemes(screen(stats: Self.gpsOnlyStats, connectedServices: [Self.strava(isDisconnected: true)]),
                           named: "sync-to-reconnect")
+    }
+
+    /// While Free (#793): a lock on a clear, bordered capsule for both, whatever was chosen last.
+    func testRideSummarySyncToLocked() {
+        assertBothSchemes(screen(stats: Self.gpsOnlyStats, connectedServices: [Self.strava()],
+                                 syncDestinationDefaults: [.service(.strava): true], hasFullAccess: false),
+                          named: "sync-to-locked")
     }
 
     /// The stats read failed: Distance and Time from the ride's row, and a row saying the rest

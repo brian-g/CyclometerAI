@@ -131,7 +131,7 @@ struct RideControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let sensorsNeedingAttention = store.sensorHealth.devicesNeedingAttention
+        let sensorsNeedingAttention = store.sensorDevices.filter(\.needsAttention)
         Group {
             switch axis {
             case .horizontal:
@@ -230,6 +230,7 @@ struct RideControlButton: View {
 /// above the ride controls (#797).
 struct DashboardEditControls: View {
     let store: StoreOf<ActiveRideFeature>
+    let spreads: DashboardSpreads
     var axis = Axis.horizontal
     /// The vertical stack's gaps.
     var gaps = SideControlGaps.regular
@@ -250,6 +251,11 @@ struct DashboardEditControls: View {
 
     private var add: some View {
         EditModeButton(title: "Add Widget", systemImage: "plus") {
+            // Two-up, a dashboard left on an obscured page 2 and then unfolded shows page 1
+            // live beside it: Add is for that one, not the paywall (#791).
+            if store.isVisiblePageObscured {
+                store.send(.dashboardPageChanged(spreads.firstPageBeside(store.visibleDashboardPage)))
+            }
             store.send(.addWidgetTapped)
         }
     }
@@ -331,6 +337,7 @@ struct SideControlGaps {
 /// a sensor missing then put Add under them.
 struct DashboardSideControls: View {
     let store: StoreOf<ActiveRideFeature>
+    let spreads: DashboardSpreads
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -342,7 +349,7 @@ struct DashboardSideControls: View {
     private func stack(gaps: SideControlGaps) -> some View {
         VStack(spacing: gaps.group) {
             if store.isEditingDashboard {
-                DashboardEditControls(store: store, axis: .vertical, gaps: gaps)
+                DashboardEditControls(store: store, spreads: spreads, axis: .vertical, gaps: gaps)
             }
             RideControls(store: store, axis: .vertical, gaps: gaps)
         }
@@ -401,7 +408,7 @@ private func chromePreviewStore(
         recordingState: .paused,
         pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")],
         isEditing: true
-    ))
+    ), spreads: DashboardSpreads(pageCount: 1, isTwoUp: true))
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     .background(Color.cyBgSecondary)
 }
@@ -411,7 +418,7 @@ private func chromePreviewStore(
         recordingState: .paused,
         pairedSensors: [PairedSensor(peripheralID: UUID(), role: .radar, displayName: "Varia RTL515")],
         isEditing: true
-    ))
+    ), spreads: DashboardSpreads(pageCount: 1, isTwoUp: true))
     // What a Live Activity leaves of the outer display's column.
     .frame(height: 385, alignment: .bottom)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -435,7 +442,7 @@ private func chromePreviewStore(
 }
 
 #Preview("Edit Controls") {
-    DashboardEditControls(store: chromePreviewStore(isEditing: true))
+    DashboardEditControls(store: chromePreviewStore(isEditing: true), spreads: DashboardSpreads(pageCount: 1, isTwoUp: false))
         .background(Color.cyBgSecondary)
 }
 

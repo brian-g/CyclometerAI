@@ -150,6 +150,17 @@ struct StravaClientTests {
         }
         #expect(body.range(of: Data("name=\"file\"; filename=\"6F9619FF-8B86-D011-B42D-00C04FC964FF.gpx.gz\"".utf8)) != nil)
         #expect(body.range(of: try gpx.gzipped()) != nil)
+        #expect(body.range(of: Data("name=\"trainer\"".utf8)) == nil)
+    }
+
+    @Test("A trainer ride is sent with trainer=1")
+    func uploadMarksTrainer() async throws {
+        let server = Server(["POST /api/v3/uploads": [Server.Answer(status: 201, body: try Self.fixture("strava-upload-processing"))]])
+
+        _ = try await Self.makeClient(server).upload(StravaUpload(gpx: Data("<gpx/>".utf8), name: "Ride", externalID: "x", isTrainer: true))
+
+        let body = try #require(server.requests.value.first?.httpBody)
+        #expect(body.range(of: Data("name=\"trainer\"\r\n\r\n1\r\n".utf8)) != nil)
     }
 
     @Test("A file Strava rejects at once still returns its id, so polling reports why")

@@ -5132,6 +5132,369 @@ The Varia sends ~8 frames a second even with an empty road, and each one ran `.r
 
 ---
 
+## #787 — EntitlementsClient: trial clock, StoreKit unlock, mock clients
+
+Branch `feat/787-entitlements-client` from `feat/monetization-main`; PR targets `feat/monetization-main`.
+
+### Plan
+
+- [x] `Clients/Entitlements/EntitlementsClient.swift`: the §7 client (`state`, `updates`, `purchase`, `restore`,
+      `recordFirstRide`) + `EntitlementState`, `Limits`, `GatedFeature`; mocks `.trial(days:)`, `.free`, `.unlocked`;
+      `hasFullAccess` (trial or unlocked) is what gates read
+- [x] `TrialClock` (pure): 28 calendar days, day 1 = the first ride's day; day 28 → `.trial(daysRemaining: 1)`,
+      day 29 → `.free`; the AppTransaction fallback rule as a pure function
+- [x] `TrialStartStore`: iCloud KVS + synchronizable Keychain item (own service, not `KeychainClient`'s
+      this-device-only OAuth items); read = earliest of the two, write both, heal a missing side
+- [x] Live client: StoreKit 2 `currentEntitlements` / `Transaction.updates` for `xyz.acmeapps.ride.lifetime`
+      (verified, not revoked, family-shared counts); unlock wins; `updates` also fires on a KVS external change and
+      at the day change. Built from injectable parts so tests run without StoreKit
+- [x] `Lifetime.storekit` + scheme StoreKit configuration; `com.apple.developer.ubiquity-kvstore-identifier`
+- [x] Ride history for the fallback: reuses `PersistenceClient.fetchRides` (no new query)
+- [x] `AppFeature`: holds `entitlement`, one `updates` subscription; `recordFirstRide` on a fresh ride's start
+- [x] `ActiveRideFeature.State.hasFullAccess`: set at ride start, upgrade-only (an unlock mid-ride applies, an
+      expiry or refund waits for the next ride); a resumed ride is evaluated at its `startedAt`
+- [x] Settings → Debug (`#if DEBUG`): Set trial day / Expire trial / Reset
+- [x] Tests: §8's trial/unlock/refund/restore lines, mid-ride expiry, fallback (routes: see Review)
+- [x] Brian: ran on device ("good", 2026-12-25)
+- [x] Full `CyclometerTests`: 4,065 passed, 1 failed (`RideDashboardSnapshotTests/testRideDashboardRiding` dark, on a parallel clone; passes alone: glass flake, #666), 9 skipped, 12 expected failures
+
+### Review
+
+- New suites: `TrialClockTests`, `TrialStartStoreTests`, `EntitlementsModelTests`, `AppEntitlementTests`: 55 passed.
+- Client API adds two closures beyond §7: `fullAccessAtRideStart` (resumed rides) and `debugSetTrialDay`.
+- Not covered by tests: the live StoreKit / KVS / Keychain glue (`Sources.live`, `TrialStartStore.Slot.keyValueStore/.keychain`).
+  The device run covers them.
+- Routes have no gate to test yet: `GatedFeature` has no routes case and nothing in Routes reads the client.
+
+---
+
+## #788 — Paywall sheet (2026-12-25)
+
+Branch `feat/788-paywall-sheet` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `EntitlementsClient.displayPrice` (StoreKit `Product.displayPrice`; never hard-coded); `restore` maps a
+      cancelled sign-in to `CancellationError`
+- [x] `GatedFeature+Paywall`: §5 headline per case, the "also included" rows (all cases minus the trigger)
+- [x] `PaywallFeature`: price load + retry; purchase (unlocked → dismiss, cancelled → stay, pending → note,
+      throw → alert); restore (unlocked → dismiss, nothing found / failed → alert, cancelled → silent); an update to
+      `.unlocked` dismisses
+- [x] `PaywallView`: hero + list, CTA pinned at the bottom, `.sheetCloseButton()`; previews
+- [x] Settings → Debug → Show Paywall (debug builds only)
+- [x] UX.md S23, TCA.md §4/§8, Monetization.md §7
+- [x] Brian runs it on the sim ("looks good", 2026-12-25); AR glasses row dropped at his ask
+- [x] Product name on the paywall is "Acme Ride", not §5's "Cyclometer" (Brian, 2026-12-25)
+- [x] Tests: `PaywallFeatureTests`, `GatedFeaturePaywallTests`, `EntitlementsModelTests` (price), snapshot (radar)
+- [x] Full `CyclometerTests`: 4,090 passed, 2 failed (`RideDashboardSnapshotTests` Riding and PausedSensorMissing: glass flake, #666; both pass alone)
+
+### Review
+
+- New suites: `PaywallFeatureTests` (12), `GatedFeaturePaywallTests` (14 cases), `PaywallSheetSnapshotTests` (light + dark,
+  recorded alone on the test simulator); `EntitlementsModelTests` gains the price test.
+- Beyond the issue: `EntitlementsClient.displayPrice` (no price read existed); a cancelled restore sign-in is silent;
+  Settings → Debug → Show Paywall; product name "Acme Ride" not "Cyclometer"; AR glasses not listed (no AR support yet).
+- Undoing a test purchase: Xcode → Debug → StoreKit → Manage Transactions → Refund or Delete. No in-app control.
+- Not covered by tests: the live `displayPrice` / `restore` StoreKit glue (`Sources.live`); Brian's sim run covers them.
+
+---
+
+## #793 — Apple Health deferral and unlock backfill (2026-12-26)
+
+Branch `feat/793-health-deferral` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] Schema 1.1.10 `Ride.isHealthWorkoutDeferred`; `HealthWorkoutStatus` (none, owed, deferred) replaces the Bool on
+      `finalizeRide` and `setHealthWorkoutOwed`; count and owe-all calls on `PersistenceClient`
+- [x] `RideHealthWorkout.status`: owed or deferred, for the ride-end save, the launch close-out and S10's close
+- [x] `AppFeature`: the offer on unlock, asked once (`AppPreferences.hasAnsweredHealthBackfillOffer`), after the
+      paywall, a ride or S10 has closed
+- [x] Settings → Accounts: Add N Rides to Apple Health, only with full access (Brian)
+- [x] DataModel, Monetization, UX, TCA; S15's capsules added to #667 (Brian)
+- [x] S10 Sync To locked while Free (from #667, at Brian's ask): lock + clear bordered capsule, tap opens the paywall,
+      nothing queued
+- [x] Brian runs it on the simulator ("verified", 2026-12-26)
+- [x] Tests, then the full suite: 4,129 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures
+
+### Review
+
+- New suite `HealthBackfillOfferTests`; added cases in `PersistenceClientTests`, `RideHealthWorkoutTests`,
+  `RideSummaryPresentationTests`, `RideSummaryFeatureTests`, `RideSchemaMigrationTests`; two snapshots (Settings row,
+  S10 Sync To locked), light + dark, on the test simulator.
+- A ride begun in the trial that runs out mid-ride is owed, not deferred, and its S10 stays unlocked.
+- Known limit: with Workouts sharing off in Health, added rides stay owed until it's allowed, as before (#277).
+- Still in #667: S15's capsules and S14's Sync swipe.
+- `/code-review` fixes: the offer waits for a tab's sheet or alert instead of closing it, and for a delete in flight;
+  Start Ride replaces it; the ride's own access decides owed or deferred, so a Finish's save never waits on
+  StoreKit; a workout written later carries the calories stored at the finish.
+- After the fixes: 4,135 passed, 1 failed (`testRideDashboardBanner`: glass flake, #666; its suite passes alone).
+
+---
+
+## #667 — Services and Apple Health locked while Free (2026-12-26)
+
+Branch `feat/667-services-locked` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `@Shared(.entitlement)`, written by `AppFeature`, for screens no parent hands it to
+- [x] S15: unsent capsules lock (Brian); a tap or Retry opens the paywall
+- [x] S14's Sync swipe and S12.1's Connect, Reconnect, Sign In Again and Retry open the paywall
+- [x] Strava routes behind the paywall (Brian): no Strava tab on S19 or S05.2, no link from S15; segments hidden too
+- [x] A Strava route shared while Free opens the paywall, then the route once unlocked
+- [x] Queued uploads finish after the trial ends (Brian), so `SyncQueueFeature` has no gate
+- [x] UX, Monetization, TCA
+- [x] Brian runs it on the simulator ("verified", 2026-12-26)
+- [x] Tests, then the full suite: 4,180 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures
+
+### Review
+
+- Tests added to the existing suites for S14, S15, S12.1, S19, S05.2, the shared route, the intents and the upload
+  queue; one new snapshot (S15's locked row), light + dark.
+- Wider than the issue: Strava's routes and segments. Narrower: a queued upload finishes after the trial.
+- A shared Strava route is dropped while Free under the Start Sheet or a sheet with unsaved edits.
+- `/code-review` of #801 raised six findings, all fixed but one part: a Strava route already in the Start Sheet
+  as the trial ends stays usable for that ride.
+- The first full run ended with an incomplete result bundle and no app crash; the rerun passed.
+
+---
+
+## #790 — Radar pairing paywall (2026-12-26)
+
+Branch `feat/790-radar-pairing-paywall` → PR into `feat/monetization-main`.
+
+The 3-sensor limit can't be reached (one sensor per role: heart rate, speed, cadence), so it moves to a follow-up
+issue (Brian).
+
+### Plan
+
+- [x] S11 and S02: Pair on a radar while Free opens the paywall; a paired radar shows a lock and "Unlock to use"
+- [x] Presentations from outside the tab close the new paywall
+- [x] "Unlimited sensors" leaves the paywall's list (Brian)
+- [x] UX, Monetization (TCA.md has no per-feature entry to change)
+- [x] Brian runs it: found that a purchase could leave the app Free; fixed, and his second run was good
+- [x] Follow-up issue #802; #790's title and criteria trimmed
+- [x] Tests, then the full suite
+
+### Review
+
+- A purchase left the app Free until a paywall was opened again: the state after it came from StoreKit's
+  `currentEntitlements`, which can lag the purchase. `EntitlementsModel` now counts a verified unlock at once, until
+  StoreKit lists it or it's refunded. This applied to every lock, not only radar.
+- An incremental `build-for-testing` succeeded without recompiling the edited tests, so the first run was of the old
+  ones. A build in its own derived data, without the compile cache, had them.
+- `/code-review` of #805, two fixed: a resumed first ride records the trial's start if the kill came before it was
+  stored, and a combo sensor's role choice no longer claims its radar while Free. One left for Brian: how a trial
+  start adopted from the purchase date gives way to a real one arriving later from iCloud.
+
+---
+
+## #806 — A late trial start replaces the fallback (2026-12-27)
+
+Branch `fix/806-late-trial-start` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] The adopted purchase date goes in its own slot (`Sources.fallbackStart`, a this-device-only Keychain item), never in KVS
+      or the synced Keychain item
+- [x] A real start is read first, so it wins whenever it arrives; two real starts still resolve to the earlier
+- [x] Settings → Debug (Reset or a set day) clears the stand-in
+- [x] Monetization.md §3 "Fallback"
+- [x] Tests: late start, later launch without a purchase date, nothing written to the synced store, Reset
+
+### Review
+
+- The state is also re-read as the app comes forward: iCloud Keychain delivers a start without a notification, so
+  with iCloud Drive off nothing would have noticed it until the day turned.
+- Until the real start arrives, a new iPhone still reads as Free. That's the fallback working as specified.
+- Not covered by tests: iCloud's real delivery to a new iPhone.
+- `/code-review` fix: the stand-in was in UserDefaults, which a deleted app takes with it, so a reinstall started
+  the trial again. It's now a this-device-only Keychain item, as it survived a reinstall before #806.
+- `/code-review` fix, from #788: a purchase StoreKit couldn't verify showed "You haven't been charged". The App Store
+  has taken it by then, so it now has its own alert (UX.md §S23; the wording is new, for Brian to check).
+- Full suite: 4,201 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- After the `/code-review` fixes, on one simulator without parallel clones: 4,194 passed, 7 failed, all
+  `StartSheetSnapshotTests` (content drawn lower than its reference); the suite passes alone.
+- Rerun with yesterday's leftover simulator clones shut down, on parallel clones: 4,204 passed, 0 failed, 9 skipped,
+  12 expected failures. The one "not run" is `sheetOpenClearsTheRoute`'s random `UUID()` argument, listed under an id
+  that differs from the one that ran and passed. Why the seven failed on one simulator isn't confirmed.
+
+---
+
+## Trainer rides on Strava, and telling the rider when Strava is disconnected (2026-12-27)
+
+Branch `fix/strava-reconnect-and-trainer` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `IndoorRide`: wheel sensor ≥ 500 m with trusted GPS inside 75 m; `trainer=1` on the upload
+- [x] Alert "Ride Not Sent to Strava" when Strava refuses the account, once nothing else is up; Reconnect opens S12.1
+- [x] S15's Synced To draws a ride waiting on a reconnect as unsent, with Reconnect
+- [x] Finish Ride with Strava already disconnected queues the ride when the last choice was to send
+- [x] PRD.md §8.12, UX.md §S10 and §S15
+- [x] Brian ran it on the phone: worked
+- [x] Full `CyclometerTests`, new snapshot references recorded
+- [x] `/code-review`: five findings fixed, and "Don't Send" on the alert for a rider who revoked access on purpose (Brian)
+
+### Review
+
+- Full suite, before the review fixes: 4,233 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- Full suite with "Don't Send": 4,243 passed, 1 failed, 9 skipped, 12 expected failures. The failure,
+  `testRideDashboardBanner` in light, passed when its suite was rerun; its image wasn't kept, so the cause isn't confirmed.
+- "Don't Send" drops only `pending` rides. One Strava may already have keeps its record, which stops a second copy.
+- The rider disconnecting Strava themselves mid-upload raises no alert; only Strava dropping the account does.
+- Rides already on Strava aren't changed: Indoor Cycling is ticked there by hand.
+
+---
+
+## #791 — Dashboard pages beyond 1 are obscured while Free (2026-12-28)
+
+Branch `feat/791-obscured-pages` → PR into `feat/monetization-main`.
+
+### Plan
+
+- [x] `obscuredPageIDs` from the ride's `hasFullAccess`; the layout is never touched
+- [x] `ObscuredDashboardPage`: the page blurred under the offer
+- [x] Paywall from the offer's Unlock, S07's Add on an obscured page, and S08's Empty page (over S08)
+- [x] Auto-end waits for the paywall; End Ride counts it as a dashboard sheet
+- [x] UX.md §S05, §S07, §S08, §S23; Monetization.md §4; TCA.md
+- [x] Simulator: blur over the live map, all three paywall routes, pages back mid-ride
+- [x] Handed to Brian to try: "Looks good"
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Full suite (with `CyclometerUITests`): 4,257 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- The blur stays at Sketch's 14 pt, where a 2×2 speed number is still just readable.
+- `accessibilityHidden` on the blurred page didn't hide its cells: each cell sets its own `false`, and that wins. The
+  cells read `isDashboardPageObscured` instead, and a test pins it.
+- Not checked: Reduce Transparency, iPhone Duo two-up, text above AX3, a real purchase mid-ride.
+- `/code-review` fix: with two pages side by side, Add opened the paywall when the rider had been on page 2 before
+  unfolding. It now goes to page 1, the live one. Not tried on an iPhone Duo simulator.
+- `/code-review`, open for Brian: with the ride minimized, auto-end closes a paywall opened from a tab, even
+  mid-purchase. That was so before #791; UX.md §S23 now says it.
+- Full suite after the fix: 4,259 passed, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## Auto-end waits for a purchase in a tab's paywall (2026-12-28)
+
+Branch `fix/auto-end-tab-purchase` → PR into `feat/monetization-main`. From #811's review; Brian chose to hold
+only while a purchase or restore is running.
+
+### Plan
+
+- [x] `PaywallFeature.State.isBusy`: a purchase or restore running, or its alert still up
+- [x] `isFinishAlertBlocked` counts a busy paywall on any tab; an idle one still closes
+- [x] Tests for all eight places a tab can show the paywall; UX.md §S23
+- [x] Brian ran it: works
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Full suite (with `CyclometerUITests`): 4,268 passed, 0 failed, 9 skipped (`StravaLiveTests`), 12 expected failures.
+- The alert counts because auto-end tries again every second: it would close the alert as it appeared.
+- A purchase waiting on Ask to Buy doesn't hold auto-end: approval can take days, and the unlock arrives by itself.
+- Siri's End Ride still closes the paywall, even mid-purchase: the rider asked for it.
+- `/code-review` found nothing in the auto-end change, and three bugs in #809's "Ride Not Sent to Strava" alert, fixed here:
+  - Siri's Start Ride with a route, at a cold launch with the alert due, left the Start Sheet set but not showing, and
+    Start Ride dead until a relaunch. The alert now waits until the sheet has closed.
+  - While Free, a route shared from Strava was lost under the alert. It now waits for the answer.
+  - The alert could show with no ride waiting. It now checks the queue first.
+- Full suite after the fixes: 4,275 passed, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## #792: Radar and weather locked while Free (2026-12-28)
+
+Branch `feat/792-radar-weather-locks` → PR into `feat/monetization-main`. Brian chose: one locked row on S05.1 and
+S20; Weather not listed in S08; S15 keeps recorded weather; the radar's rows in S05.1 and the Sensors sheet lock too.
+
+### Plan
+
+- [x] UX.md, Monetization.md §4 and §5, TCA.md
+- [x] Ride: weather, radar alerts, passes and link-loss haptic gated on the ride's `hasFullAccess`
+- [x] W7 and W10 locks; S08 listing; Sensors sheet and button
+- [x] S05.1, S20 and S15: no WeatherKit call while Free; locked rows and paywall
+- [x] Tests, snapshots, previews
+- [x] Simulator run: replaced by Brian's run on his iPhone, with the Varia
+- [x] Handed to Brian to try: the locks pass. Unlocking from Pair in Settings → Sensors didn't pair the radar
+- [x] An unlock from Pair finishes the pairing (S11, S02)
+- [x] Brian tries Pair → unlock again: works
+- [x] Full `CyclometerTests`
+
+### Review
+
+- One gate on the ride's location fixes stops its weather calls: rain ahead and the wind map need a forecast first.
+- Outside a ride, each WeatherKit call asks `EntitlementsClient.state()` first. The shared entitlement is a guess at launch.
+- If a resumed ride turns out to be Free, the next radar frame clears the car and stops its tone. Danger would otherwise repeat for good.
+- Unlocking from Pair now pairs the radar (Brian: an unlock finishes the action that opened the paywall). It waits for the
+  sheet to be gone, so the replace-or-cancel alert can show. Five other triggers still need the second tap: #814.
+- Known limit: a Free ride killed and relaunched has full access until the entitlement answers, so a fix in that gap can
+  fetch one forecast and up to 8 route points.
+- Full suite: 4,331 run, 0 failed, 9 skipped, 12 expected failures.
+- `/code-review` found two bugs, both fixed:
+  - With another radar paired and a ride waiting for Apple Health, the Health alert opened as the paywall closed, over the
+    "replace?" alert. Neither showed, and Start Ride stayed dead until a relaunch. The Health alert now waits for the pairing.
+  - A resumed Free ride could be saved with 0 passes instead of no radar.
+- Full suite after the fixes: 4,318 passed, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## #814: An unlock finishes the action that opened the paywall (2026-12-29)
+
+Branch `fix/814-unlock-finishes-action` → PR into `feat/monetization-main`. The rule is Brian's; #792 did Pair and weather.
+
+### Plan
+
+- [x] S12.1, S14, S15, S10, S07 and S08: remember the tap, finish it once the paywall has closed on an unlock
+- [x] App alerts wait for the remembered tap and for Strava's sign-in; the Health question doesn't count a ride S15 just added
+- [x] UX.md, Monetization.md §5
+- [x] Tests for each trigger, unlocked and closed without unlocking
+- [x] Brian tries it on his iPhone: works
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Each screen remembers the tap that opened its paywall, and asks `EntitlementsClient.state()` once the paywall has closed.
+  The shared entitlement can still say Free then, so finishing the tap doesn't go back through the gate.
+- Closing without unlocking forgets the tap, so a later unlock doesn't revive it.
+- S10 turns the tapped destination on for the ride even if it was last left off.
+- Known limit: if S10's unsaved-track alert appears as the paywall closes, Strava's sign-in isn't opened over it. The
+  capsule reads Reconnect.
+- Full suite: 4,370 run, 0 failed, 9 skipped, 12 expected failures.
+- `/code-review` found three timing bugs, all fixed:
+  - Finish Ride tapped on S10 before the unlock's answer left the ride unsent.
+  - Auto-end could fire as the dashboard's paywall slid away, and its Finish alert forgot the Add.
+  - With the ride minimized, auto-end could drop a tab's tap, or open the dashboard under Strava's sign-in.
+- Full suite after the fixes: 4,380 run, 0 failed, 9 skipped, 12 expected failures.
+
+---
+
+## #789: Trial UI — Settings row, Rides banner, day-29 sheet (2026-12-29)
+
+Branch `feat/789-trial-ui` → PR into `feat/monetization-main`. Brian chose: the row stays while Free; the paywall's
+headline is "Get everything in Acme Ride"; the banner is pinned under the title.
+
+### Plan
+
+- [x] Paywall with no trigger
+- [x] Settings row, Rides banner, S24
+- [x] UX.md, Monetization.md, TCA.md
+- [x] Simulator run
+- [x] Brian tries it on his iPhone
+- [x] Tests and snapshots
+- [x] Full `CyclometerTests`
+
+### Review
+
+- Full run: 4,408 passed, 3 failed, all in `RideSummaryPresentationTests`, which check every state change and didn't
+  expect `isSummaryClosing` on a plain S10 close. Expectations updated; that suite then passed 29 of 29.
+- Existing snapshot references unchanged. 11 new ones.
+
+---
+
 ## #800: Starting a ride leaves the app's navigation where it was (2026-12-26)
 
 - [x] `presentActiveRide` no longer selects the Rides tab
@@ -5163,6 +5526,30 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
 
 ---
 
+# #655: App Store screenshots from a replayed ride
+
+The real app on a simulator, fed the hero ride in `assets/app-store/ride/`, captured by a script. Output is raw
+captures; Sketch adds frames and captions.
+
+- [x] Sync `main` into `feat/monetization-main` (#824)
+- [x] Replay code in `Cyclometer/Cyclometer/Replay/`, simulator Debug builds only
+- [x] First `cruise` capture on iPhone, page 1
+- [x] Map heading-up: a replay-only camera, as the simulator has no compass
+- [x] `cruise` moved to 7568 s: level road, zone 2
+- [x] iPhone Duo: fold state, both displays, image sizes
+- [x] `radar`, `climb`, page 2, then Add Widget, Start, Ride Details, Route Details
+- [x] `scripts/app-store-screenshots.sh`, iPhone then Duo
+- [x] Brian approved the screens and moments
+- [x] Page 2: Ascent and Descent instead of a second Heart Rate Zones (Brian); Distance Remaining takes Ascent's old place
+- [x] Unit tests (`ReplayTests`), Release build free of replay code and GPX, `assets/TCA.md` §8
+- [x] Replay time moves with the main thread: on a busy Mac, two ride ticks landed at once and a zone lost 2 s
+- [x] Full suite: 4,437 passed, 1 failed, 10 skipped, 12 expected failures. The failure, `testRideDashboardObscured`
+      (light), is off by at most 2 of 255 and passes when rerun (#666 likely). No reference changed
+- [ ] PR, merged with a **merge commit**: #824 was squashed, so `feat/monetization-main` has `main`'s changes but not its
+      history. This branch carries the real merge
+
+---
+
 ## #813: Rides list grouped by date (2026-12-30)
 
 - [x] `RideListSections.swift`: period boundaries from `RidePeriod`, sections derived from the flat list
@@ -5175,5 +5562,6 @@ Opening a ride from Spotlight still shows the Rides tab, on purpose (#529).
 - [x] Re-recorded `populated` and `tracks-unavailable`; `empty` and `history-unavailable` unchanged
 - [x] Full suite: 3,414 passed, 0 failed, 9 skipped, 12 expected failures (parameterised tests counted once)
 - [ ] VoiceOver reads the headers as headings: expected from the system header, not checked
-- [ ] After this reaches `feat/monetization-main`: re-record `trial-banner` there
+- [x] After this reaches `feat/monetization-main`: re-record `trial-banner` there. Full suite after the merge: 4,454
+      passed, 10 skipped, 12 expected failures; the only failure was `trial-banner`, which passes re-recorded
 - [x] Review: a list left open past midnight kept the old day's groups under rows that had moved on. `dayChanged` regroups it

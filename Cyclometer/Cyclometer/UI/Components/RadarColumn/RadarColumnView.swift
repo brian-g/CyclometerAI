@@ -26,6 +26,8 @@ struct RadarColumnView: View {
     /// or the 10s reconnect grace window) — `targets` may be stale at that point
     /// and must not be rendered (#137).
     let isOffline: Bool
+    /// The ride is Free (#792): a lock in place of the vehicles, connected or not.
+    var isLocked = false
 
     // Dominant threat drives background colour
     private var dominantThreat: RadarTarget.ThreatLevel {
@@ -45,7 +47,14 @@ struct RadarColumnView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                if isOffline {
+                if isLocked {
+                    Color.cyBgSecondary
+                    Image(systemName: "lock")
+                        .font(.footnote)
+                        .dynamicTypeSize(...DynamicTypeSize.cyCaptionMax)
+                        .foregroundStyle(Color.cyTextSecondary)
+                        .position(x: Spacing.xl / 2, y: geo.size.height / 2)
+                } else if isOffline {
                     Color.cyBgTertiary
                 } else {
                     // Background fill
@@ -167,6 +176,11 @@ private let previewHeight: CGFloat = 675
         isOffline: false
     )
     .frame(width: Spacing.radarColumnWidth, height: previewHeight)
+}
+
+#Preview("Locked") {
+    RadarColumnView(targets: [], isOffline: false, isLocked: true)
+        .frame(width: Spacing.radarColumnWidth, height: previewHeight)
 }
 
 #Preview("Offline") {

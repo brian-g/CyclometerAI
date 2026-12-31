@@ -22,6 +22,7 @@ struct SettingsFeature {
     @Dependency(\.screenClient) var screenClient
     @Dependency(\.stravaAuth) var stravaAuth
     @Dependency(\.persistenceClient) var persistenceClient
+    @Dependency(\.entitlements) var entitlements
 
     private enum CancelID { case dimPreview }
 
@@ -58,6 +59,29 @@ struct SettingsFeature {
         /// Settings' navigation stack: S12.1, pushed from the Accounts row (#629). Reducer state, so
         /// Disconnect can pop it.
         var path = StackState<Path.State>()
+        /// The trial and the unlock, kept current by `AppFeature` (Monetization.md §7).
+        var entitlement: EntitlementState = .trial(daysRemaining: TrialClock.length)
+        /// Rides finished while Free that wait to be added to Apple Health (#793). Read on
+        /// appearance, and set by `AppFeature` when it offers or adds them.
+        var deferredHealthRideCount = 0
+        /// The row that adds them, once the app has full access: while Free it could add nothing.
+        var showsAddDeferredRides: Bool { entitlement.hasFullAccess && deferredHealthRideCount > 0 }
+        /// Unlock Acme Ride, until it is (#789): in the trial, and while Free, where it keeps Restore
+        /// Purchase in reach.
+        var showsUnlockRow: Bool { entitlement != .unlocked }
+        /// Settings → Debug (Monetization.md §7). Debug builds only; a snapshot turns it off, so
+        /// a reference never shows what a rider never sees.
+        var isDebugMenuShown = Self.isDebugBuild
+        /// Unlock Acme Ride's (#789), or Settings → Debug → Show Paywall's (#788).
+        @Presents var paywall: PaywallFeature.State?
+
+        static var isDebugBuild: Bool {
+            #if DEBUG
+            true
+            #else
+            false
+            #endif
+        }
 
         /// A sensor prompt is up (#691). A presentation from outside the tab waits rather than close
         /// it: cancelling is what releases a sensor part-way through pairing, and that runs only
@@ -66,10 +90,21 @@ struct SettingsFeature {
             deviceManagement.roleDialog != nil || deviceManagement.collisionAlert != nil
         }
 
-        /// Closes S12.1's alert, so a presentation from outside the tab can show (#691). The
-        /// sensor prompts are `hasUnfinishedPresentation`'s, and stay.
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool {
+            (deviceManagement.paywall?.isBusy ?? (deviceManagement.radarAwaitingUnlock != nil))
+                || (paywall?.isBusy ?? false)
+                || path.contains { $0.hasBusyPaywall }
+        }
+
+        /// Closes S12.1's alert and paywall, and S11's and this screen's paywalls, so a presentation from
+        /// outside the tab can show (#691). The sensor prompts are `hasUnfinishedPresentation`'s, and stay.
+        /// S11's takes its Pair tap with it: finished under the new presentation, its prompt couldn't show.
         mutating func closePresentations() {
             for id in path.ids { path[id: id]?.closePresentations() }
+            deviceManagement.paywall = nil
+            deviceManagement.radarAwaitingUnlock = nil
+            paywall = nil
         }
 
         /// In-progress manual entry. `nil` means the rider is not editing, so the
@@ -258,6 +293,11 @@ struct SettingsFeature {
         case task
         case appBecameActive
         case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
+        case deferredHealthRidesCounted(Int)
+        case addDeferredRidesTapped
+        /// Unlock Acme Ride (#789). In release builds too: on a fresh install it's the only way to
+        /// the purchase.
+        case unlockRowTapped
         case unitSelected(UnitSystem)
         case wheelSelectionChanged(WheelSelection)
         case customCircumferenceChanged(String)
@@ -284,6 +324,11 @@ struct SettingsFeature {
         case maxOverrideCommitted
         case deviceManagement(DeviceManagementFeature.Action)
         case path(StackActionOf<Path>)
+        /// Settings → Debug: today becomes this trial day, past 28 being expired; nil resets the
+        /// trial, so the next ride starts it.
+        case debugTrialDaySet(Int?)
+        case debugPaywallTapped(GatedFeature)
+        case paywall(PresentationAction<PaywallFeature.Action>)
         case delegate(Delegate)
 
         @CasePathable
@@ -294,6 +339,8 @@ struct SettingsFeature {
             case stravaConnected
             /// Retry on a failed upload in S12.1's Uploads section (#632): `AppFeature` queues it.
             case uploadToStrava(rideId: UUID)
+            /// Add N Rides to Apple Health (#793): `AppFeature` adds them as the unlock's alert does.
+            case addDeferredRidesToHealth
         }
     }
     var body: some ReducerOf<Self> {
@@ -305,15 +352,45 @@ struct SettingsFeature {
             switch action {
             case .task:
                 state.isSystemLiveActivityEnabled = liveActivityClient.isEnabled()
-                return .run { [healthKitClient, date] send in
+                let countDeferredRides: Effect<Action> = .run { [persistenceClient, shown = state.deferredHealthRideCount] send in
+                    // A failed read is logged in RidePersistenceActor, and leaves the row as it was.
+                    guard let count = try? await persistenceClient.countRidesDeferredHealthWorkout(),
+                          count != shown else { return }
+                    await send(.deferredHealthRidesCounted(count))
+                }
+                return .merge(countDeferredRides, .run { [healthKitClient, date] send in
                     async let restingBPM = try? healthKitClient.fetchRestingHeartRate()
                     async let dob = try? healthKitClient.fetchDateOfBirth()
                     async let zoneCeilings = try? healthKitClient.fetchHeartRateZoneCeilings()
                     let maxBPM = RiderProfile.estimatedMaxBPM(fromDateOfBirth: await dob, on: date.now)
                     await send(.healthProfileFetched(restingBPM: await restingBPM, maxBPM: maxBPM, zoneCeilingsBPM: await zoneCeilings))
-                }
+                })
+            case .deferredHealthRidesCounted(let count):
+                state.deferredHealthRideCount = count
+                return .none
+            case .addDeferredRidesTapped:
+                guard state.showsAddDeferredRides else { return .none }
+                return .send(.delegate(.addDeferredRidesToHealth))
+            case .unlockRowTapped:
+                guard state.showsUnlockRow else { return .none }
+                state.paywall = PaywallFeature.State(feature: nil)
+                return .none
             case .appBecameActive:
                 state.isSystemLiveActivityEnabled = liveActivityClient.isEnabled()
+                return .none
+            case .debugTrialDaySet(let day):
+                guard state.isDebugMenuShown else { return .none }
+                // A new trial shows its banner and day-29 sheet again (#789).
+                if day == nil {
+                    state.$preferences.withLock {
+                        $0.hasDismissedTrialBanner = false
+                        $0.hasSeenTrialEnded = false
+                    }
+                }
+                return .run { [entitlements] _ in await entitlements.debugSetTrialDay(day) }
+            case .debugPaywallTapped(let feature):
+                guard state.isDebugMenuShown else { return .none }
+                state.paywall = PaywallFeature.State(feature: feature)
                 return .none
             case .healthProfileFetched(let restingBPM, let maxBPM, let zoneCeilingsBPM):
                 state.healthRestingBPM = restingBPM
@@ -484,11 +561,14 @@ struct SettingsFeature {
                         logger.error("Strava disconnect: \(error.localizedDescription, privacy: .public)")
                     }
                 }
-            case .deviceManagement, .path, .delegate:
+            case .deviceManagement, .path, .paywall, .delegate:
                 return .none
             }
         }
         .forEach(\.path, action: \.path)
+        .ifLet(\.$paywall, action: \.paywall) {
+            PaywallFeature()
+        }
     }
 
     /// What Settings can push (#629). `Equatable` in extensions below, as TCA asks.
@@ -520,12 +600,30 @@ extension SettingsFeature.Path.State: Equatable {}
 extension SettingsFeature.Path.Action: Equatable {}
 
 extension SettingsFeature.Path.State {
+    /// See `AppFeature.State.hasBusyTabPaywall`.
+    var hasBusyPaywall: Bool {
+        switch self {
+        case .stravaAccount(let account):
+            // The dashboard can't open over the sign-in either.
+            account.paywall?.isBusy ?? (account.tapAwaitingUnlock != nil || account.isConnecting)
+        }
+    }
+
+    /// Strava's sign-in is showing: an alert from the root can't show over it (#814).
+    var isConnecting: Bool {
+        switch self {
+        case .stravaAccount(let account): account.isConnecting
+        }
+    }
+
     /// Closes what the pushed screen has presented (#691). A switch, so a screen added to the
     /// stack has to say what it closes.
     mutating func closePresentations() {
         switch self {
         case .stravaAccount(var account):
             account.alert = nil
+            account.paywall = nil
+            account.tapAwaitingUnlock = nil
             self = .stravaAccount(account)
         }
     }

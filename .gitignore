@@ -70,3 +70,6 @@ system_logs.logarchive
 # Site (docs/)
 docs/node_modules/
 docs/_site/
+
+# App Store captures (scripts/app-store-screenshots.sh)
+assets/app-store/captures/

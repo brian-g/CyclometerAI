@@ -98,16 +98,34 @@ struct AppView: View {
             }
 
             // ── Ride Summary (S10) ───────────────────────────────────────────────
-            .sheet(item: $store.scope(state: \.rideSummary, action: \.rideSummary)) { summaryStore in
+            .sheet(item: $store.scope(state: \.rideSummary, action: \.rideSummary), onDismiss: {
+                store.send(.summaryDismissalCompleted)
+            }) { summaryStore in
                 // Finish Ride or Delete closes it, never a swipe: a gesture shouldn't send the ride
                 // anywhere, nor throw it away without a prompt (#670). No grabber, since it can't be dragged.
                 RideSummaryView(store: summaryStore)
                     .interactiveDismissDisabled()
             }
 
+            // ── Trial ended (S24, #789) ──────────────────────────────────────────
+            // Once, on day 29. A swipe is Continue with Free.
+            .sheet(item: $store.scope(state: \.trialEnded, action: \.trialEnded), onDismiss: {
+                store.send(.trialEndedDismissalCompleted)
+            }) { trialEndedStore in
+                TrialEndedView(store: trialEndedStore)
+            }
+
             // ── Store reset (#206) ───────────────────────────────────────────────
             // Its confirmation and its outcome, from S14's or S19's Reset button.
             .alert($store.scope(state: \.storeReset, action: \.storeReset))
+
+            // ── Apple Health backfill (#793) ─────────────────────────────────────
+            // Asked once after the unlock, when nothing else is up.
+            .alert($store.scope(state: \.healthBackfill, action: \.healthBackfill))
+
+            // ── Strava disconnected ──────────────────────────────────────────────
+            // A ride was sent and Strava refused the account.
+            .alert($store.scope(state: \.stravaReconnect, action: \.stravaReconnect))
 
             // ── Active Ride Dashboard (#333) ─────────────────────────────────────
             // A system zoom presentation, as Apple Music's player does it: it expands from

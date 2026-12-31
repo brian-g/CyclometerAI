@@ -35,6 +35,9 @@ struct RideDetailFeature {
         /// The HR chart's zone bands follow S12's zones, overrides included.
         @SharedReader(.riderProfile) var riderProfile
 
+        /// While Free, Synced To's unsent capsules lock and Strava's data hides (#667).
+        @SharedReader(.entitlement) var entitlement
+
         /// HealthKit's terms in `riderProfile`'s `override ?? health ?? default`, as S12 and
         /// the ride dashboard read them. Nil until fetched, and nil when Health has nothing.
         var healthRestingBPM: Int?
@@ -75,11 +78,23 @@ struct RideDetailFeature {
         /// and for one whose route has since been deleted — `stats.routeName` still names it.
         var route: RouteSummary?
 
+        /// The route the Route row links to: not a Strava one while Free (#667), which leaves its
+        /// name without a link, as disconnecting Strava does.
+        var linkedRoute: RouteSummary? {
+            guard let route, !route.isStravaRoute || entitlement.hasFullAccess else { return nil }
+            return route
+        }
+
         /// Oldest first.
         var vehiclePasses: [VehiclePassEventDTO] = []
 
-        /// The one sheet S15 shows at a time (#538): the full-screen map, the pass list, or Edit.
+        /// The one sheet S15 shows at a time (#538): the full-screen map, the pass list, Edit, or
+        /// the paywall (#667).
         @Presents var destination: Destination.State?
+        /// Where the tap that opened the paywall was sending the ride, finished once an unlock has
+        /// closed it (#814). Retry's is Strava. Kept until answered, and Apple Health's until its
+        /// delegate has gone out, so the app's own alerts wait for it.
+        var syncAwaitingUnlock: SyncDestination?
 
         /// Strava records written since launch (#632), laid over the one the stats carried, so the
         /// Synced To row follows an upload and a reset.
@@ -103,17 +118,24 @@ struct RideDetailFeature {
             return edit.hasChanges
         }
 
+        /// See `AppFeature.State.hasBusyTabPaywall`.
+        var hasBusyPaywall: Bool {
+            guard case let .paywall(paywall) = destination else { return syncAwaitingUnlock != nil }
+            return paywall.isBusy
+        }
+
         /// Closes every sheet S15 has up, so one from outside the tab can show (#691).
         mutating func closePresentations() {
             destination = nil
+            syncAwaitingUnlock = nil
             segments.isSheetPresented = false
         }
 
         /// The activity S15 reads segment efforts from (#633): a ride synced to Strava, while
-        /// Strava is connected. Nil hides the row. Follows the live record, so an upload that
+        /// Strava is connected and the app isn't Free (#667). Nil hides the row. Follows the live record, so an upload that
         /// finishes while S15 is open brings the row.
         var stravaSegmentsSource: StravaSegmentsFeature.Source? {
-            guard preferences.stravaAccount != nil,
+            guard entitlement.hasFullAccess, preferences.stravaAccount != nil,
                   let record = stravaRecord, record.status == .synced,
                   let activityID = record.remoteActivityId else { return nil }
             return StravaSegmentsFeature.Source(activityID: activityID, uploadedAt: record.syncedAt)
@@ -177,6 +199,9 @@ struct RideDetailFeature {
             liveSyncRecords.record(for: summary.id, stored: stats?.stravaRecord)
         }
 
+        /// Health hasn't said yet whether the ride is there. Read only for a ride with an end.
+        var isHealthPresencePending: Bool { healthPresence == nil && stats?.endedAt != nil }
+
         /// S15's Synced To row (#632, UX §S15), nil while it isn't shown: for a ride sent anywhere,
         /// or one never sent while Strava is connected. Not before the stats: they carry the record.
         var syncedTo: SyncedTo? {
@@ -184,14 +209,20 @@ struct RideDetailFeature {
             let inHealth = stats.isHealthWorkoutOwed || healthPresence == .ours || healthPresence == .otherSource
             let record = stravaRecord
             let offersStrava = record != nil || preferences.stravaAccount != nil
+            let needsReconnect = record?.status.isOwed == true && preferences.stravaAccount == nil
             guard inHealth || record != nil || offersStrava else { return nil }
-            var capsules = [SyncedTo.Capsule(destination: .appleHealth, isSent: inHealth)]
+            let isFree = !entitlement.hasFullAccess
+            var capsules = [SyncedTo.Capsule(destination: .appleHealth, isSent: inHealth, isLocked: isFree && !inHealth && !isHealthPresencePending)]
             if offersStrava {
-                // Filled from the moment it's queued: S15 shows no progress, S12.1 does.
-                capsules.append(SyncedTo.Capsule(destination: .service(.strava), isSent: record.map { $0.status != .failed } ?? false))
+                // Filled from the moment it's queued: S15 shows no progress, S12.1 does. Not while
+                // it waits on the rider to reconnect, which nothing else on S15 would say.
+                let isSent = record.map { $0.status != .failed && !needsReconnect } ?? false
+                capsules.append(SyncedTo.Capsule(destination: .service(.strava), isSent: isSent, isLocked: isFree && !isSent))
             }
             let status: SyncedTo.Status? = if record?.status == .failed {
                 .failed(record?.errorMessage ?? String(localized: "Couldn't upload to Strava"))
+            } else if needsReconnect {
+                .notConnected
             } else if isStravaActivityDeleted && record == nil {
                 .deletedOnStrava
             } else {
@@ -212,6 +243,9 @@ struct RideDetailFeature {
             let destination: SyncDestination
             /// Sent, or on its way: drawn filled.
             let isSent: Bool
+            /// The app is Free and the ride wasn't sent there: a tap opens the paywall (#667). A sent
+            /// one still opens the ride there.
+            var isLocked = false
             var id: SyncDestination { destination }
         }
 
@@ -219,6 +253,8 @@ struct RideDetailFeature {
         enum Status: Equatable {
             /// Strava's own reason, with Retry.
             case failed(String)
+            /// Queued, but Strava isn't connected: the ride goes once the rider reconnects.
+            case notConnected
             /// The activity was deleted on Strava, so the ride can go again.
             case deletedOnStrava
         }
@@ -240,11 +276,16 @@ struct RideDetailFeature {
         case weatherNarrativeWritten(String)
         case healthProfileFetched(restingBPM: Int?, maxBPM: Int?, zoneCeilingsBPM: [Int]?)
         case healthPresenceLoaded(HealthWorkoutPresence)
+        /// The rides finished while Free were just added to Health (#793), so it's asked again.
+        case healthWorkoutsAdded
         /// A Synced To capsule (#632): an unfilled one sends the ride there at once, a filled one
-        /// opens it.
+        /// opens it, a locked one opens the paywall.
         case syncedToTapped(SyncDestination)
-        /// Retry on the status line under a failed upload.
+        /// Retry on the status line under a failed upload, or Reconnect under one waiting on it.
         case syncRetryTapped
+        /// The paywall is off screen (#814).
+        case paywallClosed
+        case accessResolved(hasFullAccess: Bool)
         /// The tapped activity is gone from Strava, and its record was removed.
         case stravaActivityDeleted
         case mapTapped
@@ -264,6 +305,9 @@ struct RideDetailFeature {
             case rideEdited(id: UUID, title: String, notes: String)
             /// Send the ride to Strava (#632): `AppFeature` queues it.
             case uploadToStrava(rideId: UUID)
+            /// The ride waits on Strava being reconnected: `AppFeature` opens S12.1, whose connect
+            /// sends it.
+            case reconnectStrava
             /// Write the ride's workout to Apple Health (#632): `AppFeature` marks it owed and
             /// writes it.
             case addToAppleHealth(rideId: UUID)
@@ -276,12 +320,14 @@ struct RideDetailFeature {
         case mapSheet(RideMapSheetFeature)
         case passes(RidePassesFeature)
         case edit(RideEditFeature)
+        case paywall(PaywallFeature)
     }
 
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.healthKitClient) var healthKitClient
     @Dependency(\.altimeterClient) var altimeterClient
     @Dependency(\.weatherClient) var weatherClient
+    @Dependency(\.entitlements) var entitlements
     @Dependency(\.weatherNarrativeClient) var weatherNarrativeClient
     @Dependency(\.date) var date
     @Dependency(\.strava) var strava
@@ -378,7 +424,7 @@ struct RideDetailFeature {
                             await send(.trackLoadFailed)
                         }
                     },
-                    .run { [persistenceClient, weatherClient, healthKitClient] send in
+                    .run { [persistenceClient, weatherClient, healthKitClient, entitlements] send in
                         let stats: RideStats
                         do {
                             stats = try await persistenceClient.fetchRideStats(id)
@@ -408,10 +454,13 @@ struct RideDetailFeature {
                             // Only the attribution, and only for a ride with weather to credit: the weather
                             // itself is the ride's, stored at the time, and a ride without any shows no
                             // Weather section. Offline, the footer still credits it, by name and with the
-                            // fixed legal link. Failures are logged in WeatherClient.
+                            // fixed legal link. Failures are logged in WeatherClient. Free, WeatherKit isn't asked
+                            // at all (#792), and the footer is the offline one.
                             if !stats.weather.isEmpty {
                                 group.addTask {
-                                    await send(.weatherAttributionLoaded((try? await weatherClient.attribution()) ?? .offline))
+                                    let attribution = await entitlements.state().hasFullAccess
+                                        ? try? await weatherClient.attribution() : nil
+                                    await send(.weatherAttributionLoaded(attribution ?? .offline))
                                 }
                             }
                         }
@@ -489,16 +538,28 @@ struct RideDetailFeature {
                 state.healthPresence = presence
                 return .none
 
+            case .healthWorkoutsAdded:
+                // Before the stats, `.task`'s own read is still to come.
+                guard let endedAt = state.stats?.endedAt else { return .none }
+                return .run { [healthKitClient, id = state.summary.id, startedAt = state.summary.startedAt] send in
+                    await send(.healthPresenceLoaded(await healthKitClient.workoutPresence(id, startedAt, endedAt)))
+                }
+
             case .syncedToTapped(let destination):
                 let id = state.summary.id
                 guard let capsule = state.syncedTo?.capsules.first(where: { $0.destination == destination }) else { return .none }
+                guard !capsule.isLocked else {
+                    state.syncAwaitingUnlock = destination
+                    state.destination = .paywall(PaywallFeature.State(feature: destination.gatedFeature))
+                    return .none
+                }
                 switch destination {
                 case .appleHealth where capsule.isSent:
                     return .run { [openURL] _ in await openURL(Self.healthAppURL) }
                 case .appleHealth:
-                    // Drawn sent at once: the write is owed from here, as S10's close makes it.
-                    state.stats?.isHealthWorkoutOwed = true
-                    return .send(.delegate(.addToAppleHealth(rideId: id)))
+                    // While Free, not locked yet only because Health hasn't answered.
+                    guard state.entitlement.hasFullAccess else { return .none }
+                    return sendRide(to: destination, in: &state)
                 case .service(.strava) where capsule.isSent:
                     // Still on its way: nothing to open yet.
                     guard let activityID = state.stravaRecord?.remoteActivityId else { return .none }
@@ -525,16 +586,42 @@ struct RideDetailFeature {
                         if let web = Self.stravaWebURL(activityID: activityID) { await openURL(web) }
                     }
                     .cancellable(id: CancelID.openStravaActivity, cancelInFlight: true)
-                case .service(.strava):
-                    state.isStravaActivityDeleted = false
-                    return .send(.delegate(.uploadToStrava(rideId: id)))
                 case .service:
-                    return .none
+                    return sendRide(to: destination, in: &state)
                 }
 
             case .syncRetryTapped:
-                guard state.stravaRecord?.status == .failed else { return .none }
-                return .send(.delegate(.uploadToStrava(rideId: state.summary.id)))
+                let needsReconnect = state.syncedTo?.status == .notConnected
+                guard needsReconnect || state.stravaRecord?.status == .failed else { return .none }
+                guard state.entitlement.hasFullAccess else {
+                    state.syncAwaitingUnlock = .service(.strava)
+                    state.destination = .paywall(PaywallFeature.State(feature: .services))
+                    return .none
+                }
+                return sendRide(to: .service(.strava), in: &state)
+
+            case .paywallClosed:
+                guard state.syncAwaitingUnlock != nil else { return .none }
+                // Asked, not read from `entitlement`: the unlock can close the paywall before that updates.
+                return .run { [entitlements] send in
+                    await send(.accessResolved(hasFullAccess: await entitlements.state().hasFullAccess))
+                }
+
+            case .accessResolved(let hasFullAccess):
+                // Opened again before the answer came: this close's answer waits for that one's.
+                if case .paywall = state.destination { return .none }
+                guard let destination = state.syncAwaitingUnlock else { return .none }
+                // Gone there since, it isn't sent twice.
+                guard hasFullAccess,
+                      state.syncedTo?.capsules.contains(where: { $0.destination == destination && !$0.isSent }) == true
+                else {
+                    state.syncAwaitingUnlock = nil
+                    return .none
+                }
+                // Apple Health's is cleared by its delegate, where `AppFeature` starts holding the
+                // unlock's question: that would count this ride.
+                if destination != .appleHealth { state.syncAwaitingUnlock = nil }
+                return sendRide(to: destination, in: &state)
 
             case .stravaActivityDeleted:
                 // The live record goes too, from the store's own write; this covers the copy the
@@ -622,11 +709,32 @@ struct RideDetailFeature {
                 state.stats?.notes = notes
                 return .none
 
+            case .delegate(.addToAppleHealth):
+                state.syncAwaitingUnlock = nil
+                return .none
+
             case .destination, .segments, .delegate:
                 return .none
             }
         }
         .ifLet(\.$destination, action: \.destination)
+    }
+
+    /// Sends the ride somewhere it isn't, or opens S12.1 when Strava needs reconnecting first: an
+    /// unsent capsule, Retry, or the unlock either led to.
+    private func sendRide(to destination: SyncDestination, in state: inout State) -> Effect<Action> {
+        switch destination {
+        case .appleHealth:
+            // Drawn sent at once: the write is owed from here, as S10's close makes it.
+            state.stats?.isHealthWorkoutOwed = true
+            return .send(.delegate(.addToAppleHealth(rideId: state.summary.id)))
+        case .service(.strava):
+            guard state.syncedTo?.status != .notConnected else { return .send(.delegate(.reconnectStrava)) }
+            state.isStravaActivityDeleted = false
+            return .send(.delegate(.uploadToStrava(rideId: state.summary.id)))
+        case .service:
+            return .none
+        }
     }
 }
 

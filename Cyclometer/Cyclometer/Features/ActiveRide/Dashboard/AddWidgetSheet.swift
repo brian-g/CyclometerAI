@@ -24,6 +24,7 @@ struct AddWidgetSheet: View {
                     categories: categories,
                     collapsed: $store.collapsedWidgetCategories.sending(\.addWidgetCollapsedCategoriesChanged),
                     pairedRoles: Set(store.preferences.pairedSensors.map(\.role)),
+                    hasFullAccess: store.hasFullAccess,
                     onEmptyPage: { store.send(.addEmptyPageTapped, animation: .default) },
                     onAdd: { store.send(.addWidgetSelected(widgetID: $0.widget.id, size: $0.size), animation: .default) }
                 )
@@ -31,6 +32,12 @@ struct AddWidgetSheet: View {
             .navigationTitle("Add Widget")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
+        }
+        // From Empty page while Free (#791).
+        .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
+            store.send(.paywallClosed)
+        }) { paywall in
+            PaywallView(store: paywall)
         }
     }
 }
@@ -75,6 +82,8 @@ struct AddWidgetCatalog: View {
     @Binding var collapsed: Set<WidgetCategory>
     /// The sensor roles paired: a widget that needs an unpaired one isn't listed (#517).
     let pairedRoles: Set<SensorRole>
+    /// The ride isn't Free: a widget the Free tier locks isn't listed (#792).
+    var hasFullAccess = true
     let onEmptyPage: () -> Void
     let onAdd: (AddWidgetEntry) -> Void
 
@@ -105,9 +114,9 @@ struct AddWidgetCatalog: View {
             }
             ForEach(categories, id: \.self) { category in
                 // From a cell, only the sizes that fit with it as their top-left; and only widgets
-                // whose sensor is paired.
+                // whose sensor is paired, and that aren't locked.
                 let entries = AddWidgetEntry.entries(in: category).filter { entry in
-                    entry.widget.isListed(pairedRoles: pairedRoles)
+                    entry.widget.isListed(pairedRoles: pairedRoles, hasFullAccess: hasFullAccess)
                         && (cell.map { page.fits(entry.size, at: $0) } ?? true)
                 }
                 // A category with nothing to list — Power without a power meter — isn't drawn.

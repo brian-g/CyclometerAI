@@ -45,11 +45,11 @@ extension WeatherNarrativeClient: DependencyKey {
 
     /// Behaves like a device without Apple Intelligence, so no existing suite sees a new action
     /// and every snapshot stays deterministic.
-    static let testValue = WeatherNarrativeClient(
+    static let testValue: WeatherNarrativeClient = WeatherNarrativeClient(
         isAvailable: { false },
         narrate: { _ in throw WeatherNarrativeError.unavailable }
     )
-    static let previewValue = testValue
+    static let previewValue: WeatherNarrativeClient = testValue
 }
 
 extension DependencyValues {

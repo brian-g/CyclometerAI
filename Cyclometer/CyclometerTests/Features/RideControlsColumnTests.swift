@@ -88,6 +88,8 @@ struct RideControlsColumnTests {
                 $0.persistenceClient = .mock()
             }
         }
-        return UIHostingController(rootView: DashboardSideControls(store: store))
+        return UIHostingController(rootView: DashboardSideControls(
+            store: store, spreads: DashboardSpreads(pageCount: 1, isTwoUp: true)
+        ))
     }
 }

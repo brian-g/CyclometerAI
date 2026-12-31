@@ -157,7 +157,9 @@ struct DeviceManagementFeatureTests {
         bleCSCClient: BLECSCClient = .testValue,
         variaRadarClient: VariaRadarClient = .testValue,
         bleHRClient: BLEHRClient = .testValue,
-        clock: any Clock<Duration> = TestClock()
+        clock: any Clock<Duration> = TestClock(),
+        entitlement initialEntitlement: EntitlementState = .trial(daysRemaining: 28),
+        memory: InMemoryStorage = InMemoryStorage()
     ) -> TestStoreOf<DeviceManagementFeature> {
         let storage = FileStorage.inMemory
         var sources: [SensorKind: [DiscoveredDevice]] = [:]
@@ -166,9 +168,12 @@ struct DeviceManagementFeatureTests {
         if !hrDevices.isEmpty { sources[.heartRate] = hrDevices }
         return withDependencies {
             $0.defaultFileStorage = storage
+            $0.defaultInMemoryStorage = memory
         } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.pairedSensors = pairedSensors }
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = initialEntitlement }
             return TestStore(
                 initialState: DeviceManagementFeature.State(sources: sources)
             ) {
@@ -181,6 +186,7 @@ struct DeviceManagementFeatureTests {
                 // on their own terms; the sweep test advances it deliberately.
                 $0.continuousClock = clock
                 $0.defaultFileStorage = storage
+                $0.defaultInMemoryStorage = memory
             }
         }
     }
@@ -1190,6 +1196,289 @@ struct DeviceManagementFeatureTests {
         #expect(store.state.preferences.pairedSensors.isEmpty)
         #expect(store.state.pendingPairing == nil)
         #expect(log.value == [])
+    }
+
+    // MARK: Radar while Free (#790)
+
+    private static let pairedRadar = PairedSensor(
+        peripheralID: pairedID, role: .radar, displayName: "Varia RTL515"
+    )
+
+    /// With another radar paired too: replacing it is as locked as pairing the first, so the paywall
+    /// opens and the collision alert doesn't.
+    @Test("While Free, Pair on a radar opens the paywall and pairs nothing", arguments: [false, true])
+    func freeRadarPairOpensThePaywall(anotherIsPaired: Bool) async {
+        let log = LockIsolated<[ClientCall]>([])
+        let records = anotherIsPaired ? [Self.pairedRadar] : []
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")],
+            pairedSensors: records,
+            bleCSCClient: Self.recordingClient(into: log),
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+
+        await store.send(.pairButtonTapped(Self.radarID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
+        }
+        await store.finish()
+
+        #expect(store.state.collisionAlert == nil)
+        #expect(store.state.preferences.pairedSensors == records)
+        #expect(log.value == [])
+    }
+
+    /// The tap that opened the paywall is what the rider bought it for (#792). `entitlement` stays Free
+    /// throughout: the unlock can close the paywall before `AppFeature` has heard of it.
+    @Test("Unlocking from Pair pairs the radar")
+    func unlockFinishesThePairing() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")],
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(.pairButtonTapped(Self.radarID))
+        await store.send(.paywall(.dismiss))
+        #expect(store.state.preferences.pairedSensors.isEmpty, "the sheet is still closing")
+        await store.send(.paywallClosed)
+        await store.receive(.radarAccessResolved(hasFullAccess: true))
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensor(for: .radar)?.peripheralID == Self.radarID)
+        #expect(store.state.radarAwaitingUnlock == nil)
+        #expect(log.value == [.setRadarPaired(Self.radarID)])
+    }
+
+    @Test("Unlocking from Pair with another radar paired asks before replacing it")
+    func unlockThenReplace() async {
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")],
+            pairedSensors: [Self.pairedRadar],
+            entitlement: .free
+        )
+        store.dependencies.entitlements = .unlocked
+        store.exhaustivity = .off
+
+        await store.send(.pairButtonTapped(Self.radarID))
+        await store.send(.paywall(.dismiss))
+        await store.send(.paywallClosed)
+        await store.receive(.radarAccessResolved(hasFullAccess: true))
+
+        #expect(store.state.collisionAlert != nil)
+        #expect(store.state.preferences.pairedSensors == [Self.pairedRadar])
+    }
+
+    @Test("Closing the paywall without unlocking pairs nothing")
+    func closedPaywallPairsNothing() async {
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")], entitlement: .free
+        )
+        store.dependencies.entitlements = .free
+
+        await store.send(.pairButtonTapped(Self.radarID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
+        }
+        await store.send(.paywall(.dismiss)) { $0.paywall = nil }
+        await store.send(.paywallClosed)
+        await store.receive(.radarAccessResolved(hasFullAccess: false)) { $0.radarAwaitingUnlock = nil }
+        await store.finish()
+        #expect(store.state.preferences.pairedSensors.isEmpty)
+    }
+
+    @Test("Pair tapped again before the last paywall's answer waits for its own")
+    func answerUnderANewPaywall() async {
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")], entitlement: .free
+        )
+        await store.send(.pairButtonTapped(Self.radarID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
+        }
+        await store.send(.radarAccessResolved(hasFullAccess: true))
+        #expect(store.state.preferences.pairedSensors.isEmpty)
+    }
+
+    @Test("While Free, a peripheral that is a radar and a cadence sensor opens the paywall too")
+    func freeTwoProfileRadarOpensThePaywall() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            devices: [Self.sensor(id: Self.radarID, name: "Varia RCT715")],
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RCT715")],
+            bleCSCClient: Self.recordingClient(into: log),
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+
+        await store.send(.pairButtonTapped(Self.radarID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+            $0.radarAwaitingUnlock = Self.radarID
+        }
+        await store.finish()
+
+        #expect(store.state.pendingPairing == nil)
+        #expect(log.value == [])
+    }
+
+    /// Paired for speed alone, say while another radar held the role: its row isn't locked, and
+    /// choosing a role must not claim the radar the paywall sells.
+    @Test("While Free, choosing a role for a combo that is also a radar leaves the radar unpaired")
+    func freeRoleChoiceLeavesTheRadar() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let combo = DiscoveredDevice(
+            id: Self.pairedID, name: "Varia RCT715", kinds: [.speedCadence, .radar],
+            roles: [.speed], connectionState: .active, capabilities: Self.combo
+        )
+        let store = makeStore(
+            devices: [combo],
+            pairedSensors: [PairedSensor(peripheralID: Self.pairedID, role: .speed, displayName: "Varia RCT715")],
+            bleCSCClient: Self.recordingClient(into: log),
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.rowTapped(Self.pairedID))
+        await store.send(.roleDialog(.presented(.chose(peripheralID: Self.pairedID, roles: [.cadence]))))
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensors == [
+            PairedSensor(peripheralID: Self.pairedID, role: .cadence, displayName: "Varia RCT715")
+        ])
+        #expect(log.value == [
+            .setPairedSensors([Self.pairedID: [.cadence]]),
+            .setRoles(Self.pairedID, [.cadence])
+        ])
+    }
+
+    /// The radar stream can report the peripheral after its Pair tap, which then saw only a cadence
+    /// sensor and opened no paywall.
+    @Test("While Free, a radar discovered mid-pairing is not claimed with the CSC role")
+    func freeRadarSeenAfterThePairTapIsLeft() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            devices: Self.rowToPair(name: "Varia RCT715"),
+            bleCSCClient: Self.recordingClient(into: log),
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.pairButtonTapped(Self.availableID))
+        await store.send(.devicesUpdated(.radar, [Self.radar(id: Self.availableID, name: "Varia RCT715")]))
+        await store.send(.devicesUpdated(.speedCadence, [
+            Self.sensor(
+                id: Self.availableID, name: "Varia RCT715", state: .active,
+                capabilities: CSCCapabilities(supportsWheelRevolutions: false, supportsCrankRevolutions: true)
+            )
+        ]))
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensors == [
+            PairedSensor(peripheralID: Self.availableID, role: .cadence, displayName: "Varia RCT715")
+        ])
+        #expect(!log.value.contains(.setRadarPaired(Self.availableID)))
+    }
+
+    @Test("Unlocked, a radar pairs as it does in the trial")
+    func unlockedRadarPairs() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            radarDevices: [Self.radar(id: Self.radarID, name: "Varia RTL515")],
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .unlocked
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.pairButtonTapped(Self.radarID))
+        await store.finish()
+
+        #expect(store.state.paywall == nil)
+        #expect(store.state.preferences.pairedSensors.map(\.peripheralID) == [Self.radarID])
+        #expect(log.value == [.setRadarPaired(Self.radarID)])
+    }
+
+    @Test("While Free, heart rate, speed and cadence pair as before")
+    func freeStillPairsTheOthers() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            devices: Self.rowToPair(name: "GSC-10"),
+            hrDevices: [Self.strap(id: Self.hrID, name: "Wahoo TICKR")],
+            bleCSCClient: Self.recordingClient(into: log),
+            bleHRClient: Self.recordingHRClient(into: log),
+            entitlement: .free
+        )
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.pairButtonTapped(Self.hrID))
+        await store.send(.pairButtonTapped(Self.availableID))
+        await store.send(.devicesUpdated(.speedCadence, [
+            Self.sensor(id: Self.availableID, name: "GSC-10", state: .active, capabilities: Self.combo)
+        ]))
+        await store.send(.roleDialog(.presented(
+            .chose(peripheralID: Self.availableID, roles: [.speed, .cadence])
+        )))
+        await store.finish()
+
+        #expect(store.state.paywall == nil)
+        #expect(Set(store.state.preferences.pairedSensors.map(\.role)) == [.heartRate, .speed, .cadence])
+        #expect(store.state.lockedIDs.isEmpty)
+    }
+
+    @Test("While Free, only the paired radar is locked, and tapping its row opens the paywall")
+    func lockedRowOpensThePaywall() async {
+        let strap = PairedSensor(peripheralID: Self.hrID, role: .heartRate, displayName: "Wahoo TICKR")
+        let store = makeStore(pairedSensors: [Self.pairedRadar, strap], entitlement: .free)
+        #expect(store.state.lockedIDs == [Self.pairedID])
+
+        await store.send(.rowTapped(Self.hrID))
+        await store.send(.rowTapped(Self.pairedID)) {
+            $0.paywall = PaywallFeature.State(feature: .radar)
+        }
+        await store.finish()
+
+        #expect(store.state.preferences.pairedSensors == [Self.pairedRadar, strap])
+    }
+
+    @Test("The unlock clears the lock with the radar still paired")
+    func unlockClearsTheLock() async {
+        let memory = InMemoryStorage()
+        let store = makeStore(pairedSensors: [Self.pairedRadar], entitlement: .free, memory: memory)
+        #expect(store.state.lockedIDs == [Self.pairedID])
+
+        // As `AppFeature` does once the purchase is through.
+        withDependencies { $0.defaultInMemoryStorage = memory } operation: {
+            @Shared(.entitlement) var entitlement
+            $entitlement.withLock { $0 = .unlocked }
+        }
+
+        #expect(store.state.lockedIDs.isEmpty)
+        #expect(store.state.preferences.pairedSensors == [Self.pairedRadar])
+        await store.send(.rowTapped(Self.pairedID))
+        await store.finish()
+    }
+
+    @Test("A locked radar can still be unpaired")
+    func lockedRadarUnpairs() async {
+        let log = LockIsolated<[ClientCall]>([])
+        let store = makeStore(
+            pairedSensors: [Self.pairedRadar],
+            variaRadarClient: Self.recordingRadarClient(into: log),
+            entitlement: .free
+        )
+
+        await store.send(.unpairButtonTapped(Self.pairedID)) {
+            $0.$preferences.withLock { $0.pairedSensors = [] }
+        }
+        await store.finish()
+
+        #expect(store.state.lockedIDs.isEmpty)
+        #expect(log.value == [.setRadarPaired(nil)])
     }
 
     // MARK: One pairing at a time
