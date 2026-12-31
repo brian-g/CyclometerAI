@@ -9,7 +9,7 @@ This skill encodes the real pattern already living in `Features/ActiveRide/Caden
 
 ## File placement
 
-Flat grouping: `Cyclometer/Cyclometer/Features/<Area>/<Name>Feature.swift` and `<Name>WidgetView.swift` (or `<Name>View.swift` for a non-widget screen) live side by side in the matching area folder (`ActiveRide/`, `Rides/`, `Routes/`, `Settings/`, `Onboarding/`). Inside `ActiveRide/`, a feature and its widget go in a capability subfolder — see `assets/TCA.md` §8. `PBXFileSystemSynchronizedRootGroup` is already configured in the `.xcodeproj` — any new `.swift` file under `Cyclometer/Cyclometer/` is picked up automatically. Never hand-edit the `.xcodeproj` file to add a source file.
+Flat grouping: `Cyclometer/Cyclometer/Features/<Area>/<Name>Feature.swift` and `<Name>WidgetView.swift` (or `<Name>View.swift` for a non-widget screen) live side by side in the matching area folder under `Features/`. Inside `ActiveRide/`, a feature and its widget go in a capability subfolder — see `assets/TCA.md` §8. `PBXFileSystemSynchronizedRootGroup` is already configured in the `.xcodeproj` — any new `.swift` file under `Cyclometer/Cyclometer/` is picked up automatically. Never hand-edit the `.xcodeproj` file to add a source file.
 
 ## Reducer
 
@@ -36,9 +36,9 @@ Parent `State` gets `var <name> = <Name>Feature.State()`; parent `Action` gets `
 
 ## View
 
-A widget view takes **primitive parameters**, never a `Store` — `CadenceWidget` takes `cadence: Int?`, `cadenceHistory: [Double]`, `averageCadence: Int`, `maxCadence: Int`, a `detail:` closure for its detail sheet, and `size: WidgetSize`. This keeps it independently previewable and snapshot-testable without a TCA harness.
+A widget view takes **plain value parameters**, never a `Store` — `CadenceWidget` takes `cadence: Int?`, `cadenceHistory: [WatermarkPoint]`, `watermarkWindow`, `averageCadence: Int`, `maxCadence: Int`, `zones`, a `detail:` closure for its detail sheet, and `size: WidgetSize`. This keeps it independently previewable and snapshot-testable without a TCA harness.
 
-The store is read by a separate `<Name>DashboardWidget` adapter beside the view (see `CadenceDashboardWidget.swift`): it conforms to `DashboardWidget` (`id`, `title`, `supportedSizes`, `category`), reads the fields off `store.<name>` and passes them down. A widget is placeable only once its adapter is listed in `DashboardWidgetCatalog.all` (`Features/ActiveRide/Dashboard/DashboardWidget.swift`). Never rename an existing `id` — saved layouts reference it.
+The store is read by a separate `<Name>DashboardWidget` adapter beside the view (see `CadenceDashboardWidget.swift`): it conforms to `DashboardWidget` (`id`, `title`, `supportedSizes`, `category`, plus `requiredSensor` if it needs a paired sensor and `gatedFeature` if it is locked while Free), reads the fields off `store.<name>` and passes them down. A widget is placeable only once its adapter is listed in `DashboardWidgetCatalog.all` (`Features/ActiveRide/Dashboard/DashboardWidget.swift`). Never rename an existing `id` — saved layouts reference it.
 
 Rules that apply to every widget view in this codebase:
 

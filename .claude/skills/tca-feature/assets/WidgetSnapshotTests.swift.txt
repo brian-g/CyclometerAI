@@ -42,21 +42,21 @@ final class <Name>WidgetSnapshotTests: XCTestCase {
     func testTwoByOneActive() {
         assertSnapshot(
             of: widget(size: .twoByOne),
-            as: .image(layout: canvas2x1)
+            as: .image(layout: canvas2x1, traits: .snapshot())
         )
     }
 
     func testTwoByOneNoSignal() {
         assertSnapshot(
             of: widget(value: nil, size: .twoByOne),
-            as: .image(layout: canvas2x1)
+            as: .image(layout: canvas2x1, traits: .snapshot())
         )
     }
 
     func testTwoByOneActiveDark() {
         assertSnapshot(
             of: widget(size: .twoByOne, scheme: .dark),
-            as: .image(layout: canvas2x1, traits: .init(userInterfaceStyle: .dark))
+            as: .image(layout: canvas2x1, traits: .snapshot(.dark))
         )
     }
 
@@ -65,21 +65,21 @@ final class <Name>WidgetSnapshotTests: XCTestCase {
     func testOneByOneActive() {
         assertSnapshot(
             of: widget(size: .oneByOne),
-            as: .image(layout: canvas1x1)
+            as: .image(layout: canvas1x1, traits: .snapshot())
         )
     }
 
     func testOneByOneNoSignal() {
         assertSnapshot(
             of: widget(value: nil, size: .oneByOne),
-            as: .image(layout: canvas1x1)
+            as: .image(layout: canvas1x1, traits: .snapshot())
         )
     }
 
     func testOneByOneNoSignalDark() {
         assertSnapshot(
             of: widget(value: nil, size: .oneByOne, scheme: .dark),
-            as: .image(layout: canvas1x1, traits: .init(userInterfaceStyle: .dark))
+            as: .image(layout: canvas1x1, traits: .snapshot(.dark))
         )
     }
 }
