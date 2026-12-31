@@ -20,8 +20,7 @@ actor EntitlementsModel {
         var displayPrice: @Sendable () async throws -> String
         /// The app's original purchase date, in production only: sandbox and Xcode builds report a
         /// fixed 2013 date, which would expire every tester and developer with rides on the spot.
-        /// Throws when the App Store can't be reached to say.
-        var originalPurchaseDate: @Sendable () async throws -> Date?
+        var originalPurchaseDate: @Sendable () async -> Date?
         var hasRideHistory: @Sendable () async -> Bool
         var trialStart: TrialStartStore
         /// The purchase date adopted when no start was stored (§3 "Fallback"). On this phone only and
@@ -54,9 +53,6 @@ actor EntitlementsModel {
     private var reads = 0
     /// The fallback is decided once a launch, before anything reads or writes a start (§3).
     private var fallback: Task<Void, Never>?
-    /// The rider has rides and no stored start, and the App Store couldn't give the purchase date. Decided
-    /// on a later change, such as the app coming forward, or the next launch.
-    private var isFallbackUndecided = false
     private var listener: Task<Void, Never>?
 
     init(sources: Sources) {
@@ -85,10 +81,6 @@ actor EntitlementsModel {
         case .refunded: hasUnlistedUnlock = false
         case .other: break
         }
-        if isFallbackUndecided {
-            isFallbackUndecided = false
-            fallback = nil
-        }
         await publish()
     }
 
@@ -110,9 +102,7 @@ actor EntitlementsModel {
     }
 
     func recordFirstRide(_ date: Date) async {
-        // Undecided, this ride isn't the first: a start written now would give an old install a fresh
-        // trial for good.
-        guard await trialStart() == nil, !isFallbackUndecided else { return }
+        guard await trialStart() == nil else { return }
         logger.info("trial started by the first ride")
         sources.trialStart.write(date)
         await publish()
@@ -205,18 +195,10 @@ actor EntitlementsModel {
         // History first: it's local and answers at launch, while the purchase date can wait on the
         // App Store. Read after it, a first ride saved meanwhile would count as history, and an old
         // install would adopt its purchase date over that ride's own trial.
-        guard await sources.hasRideHistory() else { return }
-        let originalPurchaseDate: Date?
-        do {
-            originalPurchaseDate = try await sources.originalPurchaseDate()
-        } catch {
-            logger.error("purchase date unavailable: \(error.localizedDescription, privacy: .public)")
-            isFallbackUndecided = true
-            return
-        }
+        let hasRideHistory = await sources.hasRideHistory()
         guard let start = TrialClock.fallbackStart(
-            originalPurchaseDate: originalPurchaseDate,
-            hasRideHistory: true,
+            originalPurchaseDate: await sources.originalPurchaseDate(),
+            hasRideHistory: hasRideHistory,
             now: sources.now(),
             calendar: sources.calendar
         ), storedStart() == nil else { return }
@@ -273,7 +255,7 @@ extension EntitlementsModel.Sources {
             },
             displayPrice: { try await lifetimeProduct().displayPrice },
             originalPurchaseDate: {
-                guard case .verified(let appTransaction) = try await AppTransaction.shared,
+                guard case .verified(let appTransaction)? = try? await AppTransaction.shared,
                       appTransaction.environment == .production
                 else { return nil }
                 return appTransaction.originalPurchaseDate
