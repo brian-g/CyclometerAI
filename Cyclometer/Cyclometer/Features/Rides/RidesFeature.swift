@@ -32,6 +32,13 @@ struct RidesFeature {
 
         var rides: [RideListSummary] = []
 
+        /// Where the list's date groups begin (#813), as of the last read, return to the app or
+        /// midnight. Nil until the first read.
+        var periods: RideListPeriods?
+
+        /// `rides` under their date headers. Derived, so deleting a group's last ride drops its header.
+        var sections: [RideListSection] { periods?.sections(of: rides) ?? [] }
+
         /// False until the first read comes back — same reason as
         /// `RoutesFeature.State.hasLoaded`: without it, the empty state briefly claims
         /// "No Rides Yet" on every launch before `.task`'s first read lands.
@@ -152,6 +159,10 @@ struct RidesFeature {
     enum Action: Equatable {
         case task
         case reloadRides
+        /// The app is in front again, maybe on a new day: the date groups follow (#813).
+        case appBecameActive
+        /// Midnight passed with the list open: the date groups follow, as the rows' dates do (#291).
+        case dayChanged
         case ridesResponse(Result<[RideListSummary], PersistenceFailure>)
         /// A Finish's ride has been finalized (#725), from `AppFeature`'s ride-end save: it is
         /// in the list now, and owed its map thumbnail.
@@ -208,6 +219,8 @@ struct RidesFeature {
 
     @Dependency(\.persistenceClient) var persistenceClient
     @Dependency(\.entitlements) var entitlements
+    @Dependency(\.date.now) var now
+    @Dependency(\.calendar) var calendar
 
     private enum CancelID { case reload, capture }
 
@@ -227,6 +240,13 @@ struct RidesFeature {
                 state.hasLoaded = true
                 let deleting = state.deletingRideIds
                 state.rides = rides.filter { !deleting.contains($0.id) }
+                state.periods = RideListPeriods(now: now, calendar: calendar)
+                return .none
+
+            case .appBecameActive, .dayChanged:
+                // Before the first read there is nothing to group, and that read sets it.
+                guard state.periods != nil else { return .none }
+                state.periods = RideListPeriods(now: now, calendar: calendar)
                 return .none
 
             case .ridesResponse(.failure):

@@ -32,6 +32,13 @@ final class RidesSnapshotTests: XCTestCase {
     /// comes out the same wherever the suite runs.
     private static let now = localDate(2026, 9, 23, 12, 0)
 
+    /// Weeks from Sunday, whatever the simulator's region says.
+    private static let calendar: Calendar = {
+        var calendar = Calendar.current
+        calendar.firstWeekday = 1
+        return calendar
+    }()
+
     private static func localDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
     }
@@ -60,7 +67,7 @@ final class RidesSnapshotTests: XCTestCase {
         }
     }
 
-    /// One of each date form, and the row's two edge cases: no thumbnail (a ride from before
+    /// One of each date form and date group (#813), and the row's two edge cases: no thumbnail (a ride from before
     /// #177, or with no GPS track) and no title yet (#249's rename field hasn't shipped).
     private static let rides: [RideListSummary] = [
         RideListSummary(id: UUID(), title: "All Around the Bush", startedAt: localDate(2026, 9, 23, 7, 45),
@@ -69,6 +76,10 @@ final class RidesSnapshotTests: XCTestCase {
                         distanceMeters: 36_050, durationSeconds: 4_712),
         RideListSummary(id: UUID(), title: "", startedAt: localDate(2026, 9, 20, 9, 10),
                         distanceMeters: 8_047, durationSeconds: 1_260),
+        RideListSummary(id: UUID(), title: "Lakeshore", startedAt: localDate(2026, 9, 15, 17, 20),
+                        distanceMeters: 28_970, durationSeconds: 3_905),
+        RideListSummary(id: UUID(), title: "Farm roads", startedAt: localDate(2026, 9, 5, 8, 15),
+                        distanceMeters: 45_060, durationSeconds: 6_130),
         RideListSummary(id: UUID(), title: "Door County Century Weekend Ride", startedAt: localDate(2025, 8, 30, 6, 30),
                         distanceMeters: 161_000, durationSeconds: 21_845)
     ]
@@ -107,6 +118,7 @@ final class RidesSnapshotTests: XCTestCase {
             // Seeded like the list: the rows' own reads are effects, never awaited here.
             state.thumbnails = Self.thumbnails.filter { id, _ in rides.contains { $0.id == id } }
             state.hasLoaded = true
+            state.periods = RideListPeriods(now: Self.now, calendar: Self.calendar)
             if let trialDaysLeft {
                 @Shared(.entitlement) var entitlement
                 $entitlement.withLock { $0 = .trial(daysRemaining: trialDaysLeft) }
@@ -117,6 +129,8 @@ final class RidesSnapshotTests: XCTestCase {
             } withDependencies: {
                 $0.persistenceClient = .mock(rides: rides)
                 $0.entitlements = .mock(.unlocked)
+                $0.date = .constant(Self.now)
+                $0.calendar = Self.calendar
                 $0.defaultFileStorage = storage
             }
         }

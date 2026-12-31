@@ -5547,3 +5547,21 @@ captures; Sketch adds frames and captions.
       (light), is off by at most 2 of 255 and passes when rerun (#666 likely). No reference changed
 - [ ] PR, merged with a **merge commit**: #824 was squashed, so `feat/monetization-main` has `main`'s changes but not its
       history. This branch carries the real merge
+
+---
+
+## #813: Rides list grouped by date (2026-12-30)
+
+- [x] `RideListSections.swift`: period boundaries from `RidePeriod`, sections derived from the flat list
+- [x] `RidesFeature`: `periods` set by each read, and again on `appBecameActive` from `AppFeature`
+- [x] `RidesView`: a `Section` per group
+- [x] UX.md §S14, TCA.md §8
+- [x] Tests written: `RideListSectionsTests`, `RidesFeatureTests`, `AppFeatureTests`, snapshot fixture
+- [x] No line under a group's last ride (Brian)
+- [x] Brian approved the look
+- [x] Re-recorded `populated` and `tracks-unavailable`; `empty` and `history-unavailable` unchanged
+- [x] Full suite: 3,414 passed, 0 failed, 9 skipped, 12 expected failures (parameterised tests counted once)
+- [ ] VoiceOver reads the headers as headings: expected from the system header, not checked
+- [x] After this reaches `feat/monetization-main`: re-record `trial-banner` there. Full suite after the merge: 4,454
+      passed, 10 skipped, 12 expected failures; the only failure was `trial-banner`, which passes re-recorded
+- [x] Review: a list left open past midnight kept the old day's groups under rows that had moved on. `dayChanged` regroups it

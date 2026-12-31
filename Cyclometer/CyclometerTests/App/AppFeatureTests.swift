@@ -37,12 +37,29 @@ struct AppFeatureTests {
         let store = TestStore(initialState: AppFeature.State()) {
             AppFeature()
         } withDependencies: {
+            $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.persistenceClient = .mock()
         }
         store.exhaustivity = .off
 
         await store.send(.routes(.delegate(.rideEdited)))
         await store.receive(\.rides.reloadRides)
+    }
+
+    /// The Rides list's date groups follow a day that changed while the app was away (#813).
+    @Test("returning to the foreground tells the Rides tab")
+    func activeReachesRides() async {
+        let store = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.persistenceClient = .mock()
+        }
+        store.exhaustivity = .off
+
+        await store.send(.scenePhaseChanged(.active))
+        await store.receive(\.rides.appBecameActive)
     }
 
     /// Tapping the accessory re-presents the full-screen dashboard.
@@ -233,6 +250,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleCSCClient = .testValue
             $0.bleCSCClient.setWheelCircumference = { mm in pushedMM.withValue { $0.append(mm) } }
@@ -269,6 +287,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleCSCClient = .testValue
             $0.variaRadarClient = .testValue
@@ -302,6 +321,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleCSCClient = .testValue
             $0.variaRadarClient = .testValue
@@ -424,6 +444,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(fixedDate)
+            $0.calendar = Calendar(identifier: .gregorian)
             // No marker, so closed out with no export and no workout owed (#606).
             $0.persistenceClient = .mock(onFinalizeRideWithoutWorkout: { finalized.setValue(($0, $1, $2)) })
         }
@@ -458,6 +479,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 2_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.persistenceClient = .mock(
                 onFinalizeRide: { id, _, _, _, _ in finalized.withValue { $0.append(id) } },
                 onFinalizeRideWithoutWorkout: { id, _, _ in finalized.withValue { $0.append(id) } }
@@ -528,6 +550,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 2_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.rideEndIntentClient = rideEndIntent
             var client = PersistenceClient.mock(
                 onFinalizeRide: { id, endedAt, summary, url, healthWorkout in
@@ -590,6 +613,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 2_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.rideEndIntentClient = .inMemory(initial: marker)
             $0.persistenceClient = .mock(onFinalizeRide: { _, _, summary, _, _ in
                 finalizedSummaries.withValue { $0.append(summary) }
@@ -627,6 +651,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(relaunch)
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.rideEndIntentClient = rideEndIntent
             var client = PersistenceClient.mock()
             client.finalizeRide = { id, endedAt, summary, url, _ in
@@ -678,6 +703,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 2_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.rideEndIntentClient = rideEndIntent
             var client = PersistenceClient.mock()
             client.finalizeRide = { _, _, _, _, _ in
@@ -714,6 +740,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 2_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.rideEndIntentClient = rideEndIntent
             $0.persistenceClient = .mock(onFinalizeRide: { _, _, _, _, _ in rideEndIntent.save(newRidesMarker) })
         }
@@ -740,6 +767,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleCSCClient = .testValue
             $0.bleHRClient = .testValue
@@ -800,6 +828,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleHRClient = .testValue
             $0.variaRadarClient = .testValue
@@ -854,6 +883,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = TestClock()
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleHRClient = .testValue
             $0.variaRadarClient = .testValue
@@ -907,6 +937,7 @@ struct AppFeatureTests {
         } withDependencies: {
             $0.continuousClock = testClock
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             $0.uuid = .incrementing
             $0.bleHRClient = .testValue
             $0.variaRadarClient = .testValue
@@ -999,6 +1030,7 @@ struct AppFeatureTests {
             AppFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+            $0.calendar = Calendar(identifier: .gregorian)
             var client = PersistenceClient.mock(
                 trackPoints: [orphan.rideId: track],
                 rideIdsMissingMapThumbnail: [orphan.rideId],

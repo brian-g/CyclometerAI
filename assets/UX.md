@@ -2,6 +2,7 @@
 **Version:** 0.8.2  
 **Date:** 2026-11-23
 
+**Updated:** 2026-12-30 — §S14 Date Groups (#813): the list is grouped under This Week, Last Week, Earlier This Month and month headers.  
 **Updated:** 2026-12-29 — An unlock finishes the tap that opened the paywall (#814): the rule is in §S23, and §S07, §S08, §S10, §S12.1, §S14 and §S15 say what each finishes.  
 **Updated:** 2026-12-28 — Radar and weather while Free (#792): §W7 and §W10 show locks, and no radar alert fires. §S05.1 and §S20 show one locked Weather row, §S08 doesn't list Weather, and §S15 keeps recorded weather. The radar's row in §S05.1 and the Sensors sheet is locked. No WeatherKit call is made. On §S11 and §S02, an unlock from Pair now finishes the pairing.  
 **Updated:** 2026-12-28 — Dashboard pages while Free (#791): §S05 "Obscured pages" is new; §S07's Add and §S08's Empty page open the paywall.  
@@ -1577,6 +1578,21 @@ after the zones (Zones since #714), which Design.sketch predates, and before Abo
 ### Trial Banner (#789)
 - Days 19–28 of the trial, pinned under the title, over the empty state too: "Trial ends in 10 days — Unlock for $9.99", the App Store's price. Until it loads, or offline, "… — Unlock Acme Ride". `subheadline` semibold in `textPrimary` (brand green is under AA at this size) on `bgSecondary`
 - A tap opens the paywall (§S23). The × puts it away for good. Gone once unlocked. No Sketch frame: this section is the record
+
+### Date Groups (#813)
+No Sketch frame: this section is the record.
+
+- Each ride is under the first header that matches when it started:
+  1. **This Week**: the current calendar week
+  2. **Last Week**: the previous calendar week, even where it falls in the previous month
+  3. **Earlier This Month**: the rest of the current month
+  4. **The month's name**: "November" in the current year, "December 2025" for a prior one
+- Groups, and the rides in them, are newest first. A group with no rides has no header
+- Weeks start on the day the rider's region sets, and are the weeks Siri's ride totals count (`RidePeriod`)
+- Headers use the system's plain-list style and stick to the top while their rides scroll. VoiceOver reads them as headings
+- Lines divide the rides within a group. There is none under a group's last ride
+- The groups are worked out again each time the list loads, when the app returns to the foreground, and at midnight while the list is open
+- The "Ride Tracks Unavailable" notice stays above the first header
 
 ### Per-Row Content
 - Map thumbnail (56×56pt, rounded corners). A static image captured once after the ride ends, or at the next launch if that capture failed (#177), never a live map per row, which would be a performance issue: the recorded track in `brMapTravelPath` over a muted map with points of interest hidden, stored on the ride in light and dark. It is framed so the track fills the square, with its stroke 3pt from the edge on the longer axis (#280). A ride that barely moved is shown at least 200 m across. Place and road names can't be switched off in MapKit's standard style, so a few may show. A ride recorded before #177, or with no GPS track, shows a placeholder.

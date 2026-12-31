@@ -38,6 +38,11 @@ struct RidesView: View {
         }
         .navigationTitle("Rides")
         .task { store.send(.task) }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged) {
+                store.send(.dayChanged)
+            }
+        }
         .sheet(item: $store.scope(state: \.paywall, action: \.paywall), onDismiss: {
             store.send(.paywallClosed)
         }) { paywall in
@@ -54,38 +59,50 @@ struct RidesView: View {
                     store.send(.resetStoreButtonTapped)
                 }
             }
-            ForEach(store.rides) { ride in
-                NavigationLink(value: ride.id) {
-                    RideRow(ride: ride, thumbnail: store.thumbnails[ride.id],
-                            unitSystem: store.unitSystem, now: now)
-                }
-                .onAppear { store.send(.rowAppeared(ride.id)) }
-                // Leading Sync (#632), for a failed upload or a ride never sent. §S14's Make
-                // Route waits on a route-from-ride model (#248).
-                .swipeActions(edge: .leading) {
-                    if store.state.offersSync(ride) {
-                        Button {
-                            store.send(.syncSwiped(ride.id))
-                        } label: {
-                            Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .tint(Color.cyInfo)
+            if let periods = store.periods {
+                ForEach(store.sections) { section in
+                    Section {
+                        ForEach(section.rides, content: row)
+                    } header: {
+                        Text(periods.title(of: section.id))
                     }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        deleteRide(ride.id)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    // `role: .destructive` alone is not enough: the app-wide `.tint` wins
-                    // over the role inside a swipe action, so Delete rendered in the brand
-                    // green.
-                    .tint(Color.cyDestructive)
+                    // No line under a group's last row: the next header already divides them.
+                    .listSectionSeparator(.hidden, edges: .bottom)
                 }
             }
         }
         .listStyle(.plain)
+    }
+
+    private func row(_ ride: RideListSummary) -> some View {
+        NavigationLink(value: ride.id) {
+            RideRow(ride: ride, thumbnail: store.thumbnails[ride.id],
+                    unitSystem: store.unitSystem, now: now)
+        }
+        .onAppear { store.send(.rowAppeared(ride.id)) }
+        // Leading Sync (#632), for a failed upload or a ride never sent. §S14's Make
+        // Route waits on a route-from-ride model (#248).
+        .swipeActions(edge: .leading) {
+            if store.state.offersSync(ride) {
+                Button {
+                    store.send(.syncSwiped(ride.id))
+                } label: {
+                    Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .tint(Color.cyInfo)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                deleteRide(ride.id)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            // `role: .destructive` alone is not enough: the app-wide `.tint` wins
+            // over the role inside a swipe action, so Delete rendered in the brand
+            // green.
+            .tint(Color.cyDestructive)
+        }
     }
 
     private var emptyRides: some View {
@@ -277,7 +294,13 @@ struct ElevationPoint: Identifiable, Equatable {
         RideListSummary(id: UUID(), title: "River Loop", startedAt: .now.addingTimeInterval(-86_400),
                         distanceMeters: 36_050, durationSeconds: 4_712),
         RideListSummary(id: UUID(), title: "Summit Climb", startedAt: .now.addingTimeInterval(-3 * 86_400),
-                        distanceMeters: 51_200, durationSeconds: 7_865)
+                        distanceMeters: 51_200, durationSeconds: 7_865),
+        RideListSummary(id: UUID(), title: "Lakeshore", startedAt: .now.addingTimeInterval(-8 * 86_400),
+                        distanceMeters: 28_970, durationSeconds: 3_905),
+        RideListSummary(id: UUID(), title: "Farm Roads", startedAt: .now.addingTimeInterval(-9 * 86_400),
+                        distanceMeters: 45_060, durationSeconds: 6_130),
+        RideListSummary(id: UUID(), title: "Century", startedAt: .now.addingTimeInterval(-60 * 86_400),
+                        distanceMeters: 161_000, durationSeconds: 21_845)
     ]
     // Seeded through the client, not `RidesFeature.State(rides:)` directly: the view's
     // own `.task` fires regardless and would otherwise reload through an unmocked
