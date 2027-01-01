@@ -631,7 +631,7 @@ actor RidePersistenceActor {
     }
 
     private static func listSummary(_ ride: Ride) -> RideListSummary {
-        // With no moving second the stored speeds are a 0 nobody rode (`RideStats.averageSpeed`).
+        // With no moving second the stored average is a 0 nobody rode (`RideStats.averageSpeed`).
         let hasSpeed = ride.speedSampleCount > 0
         let isOnStravaRoute = ride.routeId.map(StravaConfig.isRouteUUID) ?? false
         return RideListSummary(
@@ -644,7 +644,8 @@ actor RidePersistenceActor {
             ascentMeters: ride.ascentMeters,
             descentMeters: ride.descentMeters,
             averageSpeedMPS: hasSpeed ? ride.averageSpeedMPS : nil,
-            maxSpeedMPS: hasSpeed ? ride.maxSpeedMPS : nil,
+            // 0 on a ride that moved, too, when `MaxSpeedGate` refused every reading: S15 dashes it.
+            maxSpeedMPS: ride.maxSpeedMPS > 0 ? ride.maxSpeedMPS : nil,
             averageCadenceRPM: ride.averageCadenceRPM,
             maxCadenceRPM: ride.maxCadenceRPM,
             vehiclePassCount: ride.vehiclePassCount,

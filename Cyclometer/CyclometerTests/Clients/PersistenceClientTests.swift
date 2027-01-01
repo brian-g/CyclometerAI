@@ -1215,6 +1215,21 @@ struct PersistenceClientTests {
         #expect(try await client.fetchRideStats(id).routeName == "From Strava")
     }
 
+    @Test("A ride that moved with no trusted max has an average speed and no max, not 0")
+    func rideSummaryWithoutTrustedMaxSpeed() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let id = UUID()
+        try await client.createRide(id, Date(), nil)
+        var update = RideSummaryUpdate(rideId: id, durationSeconds: 600, distanceMeters: 3_600,
+                                       averageSpeedMPS: 6, maxSpeedMPS: 0)
+        update.speedSampleCount = 600
+        try await client.finalizeRide(id, Date(), update, nil, .none)
+
+        let ride = try #require(try await client.fetchRideSummary(id))
+        #expect(ride.averageSpeedMPS == 6)
+        #expect(ride.maxSpeedMPS == nil)
+    }
+
     // MARK: - Rename (#249, for S10)
 
     @Test("renameRide stores the title, and the Rides list reads it back")

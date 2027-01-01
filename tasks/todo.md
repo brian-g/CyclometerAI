@@ -5575,4 +5575,5 @@ captures; Sketch adds frames and captions.
 - [x] PRD §8.11, §8.12 OQ-S6, §12
 - [x] Tests written: `RideEntityQueryTests`, `PersistenceClientTests`, `SpotlightIndexingTests`
 - [x] Brian checked it on device
-- [x] Full suite: 4,457 passed, 0 failed, 9 skipped, 12 expected failures
+- [x] Full suite: 4,458 passed, 0 failed, 9 skipped, 12 expected failures
+- [x] Review: Max Speed was 0, not nil, on a ride whose every max reading was refused. Fixed, with a test

@@ -23,6 +23,7 @@ struct RideListSummary: Sendable, Equatable, Identifiable {
     var descentMeters: Double? = nil
     /// Nil for a ride with no moving second, as S15 leaves its speed out.
     var averageSpeedMPS: Double? = nil
+    /// Nil too when no reading was good enough to be a max (`MaxSpeedGate`), as S15 dashes it.
     var maxSpeedMPS: Double? = nil
     /// Nil with no cadence sensor.
     var averageCadenceRPM: Int? = nil
