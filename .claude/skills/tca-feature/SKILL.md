@@ -38,7 +38,7 @@ Parent `State` gets `var <name> = <Name>Feature.State()`; parent `Action` gets `
 
 A widget view takes **plain value parameters**, never a `Store` — `CadenceWidget` takes `cadence: Int?`, `cadenceHistory: [WatermarkPoint]`, `watermarkWindow`, `averageCadence: Int`, `maxCadence: Int`, `zones`, a `detail:` closure for its detail sheet, and `size: WidgetSize`. This keeps it independently previewable and snapshot-testable without a TCA harness.
 
-The store is read by a separate `<Name>DashboardWidget` adapter beside the view (see `CadenceDashboardWidget.swift`): it conforms to `DashboardWidget` (`id`, `title`, `supportedSizes`, `category`, plus `requiredSensor` if it needs a paired sensor and `gatedFeature` if it is locked while Free), reads the fields off `store.<name>` and passes them down. A widget is placeable only once its adapter is listed in `DashboardWidgetCatalog.all` (`Features/ActiveRide/Dashboard/DashboardWidget.swift`). Never rename an existing `id` — saved layouts reference it.
+The store is read by a separate `<Name>DashboardWidget` adapter beside the view (see `CadenceDashboardWidget.swift`): it conforms to `DashboardWidget` (`id`, `title`, `supportedSizes`, `category`, plus `requiredSensor` if it needs a paired sensor and `gatedFeature` if it is locked while Free), reads the fields off `store.<name>` and passes them down. `gatedFeature` only keeps a locked widget out of S08's picker; one already on a page is the adapter's job, so its `body` must draw `LockedWidget` when `store.hasFullAccess` is false (see `WeatherDashboardWidget.swift`). A widget is placeable only once its adapter is listed in `DashboardWidgetCatalog.all` (`Features/ActiveRide/Dashboard/DashboardWidget.swift`). Never rename an existing `id` — saved layouts reference it.
 
 Rules that apply to every widget view in this codebase:
 
@@ -59,7 +59,7 @@ Two files, mirroring `CadenceFeatureTests.swift` and `CadenceWidgetSnapshotTests
 - Fixed-size canvas matching the widget's actual grid slot in points (e.g. 393×96 for a 2×1 row, 196×96 for a 1×1). Look up the real slot size from a sibling widget at the same `WidgetSize` rather than guessing.
 - One case per (size × active/no-signal × light/dark) combination that's visually distinct — not every permutation needs its own case if e.g. no-signal renders identically in light and dark.
 - **Never** snapshot against ambient environment values (`.accentColor`, `.primary` where the token matters) — pass the explicit `cy*` token, or the reference silently encodes whatever the host bundle resolved at record time.
-- These suites are recorded against a local simulator and are **skipped in CI** (`.github/workflows/tests.yml` has a skip-list) — add the new suite's name there, and always look at the recorded PNG after recording (not just "it passed on the second run") — a blank/solid-color reference is a test that can never fail again.
+- These suites are recorded against a local simulator, and CI skips only the ones named in the `-skip-testing` list in `.github/workflows/tests.yml`. Decide whether CI should run the new suite, and if not, add its name there; glass or key-window suites always go on the list. Always look at the recorded PNG after recording (not just "it passed on the second run") — a blank/solid-color reference is a test that can never fail again.
 
 ## Verification
 

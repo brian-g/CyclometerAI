@@ -4,8 +4,9 @@
 //
 // Fill in <Name>/<Area> placeholders and the real grid slot dimensions —
 // look these up from a sibling widget at the same WidgetSize rather than
-// guessing. Add this suite's name to the CI skip-list in
-// .github/workflows/tests.yml (these are recorded against a local simulator).
+// guessing. Decide whether CI runs this suite; if not, add its name to the
+// -skip-testing list in .github/workflows/tests.yml (the references are recorded
+// against a local simulator).
 
 import XCTest
 import SnapshotTesting
