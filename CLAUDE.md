@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**CyclometerAI** is a premium iOS cycling app (SwiftUI/Swift) designed as a modern bicycle computer. Implementation is **underway**: a buildable Xcode project and TCA app source live under `Cyclometer/`, alongside the design specs, assets, and documentation. Work is milestone-driven (see GitHub issues/milestones); the codebase is the source of truth for what is actually built — treat the "Planned Architecture" below as the design intent, which the current tree may not yet fully match.
+**CyclometerAI** is a premium iOS cycling app (SwiftUI/Swift) designed as a modern bicycle computer. Implementation is **underway**: a buildable Xcode project and TCA app source live under `Cyclometer/`, alongside the design specs, assets, and documentation. Work is milestone-driven (see GitHub issues/milestones); the codebase is the source of truth for what is actually built.
 
 ## Specs
 
@@ -23,7 +23,7 @@ All manual design assets live under `assets/design/`. When implementing UI, alwa
 
 > **Color token rule:** Use the semantic color tokens in Swift, never a hardcoded hex value. `assets/design/colors.md` is the canonical source for token names and hex values: check it before adding or changing a token. The Swift token file is `Cyclometer/Cyclometer/UI/DesignSystem/Color+Cyclometer.swift`, backed by asset-catalog color sets in `Cyclometer/Cyclometer/Assets.xcassets/colors/`. **In code the tokens are `cy`-prefixed** (e.g. `Color.cyPrimary`, `cyHRZone3`, `cyRatingBad`); the `br`-prefixed names used in the UX/design specs map 1:1 to these `cy` tokens (`brPrimary` → `cyPrimary`).
 
-## Planned Architecture (from PRD.md)
+## Architecture
 
 **Platform:** iOS 27+, iPhone only. No iPad, no Mac Catalyst.
 
