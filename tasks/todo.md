@@ -5565,3 +5565,14 @@ captures; Sketch adds frames and captions.
 - [x] After this reaches `feat/monetization-main`: re-record `trial-banner` there. Full suite after the merge: 4,454
       passed, 10 skipped, 12 expected failures; the only failure was `trial-banner`, which passes re-recorded
 - [x] Review: a list left open past midnight kept the old day's groups under rows that had moved on. `dayChanged` regroups it
+
+---
+
+## #818: Ride stats on `RideEntity` (2027-01-01)
+
+- [x] `RideListSummary`, `listSummary`, `RideEntity`: eight new values, nil when not recorded
+- [x] `saveRideFinishStats` reindexes the ride
+- [x] PRD §8.11, §8.12 OQ-S6, §12
+- [x] Tests written: `RideEntityQueryTests`, `PersistenceClientTests`, `SpotlightIndexingTests`
+- [x] Brian checked it on device
+- [x] Full suite: 4,457 passed, 0 failed, 9 skipped, 12 expected failures

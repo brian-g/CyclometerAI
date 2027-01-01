@@ -74,6 +74,7 @@
 | 0.6.44 | 2026-12-13 | Brian / Claude | Live Activity on Apple Watch (#712). §8.10: the activity declares the `.small` family, so the Watch Smart Stack shows the Lock Screen's content in two rows (status mark and speed, then elapsed time and distance) instead of the island's compact views. CarPlay draws the same family, so it changes too (Brian: accepted); the Mac menu bar keeps the island's views. A Watch that isn't receiving updates (`isActivityUpdateReduced`) dims the values, as stale does. UX.md §S22. |
 | 0.6.43 | 2026-12-12 | Brian / Claude | Duplicate route imports (#721). §8.6 and §8.11: a file with a saved route's name and a point count within 2% of it asks Overwrite or Cancel, from S19, Files and Shortcuts. Overwrite keeps the saved route's identity, so its rides stay linked (Brian). UX.md §S19. |
 | 0.6.48 | 2026-12-27 | Brian / Claude | Strava uploads. §8.12: a ride on a trainer is sent with `trainer=1`, detected from the wheel sensor and GPS; a ride Strava's disconnected account can't take stays queued and the rider is told, rather than failing silently. UX.md §S10, §S15. |
+| 0.6.49 | 2027-01-01 | Brian / Claude | Ride stats for Siri and Shortcuts (#818). §8.11: `RideEntity` gains elevation gain and loss, speed, cadence, route name and vehicle passes, each missing when not recorded; a ride is indexed again when its finish stats are backfilled. §12 Privacy lists them. OQ-S6: a Strava route's name is left out until the app review answers. |
 
 ---
 
@@ -977,14 +978,14 @@ Riding controls come first. Queries, export and Spotlight are built on the same 
 
 | Entity | Display | Query |
 |---|---|---|
-| `RideEntity` | Title, date, distance, duration (from `RideListSummary`) | By id; suggested = 10 most recent; string search on title; `EntityPropertyQuery` on start date for Shortcuts' "Find Rides", which is also how a shortcut picks a ride by day to export |
+| `RideEntity` | Title, date, distance, duration (from `RideListSummary`). Also, as values for Siri and Shortcuts (#818): elevation gain and loss, average and max speed, average and max cadence, route name, vehicle passes. Each is missing, never 0, when the ride didn't record it: no altitude, no moving second, no cadence sensor, no radar. Route is also missing for a ride on a Strava route (§8.12, OQ-S6). Heart rate and calories are not exposed | By id; suggested = 10 most recent; string search on title; `EntityPropertyQuery` on start date for Shortcuts' "Find Rides", which is also how a shortcut picks a ride by day to export |
 | `RouteEntity` | Name, distance, elevation gain (from `RouteSummary`) | By id; suggested = all routes, most recently imported first; string search on name |
 
 Both read through `PersistenceClient` (`fetchRides`, `fetchRoutes`, `fetchRouteSummary`). Neither copies data out of the store: an entity is a view of a row, resolved by id each time.
 
 Both conform to `IndexedEntity` so iOS can index them in Spotlight. Only finished rides are indexed; a ride in progress is not. A deleted ride or route is removed from the index in the same step that deletes it, and a store reset (#206) rebuilds the index from the new stores.
 
-The index is the app's own named one, kept from `PersistenceClient`'s live layer rather than by the screens that write: a ride is finished, renamed and deleted from several places, and a writer added later is covered without knowing the index exists. Each update reads its row again and writes what it read, one update at a time, so the index always ends on what the store holds. It is rebuilt at launch, after a store reset, and when the system asks for a reindex. A launch with history on its stand-in (#206) indexes what the stand-in holds, so earlier rides leave Spotlight until the store opens again: Spotlight lists only what the app can open. A result's subtitle keeps the units it was indexed in until the next launch.
+The index is the app's own named one, kept from `PersistenceClient`'s live layer rather than by the screens that write: a ride is finished, renamed and deleted from several places, and a writer added later is covered without knowing the index exists. A ride is also indexed again when its finish stats are worked out after the finish (#818). Each update reads its row again and writes what it read, one update at a time, so the index always ends on what the store holds. It is rebuilt at launch, after a store reset, and when the system asks for a reindex. A launch with history on its stand-in (#206) indexes what the stand-in holds, so earlier rides leave Spotlight until the store opens again: Spotlight lists only what the app can open. A result's subtitle keeps the units it was indexed in until the next launch.
 
 Strava routes are not entities. Strava's API Policy forbids putting its data in a search index (§8.12), so `RouteEntity` covers library routes only.
 
@@ -1232,7 +1233,8 @@ one (`Bike.stravaGearID`). Uploads can't name gear, so once the upload has an `a
   aggregate analytics, so the reading here is no; confirm in the app review (#288)
 - OQ-S6: Is a Strava route's name, kept on a ride that followed it (`Ride.routeName` and the default title), Strava
   data? The reading here is no: the title is the rider's, accepted or edited in S10, and the name is part of the ride
-  Cyclometer recorded. Confirm in the app review (#288); DataModel.md OQDM11
+  Cyclometer recorded. Confirm in the app review (#288); DataModel.md OQDM11. Until then `RideEntity` leaves Route
+  empty for such a ride (#818)
 
 **Acceptance criteria:**
 
@@ -1551,7 +1553,7 @@ All three tabs are functional in MVP. The Routes tab (S19, S20) came into MVP wi
 - Directions to a route's start (#736): S20's Directions to Start opens the rider's maps app with the route's first point as the destination. The app sends nothing itself; the maps app does what it does with that point. Only when the rider taps, a Strava route's too (§8.12)
 - Route narrative (#203): written by Apple's on-device model (`FoundationModels`) from the route's computed terrain. Nothing is sent off the device
 - Weather narrative (#651): written by the same on-device model from the weather S15 and S20 already show. Nothing is sent off the device, and nothing new is asked of WeatherKit
-- App Intents (§8.11): ride titles, dates, distances and route names are indexed in Spotlight's on-device index. Siri and Shortcuts read them through the app's intents. Nothing is sent to a server by the app. Strava routes are not indexed (§8.12)
+- App Intents (§8.11): ride titles, dates, distances and route names are indexed in Spotlight's on-device index. A ride's elevation, speed, cadence, vehicle passes and route name go with it (#818). Siri and Shortcuts read them through the app's intents. Heart rate and calories are not exposed. Nothing is sent to a server by the app. Strava routes are not indexed (§8.12)
 - Strava token service (#625, Phase 2, §8.12): connecting Strava sends the authorization code, and afterwards the refresh token (to refresh) or a token (to disconnect), to Cyclometer's token service at `acmeapps.xyz`. The service adds the app's client secret and forwards each to Strava. It sees the code, the tokens and Strava's answer (which includes the athlete's public profile) in transit, and stores and logs none of them. Strava's deauthorization webhook reaches the same service and is acknowledged without being stored. Nothing is sent until the rider connects Strava
 - BLE device identifiers: not transmitted externally
 - No analytics or crash reporting without explicit user consent

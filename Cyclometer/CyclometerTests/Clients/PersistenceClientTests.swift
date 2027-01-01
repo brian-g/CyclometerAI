@@ -1162,6 +1162,59 @@ struct PersistenceClientTests {
         #expect(try await client.fetchRideStats(closedOut).isFinishStatsOwed == false)
     }
 
+    // MARK: - Ride summary stats (#818, for RideEntity)
+
+    @Test("fetchRides and fetchRideSummary carry the stored stats, elevation as S15 reads it")
+    func rideSummaryCarriesStats() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let id = UUID()
+        try await client.createRide(id, Date(), RouteReference(id: UUID(), name: "River Loop"))
+        var update = RideSummaryUpdate(rideId: id, durationSeconds: 3_600, distanceMeters: 25_200,
+                                       averageSpeedMPS: 7, maxSpeedMPS: 12)
+        update.speedSampleCount = 3_600
+        update.averageCadenceRPM = 88
+        update.maxCadenceRPM = 112
+        update.vehiclePassCount = 0
+        update.finish = RideFinishStats(ascentMeters: 412, descentMeters: 398, activeKilocalories: nil)
+        try await client.finalizeRide(id, Date(), update, nil, .none)
+
+        let ride = try #require(try await client.fetchRideSummary(id))
+        #expect(try await client.fetchRides() == [ride])
+        let stats = try await client.fetchRideStats(id)
+        #expect(ride.ascentMeters == 412)
+        #expect(ride.ascentMeters == stats.ascentMeters)
+        #expect(ride.descentMeters == 398)
+        #expect(ride.descentMeters == stats.descentMeters)
+        #expect(ride.averageSpeedMPS == 7)
+        #expect(ride.maxSpeedMPS == 12)
+        #expect(ride.averageCadenceRPM == 88)
+        #expect(ride.maxCadenceRPM == 112)
+        // A radar that saw no vehicle: 0, not "no radar".
+        #expect(ride.vehiclePassCount == 0)
+        #expect(ride.routeName == "River Loop")
+    }
+
+    @Test("A ride that never moved and recorded nothing has no stats in its summary, and a Strava route no name")
+    func rideSummaryLeavesOutMissingStats() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let id = UUID()
+        try await client.createRide(id, Date(), RouteReference(id: StravaConfig.routeUUID("1"), name: "From Strava"))
+        try await client.finalizeRide(id, Date(), RideSummaryUpdate(
+            rideId: id, durationSeconds: 60, distanceMeters: 0, averageSpeedMPS: 0, maxSpeedMPS: 0
+        ), nil, .none)
+
+        let ride = try #require(try await client.fetchRideSummary(id))
+        #expect(ride.ascentMeters == nil)
+        #expect(ride.descentMeters == nil)
+        #expect(ride.averageSpeedMPS == nil)
+        #expect(ride.maxSpeedMPS == nil)
+        #expect(ride.averageCadenceRPM == nil)
+        #expect(ride.maxCadenceRPM == nil)
+        #expect(ride.vehiclePassCount == nil)
+        #expect(ride.routeName == nil)
+        #expect(try await client.fetchRideStats(id).routeName == "From Strava")
+    }
+
     // MARK: - Rename (#249, for S10)
 
     @Test("renameRide stores the title, and the Rides list reads it back")

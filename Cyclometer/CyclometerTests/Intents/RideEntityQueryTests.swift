@@ -71,6 +71,42 @@ struct RideEntityQueryTests {
         #expect(ride.duration == Measurement(value: 3_600, unit: .seconds))
     }
 
+    @Test("The entity carries the ride's stats in their units (#818)")
+    func entityStats() async throws {
+        var ridden = Self.rides[0]
+        ridden.ascentMeters = 412
+        ridden.descentMeters = 398
+        ridden.averageSpeedMPS = 7.2
+        ridden.maxSpeedMPS = 12.4
+        ridden.averageCadenceRPM = 88
+        ridden.maxCadenceRPM = 112
+        ridden.vehiclePassCount = 14
+        ridden.routeName = "River Loop"
+
+        let ride = try #require(try await query(rides: [ridden]) { try await $0.entities(for: [ridden.id]) }.first)
+        #expect(ride.elevationGain == Measurement(value: 412, unit: .meters))
+        #expect(ride.elevationLoss == Measurement(value: 398, unit: .meters))
+        #expect(ride.averageSpeed == Measurement(value: 7.2, unit: .metersPerSecond))
+        #expect(ride.maxSpeed == Measurement(value: 12.4, unit: .metersPerSecond))
+        #expect(ride.averageCadence == 88)
+        #expect(ride.maxCadence == 112)
+        #expect(ride.vehiclePasses == 14)
+        #expect(ride.routeName == "River Loop")
+    }
+
+    @Test("A stat the ride didn't record has no value, not 0 (#818)")
+    func entityMissingStats() async throws {
+        let ride = try #require(try await query { try await $0.entities(for: [Self.rides[0].id]) }.first)
+        #expect(ride.elevationGain == nil)
+        #expect(ride.elevationLoss == nil)
+        #expect(ride.averageSpeed == nil)
+        #expect(ride.maxSpeed == nil)
+        #expect(ride.averageCadence == nil)
+        #expect(ride.maxCadence == nil)
+        #expect(ride.vehiclePasses == nil)
+        #expect(ride.routeName == nil)
+    }
+
     @Test("An untitled ride is named \"Ride\", as S14 names it, and string search finds it")
     func untitledRide() async throws {
         var untitled = Self.rides[0]

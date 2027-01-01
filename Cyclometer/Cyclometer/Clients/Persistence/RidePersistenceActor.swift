@@ -631,13 +631,24 @@ actor RidePersistenceActor {
     }
 
     private static func listSummary(_ ride: Ride) -> RideListSummary {
-        RideListSummary(
+        // With no moving second the stored speeds are a 0 nobody rode (`RideStats.averageSpeed`).
+        let hasSpeed = ride.speedSampleCount > 0
+        let isOnStravaRoute = ride.routeId.map(StravaConfig.isRouteUUID) ?? false
+        return RideListSummary(
             id: ride.id,
             title: ride.title,
             startedAt: ride.startedAt,
             distanceMeters: ride.distanceMeters,
             durationSeconds: ride.durationSeconds,
-            stravaSyncStatus: ride.syncRecord(for: .strava)?.status
+            stravaSyncStatus: ride.syncRecord(for: .strava)?.status,
+            ascentMeters: ride.ascentMeters,
+            descentMeters: ride.descentMeters,
+            averageSpeedMPS: hasSpeed ? ride.averageSpeedMPS : nil,
+            maxSpeedMPS: hasSpeed ? ride.maxSpeedMPS : nil,
+            averageCadenceRPM: ride.averageCadenceRPM,
+            maxCadenceRPM: ride.maxCadenceRPM,
+            vehiclePassCount: ride.vehiclePassCount,
+            routeName: isOnStravaRoute || ride.routeName?.isEmpty == true ? nil : ride.routeName
         )
     }
 

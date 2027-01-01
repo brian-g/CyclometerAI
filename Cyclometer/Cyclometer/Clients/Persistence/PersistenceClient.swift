@@ -269,7 +269,10 @@ extension PersistenceClient: DependencyKey {
             fetchRidesOwedFinishStats: {
                 try await ridesWithTrackOnHand(try await stores.rideActor.ridesOwedFinishStats(), rideId: \.rideId, stores: stores)
             },
-            saveRideFinishStats: { try await stores.rideActor.saveFinishStats(id: $0, stats: $1) },
+            saveRideFinishStats: { id, stats in
+                try await stores.rideActor.saveFinishStats(id: id, stats: stats)
+                await searchIndex.rideChanged(id)
+            },
             fetchRidesOwedSync: {
                 try await ridesWithTrackOnHand(try await stores.rideActor.ridesOwedSync(), rideId: \.rideId, stores: stores)
             },
