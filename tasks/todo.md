@@ -5577,3 +5577,22 @@ captures; Sketch adds frames and captions.
 - [x] Brian checked it on device
 - [x] Full suite: 4,458 passed, 0 failed, 9 skipped, 12 expected failures
 - [x] Review: Max Speed was 0, not nil, on a ride whose every max reading was refused. Fixed, with a test
+
+---
+
+## #819: Siri's ride cards show only a title (2027-01-01)
+
+- [x] Cause: the framework indexes an entity's subtitle as `kMDItemSubtitle` and leaves `contentDescription`, the line
+      Spotlight draws, empty. Routes too
+- [x] `RideEntity`, `RouteEntity`: `attributeSet` sets `contentDescription`; a ride's subtitle gains elevation
+- [x] Map thumbnail as the image: lazy for live reads. Indexing doesn't run the lazy closure, so `EntitySearchIndex`
+      reads the image itself, 50 rides at a time
+- [x] `saveRideMapThumbnail` reindexes the ride
+- [x] Index entries expired after a month, and a launch doesn't rebuild an index whose stamp matches. Written as
+      items with `expirationDate = .distantFuture`; both delete calls still remove them (checked on the simulator)
+- [x] PRD §8.11, §12
+- [x] Brian checked it on device: Spotlight, Siri, Shortcuts, a tap, a new ride, a delete
+- [x] Rebuild on Brian's library: 23 rides in 0.28 s, 0.004 s of it reading images. Timing code removed
+- [x] Tests: seven new. Full suite: 4,467 passed, 1 failed, 10 skipped, 12 expected failures. The failure,
+      `testRideDashboardBanner` (light), is invisible by eye and passes when rerun (#666 likely). No reference changed
+- [x] Cause recorded in the issue. No Feedback needed: Siri shows the subtitle once it's indexed this way

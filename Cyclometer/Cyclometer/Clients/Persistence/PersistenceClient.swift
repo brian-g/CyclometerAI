@@ -218,7 +218,8 @@ extension PersistenceClient: DependencyKey {
                 route: { id in
                     try await stores.routeActor.fetchRouteSummary(id: id).flatMap { $0.isStravaRoute ? nil : $0 }
                 },
-                routes: { try await stores.routeActor.fetchRoutes() }
+                routes: { try await stores.routeActor.fetchRoutes() },
+                rideMapImage: { try await stores.rideActor.fetchMapThumbnail(id: $0)?.light }
             ),
             sink: searchIndexSink,
             stamps: searchIndexStamps
@@ -256,7 +257,11 @@ extension PersistenceClient: DependencyKey {
             updateRideNotes: { try await stores.rideActor.updateRideNotes(id: $0, notes: $1) },
             replaceRideGPX: { try await stores.rideActor.replaceGPXFile(id: $0, contents: $1) },
             saveRideWeatherNarrative: { try await stores.rideActor.saveWeatherNarrative(id: $0, narrative: $1) },
-            saveRideMapThumbnail: { try await stores.rideActor.saveMapThumbnail(id: $0, light: $1, dark: $2) },
+            saveRideMapThumbnail: { id, light, dark in
+                try await stores.rideActor.saveMapThumbnail(id: id, light: light, dark: dark)
+                // Rendered after the finish that indexed the ride: its image would be missing (#819).
+                await searchIndex.rideChanged(id)
+            },
             fetchRideIdsMissingMapThumbnail: { try await stores.rideActor.rideIdsMissingMapThumbnail() },
             fetchRideMapThumbnail: { try await stores.rideActor.fetchMapThumbnail(id: $0) },
             fetchRidesOwedHealthWorkout: {

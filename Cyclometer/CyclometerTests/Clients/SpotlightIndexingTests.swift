@@ -141,6 +141,52 @@ struct SpotlightIndexingTests {
         #expect(await sink.deleteAllCount == 1)
     }
 
+    @Test("A ride is indexed again with its map image once that is rendered, and by a rebuild (#819)")
+    func mapImage() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+        try await client.createRide(id, Self.start, nil)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, .none)
+        await client.waitForSearchIndex()
+        #expect(await sink.mapImages.isEmpty)
+
+        let light = Data([1])
+        try await client.saveRideMapThumbnail(id, light, Data([2]))
+        await client.waitForSearchIndex()
+        #expect(await sink.mapImages == [id: light])
+
+        await client.rebuildSearchIndex()
+        await client.waitForSearchIndex()
+        #expect(await sink.deleteAllCount == 1)
+        #expect(await sink.mapImages == [id: light])
+    }
+
+    @Test("A rebuild of more rides than a batch holds indexes them all, even with no image readable (#819)")
+    func rebuildInBatches() async {
+        struct ReadFailed: Error {}
+        let sink = RecordingSearchIndexSink()
+        let rides = (0..<101).map {
+            RideListSummary(id: UUID(), title: "Ride \($0)", startedAt: Self.start, distanceMeters: 0, durationSeconds: 0)
+        }
+        let index = EntitySearchIndex(
+            readers: EntitySearchIndex.Readers(
+                ride: { _ in nil },
+                rides: { rides },
+                route: { _ in nil },
+                routes: { [] },
+                rideMapImage: { _ in throw ReadFailed() }
+            ),
+            sink: sink
+        )
+
+        await index.rebuild()
+        await index.drain()
+
+        #expect(await Set(sink.rides.keys) == Set(rides.map(\.id)))
+        #expect(await sink.mapImages.isEmpty)
+    }
+
     @Test("A rebuild whose read fails leaves the index as it was, not empty")
     func rebuildReadFailureKeepsIndex() async throws {
         struct ReadFailed: Error {}
@@ -332,12 +378,15 @@ actor RecordingSearchIndexSink: SearchIndexSink {
     private(set) var routes: [UUID: String] = [:]
     /// Of the indexed rides that have one (#818).
     private(set) var elevationGains: [UUID: Measurement<UnitLength>] = [:]
+    /// Of the indexed rides that have one (#819).
+    private(set) var mapImages: [UUID: Data] = [:]
     private(set) var deleteAllCount = 0
 
     func index(rides new: [RideEntity]) async throws {
         for ride in new {
             rides[ride.id] = ride.title
             elevationGains[ride.id] = ride.elevationGain
+            mapImages[ride.id] = ride.indexedMapImage
         }
     }
 
@@ -356,6 +405,7 @@ actor RecordingSearchIndexSink: SearchIndexSink {
     func deleteAll() async throws {
         deleteAllCount += 1
         rides = [:]
+        mapImages = [:]
         routes = [:]
     }
 

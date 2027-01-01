@@ -29,10 +29,13 @@ struct RideEntity: IndexedEntity {
     @Property(title: "Vehicle Passes") var vehiclePasses: Int?
     /// The rider's units when the ride was resolved, for `displayRepresentation` only.
     let unitSystem: UnitSystem
+    /// The map image as `EntitySearchIndex` read it, for `attributeSet` only. Nil everywhere else.
+    let indexedMapImage: Data?
 
-    init(_ ride: RideListSummary, unitSystem: UnitSystem) {
+    init(_ ride: RideListSummary, unitSystem: UnitSystem, indexedMapImage: Data? = nil) {
         self.id = ride.id
         self.unitSystem = unitSystem
+        self.indexedMapImage = indexedMapImage
         // As S14's row names it: a ride recorded before S10, or closed out at launch, has a ""
         // title, which would show blank and never match a search.
         self.title = ride.title.isEmpty ? "Ride" : ride.title
@@ -49,17 +52,49 @@ struct RideEntity: IndexedEntity {
         self.vehiclePasses = ride.vehiclePassCount
     }
 
-    var displayRepresentation: DisplayRepresentation {
+    /// What tells two rides with the same title apart: date, distance, duration, and elevation
+    /// gain when the ride recorded it.
+    var subtitle: String {
         let date = startDate.formatted(date: .abbreviated, time: .omitted)
         let distance = unitSystem.distance(fromMeters: self.distance.converted(to: .meters).value)
             .formatted(.number.precision(.fractionLength(1)))
         // As S14's row shows it.
         let duration = Duration.seconds(self.duration.converted(to: .seconds).value)
             .formatted(.time(pattern: .hourMinute(padHourToLength: 1, roundSeconds: .down)))
-        return DisplayRepresentation(
-            title: "\(title)",
-            subtitle: "\(date) · \(distance) \(unitSystem.distanceLabel) · \(duration)"
-        )
+        let stats = "\(date) · \(distance) \(unitSystem.distanceLabel) · \(duration)"
+        guard let elevationGain else { return stats }
+        let gain = unitSystem.elevation(fromMeters: elevationGain.converted(to: .meters).value)
+            .formatted(.number.precision(.fractionLength(0)))
+        return "\(stats) · \(gain) \(unitSystem.elevationLabel) gain"
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        // The image is read only when the system asks for it, so a list of rides stays cheap.
+        DisplayRepresentation(title: "\(title)", subtitle: "\(subtitle)", image: { [id] in
+            await Self.mapImage(for: id)
+        })
+    }
+
+    /// The framework indexes the subtitle under a key Spotlight doesn't draw (#819).
+    /// `contentDescription` is the line it shows beneath a title. Nor does indexing run
+    /// `displayRepresentation`'s image closure, so the image is handed over as data.
+    var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = defaultAttributeSet
+        attributes.contentDescription = subtitle
+        attributes.thumbnailData = indexedMapImage
+        return attributes
+    }
+
+    /// S14's map thumbnail. The light one: an entity has one image for both appearances. Nil, which
+    /// shows the app's icon, for a ride with no track, one not rendered yet, and a failed read.
+    static func mapImage(for id: UUID) async -> DisplayRepresentation.Image? {
+        await mapImageData(for: id).map { DisplayRepresentation.Image(data: $0) }
+    }
+
+    static func mapImageData(for id: UUID) async -> Data? {
+        // AppIntents declares a `@Dependency` too; this is swift-dependencies'.
+        @Dependencies.Dependency(\.persistenceClient) var persistenceClient
+        return try? await persistenceClient.fetchRideMapThumbnail(id)?.light
     }
 }
 
