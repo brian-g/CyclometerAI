@@ -51,6 +51,25 @@ struct SpotlightIndexingTests {
         #expect(await sink.rides == [id: "Ride"])
     }
 
+    @Test("Backfilled finish stats reindex the ride, with no rebuild (#818)")
+    func finishStatsBackfill() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+        try await client.createRide(id, Self.start, nil)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, .none)
+        await client.waitForSearchIndex()
+        #expect(await sink.elevationGains.isEmpty)
+
+        try await client.saveRideFinishStats(id, RideFinishStats(
+            ascentMeters: 120, descentMeters: 118, activeKilocalories: nil
+        ))
+        await client.waitForSearchIndex()
+
+        #expect(await sink.elevationGains == [id: Measurement(value: 120, unit: .meters)])
+        #expect(await sink.deleteAllCount == 0)
+    }
+
     @Test("A rename shows the new name; a delete removes the ride")
     func renameAndDelete() async throws {
         let sink = RecordingSearchIndexSink()
@@ -311,10 +330,15 @@ struct SpotlightIndexingTests {
 actor RecordingSearchIndexSink: SearchIndexSink {
     private(set) var rides: [UUID: String] = [:]
     private(set) var routes: [UUID: String] = [:]
+    /// Of the indexed rides that have one (#818).
+    private(set) var elevationGains: [UUID: Measurement<UnitLength>] = [:]
     private(set) var deleteAllCount = 0
 
     func index(rides new: [RideEntity]) async throws {
-        for ride in new { rides[ride.id] = ride.title }
+        for ride in new {
+            rides[ride.id] = ride.title
+            elevationGains[ride.id] = ride.elevationGain
+        }
     }
 
     func index(routes new: [RouteEntity]) async throws {
