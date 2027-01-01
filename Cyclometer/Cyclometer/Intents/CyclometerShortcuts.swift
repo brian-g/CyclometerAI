@@ -53,6 +53,12 @@ struct CyclometerShortcuts: AppShortcutsProvider {
             systemImageName: "chart.bar"
         )
         AppShortcut(
+            intent: GetRideTotalsIntent(metric: .elevationGain),
+            phrases: ["How much have I climbed \(\.$period) in \(.applicationName)"],
+            shortTitle: "Elevation Gain",
+            systemImageName: "mountain.2"
+        )
+        AppShortcut(
             intent: ExportRideIntent(),
             phrases: ["Export my last ride from \(.applicationName)"],
             shortTitle: "Export Ride",

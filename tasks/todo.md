@@ -5599,3 +5599,16 @@ captures; Sketch adds frames and captions.
 - [x] Review: an index lost in a restore, or built from history's stand-in (#206), kept a matching stamp and was never
       rebuilt. A launch now also rebuilds when the last full rebuild is over a week old. Five new test cases.
       Full suite: 4,473 passed, 0 failed, 10 skipped, 12 expected failures
+
+---
+
+## #820: Elevation in ride totals (2027-01-01)
+
+- [x] `RideTotals`: ascent summed over the rides that recorded it, and how many did
+- [x] `GetRideTotalsIntent`: `metric` parameter, default summary, so saved shortcuts are unchanged
+- [x] Dialogs for distance, time and elevation gain; rides without altitude disclosed
+- [x] `CyclometerShortcuts`: "How much have I climbed <period> in Acme Ride", preset to elevation gain
+- [x] PRD §8.11
+- [x] Tests written: `RideQueryTests`
+- [x] Brian checked it on device: the new phrase, all six periods in Shortcuts, Pause / Resume / End / Start phrases
+- [x] Full suite: 4,481 passed, 0 failed, 10 skipped, 12 expected failures
