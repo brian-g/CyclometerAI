@@ -29,15 +29,41 @@ enum RideQueryDialog {
     }
 
     /// "This week: 3 rides, 96.0 kilometers in 4 hours, 10 minutes." With no rides, "You haven't
-    /// ridden this week." or "You didn't ride last month.", in the tense of the period.
-    static func totals(_ totals: RideTotals, period: RidePeriod, unit: UnitSystem) -> String {
+    /// ridden this week." or "You didn't ride last month.", in the tense of the period, whichever
+    /// metric was asked for. One metric alone: "This week: 96.0 kilometers over 3 rides."
+    static func totals(
+        _ totals: RideTotals, metric: RideTotalsMetric = .summary, period: RidePeriod, unit: UnitSystem
+    ) -> String {
         guard totals.count > 0 else {
             return period.isCurrent ? "You haven't ridden \(period.name)." : "You didn't ride \(period.name)."
         }
-        let rides = totals.count == 1 ? "1 ride" : "\(totals.count.formatted()) rides"
+        let rides = rideCount(totals.count)
         let distance = unit.spokenDistance(fromMeters: totals.distanceMeters)
         let time = spokenTime(seconds: totals.durationSeconds)
-        return "\(period.name.prefix(1).uppercased() + period.name.dropFirst()): \(rides), \(distance) in \(time)."
+        let answer = switch metric {
+        case .summary: "\(rides), \(distance) in \(time)."
+        case .distance: "\(distance) over \(rides)."
+        case .time: "\(time) over \(rides)."
+        case .elevationGain: elevationGain(totals, unit: unit)
+        }
+        return "\(period.name.prefix(1).uppercased() + period.name.dropFirst()): \(answer)"
+    }
+
+    /// "15,992 feet of climbing over 48 rides." Rides that recorded no altitude aren't in the total,
+    /// and the answer says so: "… over 46 rides. 2 rides without elevation weren't counted."
+    private static func elevationGain(_ totals: RideTotals, unit: UnitSystem) -> String {
+        guard totals.ascentRideCount > 0 else {
+            return "no elevation recorded on \(rideCount(totals.count))."
+        }
+        let gain = unit.spokenElevation(fromMeters: totals.ascentMeters)
+        let answer = "\(gain) of climbing over \(rideCount(totals.ascentRideCount))."
+        let uncounted = totals.count - totals.ascentRideCount
+        guard uncounted > 0 else { return answer }
+        return "\(answer) \(rideCount(uncounted)) without elevation \(uncounted == 1 ? "wasn't" : "weren't") counted."
+    }
+
+    private static func rideCount(_ count: Int) -> String {
+        count == 1 ? "1 ride" : "\(count.formatted()) rides"
     }
 
     /// "1 hour, 52 minutes", "52 minutes", "1 hour". Seconds are dropped, never rounded up.
@@ -125,26 +151,51 @@ enum RidePeriod: String, AppEnum {
     }
 }
 
+/// What ride totals answer with. Raw values are what Shortcuts stores: never rename them.
+enum RideTotalsMetric: String, AppEnum {
+    case summary, distance, time, elevationGain
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Metric"
+    /// Lowercase, as the Shortcuts action reads it: "Get ride elevation gain for last month".
+    static let caseDisplayRepresentations: [RideTotalsMetric: DisplayRepresentation] = [
+        .summary: "summary",
+        .distance: "distance",
+        .time: "time",
+        .elevationGain: "elevation gain",
+    ]
+}
+
 /// Finished rides that started in a period, counted and summed.
 struct RideTotals: Equatable, Sendable {
     var count: Int
     var distanceMeters: Double
     var durationSeconds: TimeInterval
+    /// S15's ascent, summed over the `ascentRideCount` rides that recorded altitude.
+    var ascentMeters: Double
+    var ascentRideCount: Int
 
-    init(count: Int, distanceMeters: Double, durationSeconds: TimeInterval) {
+    init(
+        count: Int, distanceMeters: Double, durationSeconds: TimeInterval,
+        ascentMeters: Double = 0, ascentRideCount: Int = 0
+    ) {
         self.count = count
         self.distanceMeters = distanceMeters
         self.durationSeconds = durationSeconds
+        self.ascentMeters = ascentMeters
+        self.ascentRideCount = ascentRideCount
     }
 
     /// A ride belongs to the period it started in. Half-open: a ride starting at the next period's
     /// first instant is the next period's (`DateInterval.contains` would count it in both).
     init(rides: [RideListSummary], in period: DateInterval) {
         let inPeriod = rides.filter { period.start <= $0.startedAt && $0.startedAt < period.end }
+        let ascents = inPeriod.compactMap(\.ascentMeters)
         self.init(
             count: inPeriod.count,
             distanceMeters: inPeriod.reduce(0) { $0 + $1.distanceMeters },
-            durationSeconds: inPeriod.reduce(0) { $0 + $1.durationSeconds }
+            durationSeconds: inPeriod.reduce(0) { $0 + $1.durationSeconds },
+            ascentMeters: ascents.reduce(0, +),
+            ascentRideCount: ascents.count
         )
     }
 }
@@ -230,18 +281,30 @@ struct GetLastRideIntent: AppIntent {
 struct GetRideTotalsIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Ride Totals"
     static let description = IntentDescription(
-        "Tells you how many rides, how far and how long you rode this or last week, month or year."
+        "Tells you how many rides, how far, how long or how much you climbed this or last week, month or year."
     )
 
     @Parameter(title: "Period", default: .thisWeek)
     var period: RidePeriod
 
+    /// Shortcuts saved before this existed (#820) keep the summary they had.
+    @Parameter(title: "Metric", default: .summary)
+    var metric: RideTotalsMetric
+
+    init() {}
+
+    /// For an App Shortcut whose phrase asks for one metric.
+    init(metric: RideTotalsMetric) {
+        self.metric = metric
+    }
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Get ride totals for \(\.$period)")
+        Summary("Get ride \(\.$metric) for \(\.$period)")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let totals = try await RideQuery.totals(for: period)
-        return .result(dialog: "\(RideQueryDialog.totals(totals, period: period, unit: RideQuery.unitSystem))")
+        let answer = RideQueryDialog.totals(totals, metric: metric, period: period, unit: RideQuery.unitSystem)
+        return .result(dialog: "\(answer)")
     }
 }

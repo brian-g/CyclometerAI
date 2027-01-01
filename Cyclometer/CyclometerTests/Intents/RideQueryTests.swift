@@ -24,8 +24,11 @@ struct RideQueryTests {
     /// 2026-11-28 09:00 UTC, a Saturday.
     static let saturday = date(2026, 11, 28, 9)
 
-    static func ride(_ startedAt: Date, meters: Double = 20_000, seconds: TimeInterval = 3_600) -> RideListSummary {
-        RideListSummary(id: UUID(), title: "Ride", startedAt: startedAt, distanceMeters: meters, durationSeconds: seconds)
+    static func ride(
+        _ startedAt: Date, meters: Double = 20_000, seconds: TimeInterval = 3_600, ascent: Double? = nil
+    ) -> RideListSummary {
+        RideListSummary(id: UUID(), title: "Ride", startedAt: startedAt, distanceMeters: meters,
+                        durationSeconds: seconds, ascentMeters: ascent)
     }
 
     static func snapshot(meters: Double, seconds: Int64, mps: Double) -> IntentRideSnapshot {
@@ -114,6 +117,48 @@ struct RideQueryTests {
         #expect(RideQueryDialog.totals(none, period: .thisYear, unit: .metric) == "You haven't ridden this year.")
     }
 
+    @Test("One metric alone: distance, time, or elevation gain in whole feet or meters (#820)")
+    func metricDialogs() {
+        let totals = RideTotals(count: 48, distanceMeters: 96_000, durationSeconds: 15_000,
+                                ascentMeters: 4_874.31, ascentRideCount: 48)
+        func dialog(_ metric: RideTotalsMetric, _ unit: UnitSystem) -> String {
+            RideQueryDialog.totals(totals, metric: metric, period: .thisYear, unit: unit)
+        }
+        #expect(dialog(.distance, .metric) == "This year: 96.0 kilometers over 48 rides.")
+        #expect(dialog(.time, .metric) == "This year: 4 hours, 10 minutes over 48 rides.")
+        #expect(dialog(.elevationGain, .imperial) == "This year: 15,992 feet of climbing over 48 rides.")
+        #expect(dialog(.elevationGain, .metric) == "This year: 4,874 meters of climbing over 48 rides.")
+    }
+
+    @Test("Elevation gain says how many rides had none recorded; a flat ride still counts (#820)")
+    func elevationDisclosure() {
+        func dialog(count: Int, ascent: Double, recorded: Int) -> String {
+            let totals = RideTotals(count: count, distanceMeters: 1, durationSeconds: 1,
+                                    ascentMeters: ascent, ascentRideCount: recorded)
+            return RideQueryDialog.totals(totals, metric: .elevationGain, period: .lastMonth, unit: .metric)
+        }
+        #expect(dialog(count: 4, ascent: 812, recorded: 2)
+            == "Last month: 812 meters of climbing over 2 rides. 2 rides without elevation weren't counted.")
+        #expect(dialog(count: 2, ascent: 300, recorded: 1)
+            == "Last month: 300 meters of climbing over 1 ride. 1 ride without elevation wasn't counted.")
+        #expect(dialog(count: 3, ascent: 0, recorded: 0) == "Last month: no elevation recorded on 3 rides.")
+        #expect(dialog(count: 1, ascent: 0, recorded: 1) == "Last month: 0 meters of climbing over 1 ride.")
+    }
+
+    @Test("No rides reads the same whatever was asked", arguments: RideTotalsMetric.allCases)
+    func noRidesPerMetric(_ metric: RideTotalsMetric) {
+        let none = RideTotals(count: 0, distanceMeters: 0, durationSeconds: 0)
+        #expect(RideQueryDialog.totals(none, metric: metric, period: .thisYear, unit: .metric)
+            == "You haven't ridden this year.")
+    }
+
+    @Test("The intent answers with the summary unless told otherwise, as shortcuts saved before #820 expect")
+    func metricDefault() {
+        #expect(GetRideTotalsIntent().metric == .summary)
+        #expect(GetRideTotalsIntent(metric: .elevationGain).metric == .elevationGain)
+        #expect(GetRideTotalsIntent(metric: .elevationGain).period == .thisWeek)
+    }
+
     @Test("Every period's display name is what the dialog says, so the phrase and the answer agree")
     func periodNames() {
         for period in RidePeriod.allCases {
@@ -125,13 +170,16 @@ struct RideQueryTests {
     @Test("No dialog abbreviates a unit or names the app (#683)")
     func noAbbreviationsOrAppName() {
         let ride = Self.ride(Self.saturday)
-        let totals = RideTotals(count: 2, distanceMeters: 40_000, durationSeconds: 7_200)
+        let totals = RideTotals(count: 2, distanceMeters: 40_000, durationSeconds: 7_200,
+                                ascentMeters: 500, ascentRideCount: 1)
         var dialogs: [String] = []
         for unit in UnitSystem.allCases {
             dialogs.append(RideQueryDialog.currentStats(Self.snapshot(meters: 18_400, seconds: 3_160, mps: 5.9), unit: unit))
             dialogs.append(RideQueryDialog.lastRide(ride, unit: unit, now: Self.saturday, calendar: Self.calendar()))
             for period in RidePeriod.allCases {
-                dialogs.append(RideQueryDialog.totals(totals, period: period, unit: unit))
+                for metric in RideTotalsMetric.allCases {
+                    dialogs.append(RideQueryDialog.totals(totals, metric: metric, period: period, unit: unit))
+                }
             }
         }
         dialogs += [
@@ -229,6 +277,21 @@ struct RideQueryTests {
             Self.ride(Self.saturday - 8 * 86_400, meters: 99_000, seconds: 9_999),
         ]
         #expect(RideTotals(rides: rides, in: week) == RideTotals(count: 2, distanceMeters: 55_500, durationSeconds: 7_500))
+    }
+
+    @Test("Ascent sums the period's rides that recorded it, and counts only those (#820)")
+    func ascentSums() {
+        let week = RidePeriod.thisWeek.interval(containing: Self.saturday, in: Self.calendar())
+        let totals = RideTotals(rides: [
+            Self.ride(Self.saturday, ascent: 412.4),
+            Self.ride(Self.saturday - 3_600, ascent: 0),
+            Self.ride(Self.saturday - 86_400),
+            Self.ride(Self.saturday - 2 * 86_400, ascent: 100.3),
+            Self.ride(Self.saturday - 8 * 86_400, ascent: 999),
+        ], in: week)
+        #expect(totals.count == 4)
+        #expect(totals.ascentRideCount == 3)
+        #expect(abs(totals.ascentMeters - 512.7) < 0.001)
     }
 
     // MARK: - Reads
