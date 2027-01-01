@@ -141,6 +141,52 @@ struct SpotlightIndexingTests {
         #expect(await sink.deleteAllCount == 1)
     }
 
+    @Test("A ride is indexed again with its map image once that is rendered, and by a rebuild (#819)")
+    func mapImage() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+        try await client.createRide(id, Self.start, nil)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, .none)
+        await client.waitForSearchIndex()
+        #expect(await sink.mapImages.isEmpty)
+
+        let light = Data([1])
+        try await client.saveRideMapThumbnail(id, light, Data([2]))
+        await client.waitForSearchIndex()
+        #expect(await sink.mapImages == [id: light])
+
+        await client.rebuildSearchIndex()
+        await client.waitForSearchIndex()
+        #expect(await sink.deleteAllCount == 1)
+        #expect(await sink.mapImages == [id: light])
+    }
+
+    @Test("A rebuild of more rides than a batch holds indexes them all, even with no image readable (#819)")
+    func rebuildInBatches() async {
+        struct ReadFailed: Error {}
+        let sink = RecordingSearchIndexSink()
+        let rides = (0..<101).map {
+            RideListSummary(id: UUID(), title: "Ride \($0)", startedAt: Self.start, distanceMeters: 0, durationSeconds: 0)
+        }
+        let index = EntitySearchIndex(
+            readers: EntitySearchIndex.Readers(
+                ride: { _ in nil },
+                rides: { rides },
+                route: { _ in nil },
+                routes: { [] },
+                rideMapImage: { _ in throw ReadFailed() }
+            ),
+            sink: sink
+        )
+
+        await index.rebuild()
+        await index.drain()
+
+        #expect(await Set(sink.rides.keys) == Set(rides.map(\.id)))
+        #expect(await sink.mapImages.isEmpty)
+    }
+
     @Test("A rebuild whose read fails leaves the index as it was, not empty")
     func rebuildReadFailureKeepsIndex() async throws {
         struct ReadFailed: Error {}
@@ -208,17 +254,19 @@ struct SpotlightIndexingTests {
     // MARK: Launch refresh: rebuild only when stale
 
     /// The stamp an index written now, in metric, carries.
-    private static var metricStamp: SearchIndexStamp { .current(unitSystem: .metric) }
+    private static var metricStamp: SearchIndexStamp { .current(unitSystem: .metric, rebuiltAt: start) }
 
     private static func emptyIndex(
         _ sink: RecordingSearchIndexSink,
         stamps: SearchIndexStampStore,
-        rideRead: @escaping @Sendable (UUID) async throws -> RideListSummary? = { _ in nil }
+        rideRead: @escaping @Sendable (UUID) async throws -> RideListSummary? = { _ in nil },
+        now: @escaping @Sendable () -> Date = { start }
     ) -> EntitySearchIndex {
         EntitySearchIndex(
             readers: EntitySearchIndex.Readers(ride: rideRead, rides: { [] }, route: { _ in nil }, routes: { [] }),
             sink: sink,
-            stamps: stamps
+            stamps: stamps,
+            now: now
         )
     }
 
@@ -242,7 +290,7 @@ struct SpotlightIndexingTests {
         await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .metric }
-            for stale in [nil, SearchIndexStamp.current(unitSystem: .imperial)] {
+            for stale in [nil, SearchIndexStamp.current(unitSystem: .imperial, rebuiltAt: Self.start)] {
                 let sink = RecordingSearchIndexSink()
                 let stamps = SearchIndexStampStore.inMemory(stale)
                 let index = Self.emptyIndex(sink, stamps: stamps)
@@ -253,6 +301,51 @@ struct SpotlightIndexingTests {
                 #expect(await sink.deleteAllCount == 1)
                 #expect(stamps.load() == Self.metricStamp)
             }
+        }
+    }
+
+    @Test(
+        "A refresh rebuilds a matching index a week after its last rebuild, or one of unknown age (#819)",
+        arguments: [
+            (age: EntitySearchIndex.maxRebuildAge - 1, rebuilds: false),
+            (age: EntitySearchIndex.maxRebuildAge, rebuilds: true),
+            // The clock was set back since.
+            (age: -60, rebuilds: true),
+            // Stamped by a build that didn't record the date.
+            (age: nil, rebuilds: true),
+        ] as [(age: TimeInterval?, rebuilds: Bool)]
+    )
+    func refreshRebuildsOldIndex(age: TimeInterval?, rebuilds: Bool) async throws {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let rebuiltAt = age.map { Self.start.addingTimeInterval(-$0) }
+            let stamps = SearchIndexStampStore.inMemory(.current(unitSystem: .metric, rebuiltAt: rebuiltAt))
+            let index = Self.emptyIndex(sink, stamps: stamps)
+
+            await index.refresh()
+            await index.drain()
+
+            #expect(await sink.deleteAllCount == (rebuilds ? 1 : 0))
+            #expect(stamps.load()?.rebuiltAt == (rebuilds ? Self.start : rebuiltAt))
+        }
+    }
+
+    @Test("A single ride's write keeps the last rebuild's date, so riding daily doesn't put the next one off (#819)")
+    func writeKeepsRebuildDate() async throws {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let stamps = SearchIndexStampStore.inMemory(Self.metricStamp)
+            let sixDaysOn = Self.start.addingTimeInterval(6 * 24 * 60 * 60)
+            let index = Self.emptyIndex(sink, stamps: stamps, now: { sixDaysOn })
+
+            await index.rideChanged(UUID())
+            await index.drain()
+
+            #expect(stamps.load() == Self.metricStamp)
         }
     }
 
@@ -320,7 +413,8 @@ struct SpotlightIndexingTests {
                 routes: { [] }
             ),
             sink: sink,
-            stamps: stamps
+            stamps: stamps,
+            now: { start }
         )
         return (index, id, entered, { releaseContinuation.yield() })
     }
@@ -332,12 +426,15 @@ actor RecordingSearchIndexSink: SearchIndexSink {
     private(set) var routes: [UUID: String] = [:]
     /// Of the indexed rides that have one (#818).
     private(set) var elevationGains: [UUID: Measurement<UnitLength>] = [:]
+    /// Of the indexed rides that have one (#819).
+    private(set) var mapImages: [UUID: Data] = [:]
     private(set) var deleteAllCount = 0
 
     func index(rides new: [RideEntity]) async throws {
         for ride in new {
             rides[ride.id] = ride.title
             elevationGains[ride.id] = ride.elevationGain
+            mapImages[ride.id] = ride.indexedMapImage
         }
     }
 
@@ -356,6 +453,7 @@ actor RecordingSearchIndexSink: SearchIndexSink {
     func deleteAll() async throws {
         deleteAllCount += 1
         rides = [:]
+        mapImages = [:]
         routes = [:]
     }
 

@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import AppIntents
 import ComposableArchitecture
+import CoreSpotlight
 @testable import Cyclometer
 
 /// `RideEntityQuery` against a mock `PersistenceClient` (#523). The mock returns rides in the
@@ -105,6 +106,74 @@ struct RideEntityQueryTests {
         #expect(ride.maxCadence == nil)
         #expect(ride.vehiclePasses == nil)
         #expect(ride.routeName == nil)
+    }
+
+    // MARK: - What Spotlight and Siri show (#819)
+
+    static func climb(_ ascentMeters: Double?) -> RideListSummary {
+        var ride = rides[0]
+        ride.ascentMeters = ascentMeters
+        return ride
+    }
+
+    @Test("The subtitle has date, distance and duration, then elevation gain, in the rider's units")
+    func subtitle() {
+        let date = Self.rides[0].startedAt.formatted(date: .abbreviated, time: .omitted)
+        let distance = 20.0.formatted(.number.precision(.fractionLength(1)))
+        let miles = 12.4.formatted(.number.precision(.fractionLength(1)))
+        let feet = 1_352.formatted()
+        #expect(RideEntity(Self.climb(412), unitSystem: .metric).subtitle == "\(date) · \(distance) km · 1:00 · 412 m gain")
+        #expect(RideEntity(Self.climb(412), unitSystem: .imperial).subtitle == "\(date) · \(miles) mi · 1:00 · \(feet) ft gain")
+    }
+
+    @Test("The subtitle leaves out a gain that wasn't recorded, and shows a recorded 0")
+    func subtitleMissingGain() {
+        #expect(RideEntity(Self.climb(nil), unitSystem: .metric).subtitle.hasSuffix("· 1:00"))
+        #expect(RideEntity(Self.climb(0), unitSystem: .metric).subtitle.hasSuffix("· 1:00 · 0 m gain"))
+    }
+
+    @Test("A ride's index entry has its subtitle where Spotlight draws it, its map image, and no expiry")
+    func rideIndexEntry() async {
+        let image = Data([1, 2, 3])
+        let ride = RideEntity(Self.climb(412), unitSystem: .metric, indexedMapImage: image)
+        let item = await SpotlightSearchIndexSink.item(for: ride)
+        #expect(item.attributeSet.title == ride.title)
+        #expect(item.attributeSet.contentDescription == ride.subtitle)
+        #expect(item.attributeSet.thumbnailData == image)
+        #expect(item.expirationDate == .distantFuture)
+    }
+
+    @Test("A route's index entry has its subtitle where Spotlight draws it, and no expiry")
+    func routeIndexEntry() async {
+        let route = RouteEntity(
+            RouteSummary(
+                id: UUID(), name: "River Loop", importedAt: Self.saturday, distanceMeters: 30_000,
+                coordinateCount: 2, elevationGainMeters: 120,
+                bounds: RouteBounds(minLatitude: 1, maxLatitude: 2, minLongitude: 1, maxLongitude: 2)
+            ),
+            unitSystem: .metric
+        )
+        let item = await SpotlightSearchIndexSink.item(for: route)
+        #expect(route.subtitle.hasSuffix("· 120 m gain"))
+        #expect(item.attributeSet.contentDescription == route.subtitle)
+        #expect(item.expirationDate == .distantFuture)
+    }
+
+    @Test("The image is the light thumbnail, and nil for a ride without one or a read that fails")
+    func mapImage() async {
+        struct ReadFailed: Error {}
+        let id = Self.rides[0].id
+        let light = Data([1])
+        func image(_ client: PersistenceClient) async -> Data? {
+            await withDependencies { $0.persistenceClient = client } operation: {
+                await RideEntity.mapImageData(for: id)
+            }
+        }
+        #expect(await image(.mock(mapThumbnails: [id: RideMapThumbnailData(light: light, dark: Data([2]))])) == light)
+        #expect(await image(.mock()) == nil)
+        var failing = PersistenceClient.mock()
+        failing.fetchRideMapThumbnail = { _ in throw ReadFailed() }
+        #expect(await image(failing) == nil)
     }
 
     @Test("An untitled ride is named \"Ride\", as S14 names it, and string search finds it")

@@ -30,18 +30,24 @@ struct RouteEntity: IndexedEntity {
         self.elevationGain = route.elevationGainMeters.map { Measurement(value: $0, unit: .meters) }
     }
 
-    var displayRepresentation: DisplayRepresentation {
+    var subtitle: String {
         let distance = unitSystem.distance(fromMeters: self.distance.converted(to: .meters).value)
             .formatted(.number.precision(.fractionLength(1)))
-        guard let elevationGain else {
-            return DisplayRepresentation(title: "\(name)", subtitle: "\(distance) \(unitSystem.distanceLabel)")
-        }
+        guard let elevationGain else { return "\(distance) \(unitSystem.distanceLabel)" }
         let gain = unitSystem.elevation(fromMeters: elevationGain.converted(to: .meters).value)
             .formatted(.number.precision(.fractionLength(0)))
-        return DisplayRepresentation(
-            title: "\(name)",
-            subtitle: "\(distance) \(unitSystem.distanceLabel) · \(gain) \(unitSystem.elevationLabel) gain"
-        )
+        return "\(distance) \(unitSystem.distanceLabel) · \(gain) \(unitSystem.elevationLabel) gain"
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(subtitle)")
+    }
+
+    /// As `RideEntity.attributeSet`: the line Spotlight shows beneath the name (#819).
+    var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = defaultAttributeSet
+        attributes.contentDescription = subtitle
+        return attributes
     }
 }
 

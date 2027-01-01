@@ -4,8 +4,9 @@ import Foundation
 /// and duration, the same granularity `RouteSummary` gives S19's list — and for `RideEntity`,
 /// which adds the stats below (#818).
 /// No map thumbnail: S14 reads each visible row's through `fetchRideMapThumbnail` (#248),
-/// so a reload doesn't pull every ride's images off disk. No heart rate or calories: Siri may
-/// share those only behind an unlock (#823). S15 reads its own stats (`RideStats`).
+/// so a reload doesn't pull every ride's images off disk, and `RideEntity` reads its own (#819).
+/// No heart rate or calories: Siri may share those only behind an unlock (#823). S15 reads its
+/// own stats (`RideStats`).
 struct RideListSummary: Sendable, Equatable, Identifiable {
     var id: UUID
     var title: String

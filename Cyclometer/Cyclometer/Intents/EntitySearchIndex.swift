@@ -24,7 +24,10 @@ private let logger = Logger.cyclometer(.persistence)
 /// The stamp is what lets a launch skip the rebuild. It records the build, units and locale the
 /// index was written in, and is cleared the moment an operation is queued, before it runs, and
 /// written again only once the queue is idle with nothing failed. A kill mid-write, a failed write,
-/// an update or a units change therefore all leave a stamp that doesn't match, and nothing else does.
+/// an update or a units change therefore all leave a stamp that doesn't match.
+///
+/// A matching stamp is trusted for a week after the last full rebuild (#819). It can't tell that
+/// the index itself was lost, as after a restore, or was built from history's stand-in (#206).
 actor EntitySearchIndex {
     /// The store reads the index runs. `ride` is nil for an unknown id and for a ride still in
     /// progress, which is never indexed.
@@ -33,11 +36,29 @@ actor EntitySearchIndex {
         var rides: @Sendable () async throws -> [RideListSummary]
         var route: @Sendable (UUID) async throws -> RouteSummary?
         var routes: @Sendable () async throws -> [RouteSummary]
+        /// A ride's map image, light appearance (#819). Nil for a ride without one.
+        var rideMapImage: @Sendable (UUID) async throws -> Data? = { _ in nil }
+
+        /// A failed image read (logged by the store) costs the image, never the ride's entry.
+        func entity(_ ride: RideListSummary, unitSystem: UnitSystem) async -> RideEntity {
+            let image = try? await rideMapImage(ride.id)
+            return RideEntity(ride, unitSystem: unitSystem, indexedMapImage: image)
+        }
     }
+
+    /// Rides a rebuild indexes at a time, so it never holds a whole history's images at once.
+    private static let rebuildBatchSize = 50
+
+    /// How long after a full rebuild a launch still trusts a matching stamp.
+    static let maxRebuildAge: TimeInterval = 7 * 24 * 60 * 60
 
     private let readers: Readers
     private let sink: any SearchIndexSink
     private let stamps: SearchIndexStampStore
+    private let now: @Sendable () -> Date
+    /// When the index was last rebuilt in full. Kept here because a single ride's write clears the
+    /// stamp and must put the same date back. Nil when unknown, which the next `refresh()` rebuilds.
+    private var rebuiltAt: Date?
     /// The last operation queued. Each new one waits for it, so operations run one at a time in
     /// the order they were asked for, as Core Spotlight requires of an index.
     private var tail: Task<Void, Never>?
@@ -46,16 +67,23 @@ actor EntitySearchIndex {
     /// An operation failed since the last rebuild that succeeded: the index can't be stamped.
     private var failedSinceRebuild = false
 
-    init(readers: Readers, sink: any SearchIndexSink, stamps: SearchIndexStampStore = .inMemory()) {
+    init(
+        readers: Readers,
+        sink: any SearchIndexSink,
+        stamps: SearchIndexStampStore = .inMemory(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.readers = readers
         self.sink = sink
         self.stamps = stamps
+        self.now = now
+        rebuiltAt = stamps.load()?.rebuiltAt
     }
 
     func rideChanged(_ id: UUID) {
         enqueue("rideChanged") { readers, sink in
             if let ride = try await readers.ride(id) {
-                try await sink.index(rides: [RideEntity(ride, unitSystem: Self.unitSystem())])
+                try await sink.index(rides: [readers.entity(ride, unitSystem: Self.unitSystem())])
             } else {
                 // Unfinished, or gone since the write: either way it must not be in Spotlight.
                 try await sink.deleteRides([id])
@@ -82,10 +110,14 @@ actor EntitySearchIndex {
     }
 
     /// Rebuilds only when the index's stamp doesn't match the build, units and locale it would be
-    /// written in now: at launch, and when the rider changes units.
+    /// written in now, or its last rebuild is over a week old: at launch, and when the rider
+    /// changes units.
     func refresh() {
-        guard stamps.load() != .current(unitSystem: Self.unitSystem()) else { return }
-        rebuild()
+        guard let rebuiltAt,
+              stamps.load() == .current(unitSystem: Self.unitSystem(), rebuiltAt: rebuiltAt),
+              // A date in the future means the clock was set back: its age is unknown.
+              (0..<Self.maxRebuildAge).contains(now().timeIntervalSince(rebuiltAt))
+        else { return rebuild() }
     }
 
     /// Clears both entity types and indexes everything the stores hold: after a store reset
@@ -96,10 +128,16 @@ actor EntitySearchIndex {
     func rebuild() {
         enqueue("rebuild") { readers, sink in
             let unitSystem = Self.unitSystem()
-            let rides = try await readers.rides().map { RideEntity($0, unitSystem: unitSystem) }
+            let rides = try await readers.rides()
             let routes = try await readers.routes().map { RouteEntity($0, unitSystem: unitSystem) }
             try await sink.deleteAll()
-            try await sink.index(rides: rides)
+            for start in stride(from: 0, to: rides.count, by: Self.rebuildBatchSize) {
+                var batch: [RideEntity] = []
+                for ride in rides[start..<min(start + Self.rebuildBatchSize, rides.count)] {
+                    batch.append(await readers.entity(ride, unitSystem: unitSystem))
+                }
+                try await sink.index(rides: batch)
+            }
             try await sink.index(routes: routes)
             await self.rebuildSucceeded()
         }
@@ -134,6 +172,7 @@ actor EntitySearchIndex {
 
     private func rebuildSucceeded() {
         failedSinceRebuild = false
+        rebuiltAt = now()
     }
 
     private func operationFailed() {
@@ -144,7 +183,7 @@ actor EntitySearchIndex {
     private func operationFinished() {
         pending -= 1
         guard pending == 0, !failedSinceRebuild else { return }
-        stamps.save(.current(unitSystem: Self.unitSystem()))
+        stamps.save(.current(unitSystem: Self.unitSystem(), rebuiltAt: rebuiltAt))
     }
 
     /// The rider's units at indexing time, which the entities' subtitles are written in.
@@ -154,21 +193,25 @@ actor EntitySearchIndex {
     }
 }
 
-/// What an index was last written in. An entity's subtitle carries the rider's units and the
-/// locale's date format, and a new build can change how either is written.
+/// What an index was last written in, and when it was last rebuilt in full. An entity's subtitle
+/// carries the rider's units and the locale's date format, and a new build can change how either is
+/// written.
 struct SearchIndexStamp: Codable, Equatable, Sendable {
     var build: String
     var unitSystem: UnitSystem
     var locale: String
+    /// Nil in a stamp saved before this was recorded.
+    var rebuiltAt: Date?
 
-    static func current(unitSystem: UnitSystem) -> Self {
+    static func current(unitSystem: UnitSystem, rebuiltAt: Date?) -> Self {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? ""
         let build = info?["CFBundleVersion"] as? String ?? ""
         return SearchIndexStamp(
             build: "\(version) (\(build))",
             unitSystem: unitSystem,
-            locale: Locale.current.identifier
+            locale: Locale.current.identifier,
+            rebuiltAt: rebuiltAt
         )
     }
 }
@@ -224,13 +267,29 @@ struct SpotlightSearchIndexSink: SearchIndexSink {
     private var index: CSSearchableIndex { CSSearchableIndex(name: "xyz.acmeapps.ride.entities") }
 
     func index(rides: [RideEntity]) async throws {
-        guard !rides.isEmpty else { return }
-        try await index.indexAppEntities(rides)
+        try await write(rides)
     }
 
     func index(routes: [RouteEntity]) async throws {
-        guard !routes.isEmpty else { return }
-        try await index.indexAppEntities(routes)
+        try await write(routes)
+    }
+
+    /// As items, not `indexAppEntities`, whose entries expire after a month with no way to say
+    /// otherwise. Only a launch rebuilds, so the rides of someone who hasn't opened the app for a
+    /// month would leave Spotlight while the app still held them (#819). `deleteAppEntities`
+    /// finds these entries all the same.
+    private func write(_ entities: [some IndexedEntity]) async throws {
+        guard !entities.isEmpty else { return }
+        var items: [CSSearchableItem] = []
+        for entity in entities { items.append(await Self.item(for: entity)) }
+        try await index.indexSearchableItems(items)
+    }
+
+    /// An entity's index entry, kept until the app deletes it.
+    static func item(for entity: some IndexedEntity) async -> CSSearchableItem {
+        let item = await CSSearchableItem(appEntity: entity)
+        item.expirationDate = .distantFuture
+        return item
     }
 
     func deleteRides(_ ids: [UUID]) async throws {
