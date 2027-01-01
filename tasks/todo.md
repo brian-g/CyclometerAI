@@ -5596,3 +5596,6 @@ captures; Sketch adds frames and captions.
 - [x] Tests: seven new. Full suite: 4,467 passed, 1 failed, 10 skipped, 12 expected failures. The failure,
       `testRideDashboardBanner` (light), is invisible by eye and passes when rerun (#666 likely). No reference changed
 - [x] Cause recorded in the issue. No Feedback needed: Siri shows the subtitle once it's indexed this way
+- [x] Review: an index lost in a restore, or built from history's stand-in (#206), kept a matching stamp and was never
+      rebuilt. A launch now also rebuilds when the last full rebuild is over a week old. Five new test cases.
+      Full suite: 4,473 passed, 0 failed, 10 skipped, 12 expected failures

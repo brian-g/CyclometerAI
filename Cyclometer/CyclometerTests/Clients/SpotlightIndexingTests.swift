@@ -254,17 +254,19 @@ struct SpotlightIndexingTests {
     // MARK: Launch refresh: rebuild only when stale
 
     /// The stamp an index written now, in metric, carries.
-    private static var metricStamp: SearchIndexStamp { .current(unitSystem: .metric) }
+    private static var metricStamp: SearchIndexStamp { .current(unitSystem: .metric, rebuiltAt: start) }
 
     private static func emptyIndex(
         _ sink: RecordingSearchIndexSink,
         stamps: SearchIndexStampStore,
-        rideRead: @escaping @Sendable (UUID) async throws -> RideListSummary? = { _ in nil }
+        rideRead: @escaping @Sendable (UUID) async throws -> RideListSummary? = { _ in nil },
+        now: @escaping @Sendable () -> Date = { start }
     ) -> EntitySearchIndex {
         EntitySearchIndex(
             readers: EntitySearchIndex.Readers(ride: rideRead, rides: { [] }, route: { _ in nil }, routes: { [] }),
             sink: sink,
-            stamps: stamps
+            stamps: stamps,
+            now: now
         )
     }
 
@@ -288,7 +290,7 @@ struct SpotlightIndexingTests {
         await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
             @Shared(.appPreferences) var preferences
             $preferences.withLock { $0.preferredUnit = .metric }
-            for stale in [nil, SearchIndexStamp.current(unitSystem: .imperial)] {
+            for stale in [nil, SearchIndexStamp.current(unitSystem: .imperial, rebuiltAt: Self.start)] {
                 let sink = RecordingSearchIndexSink()
                 let stamps = SearchIndexStampStore.inMemory(stale)
                 let index = Self.emptyIndex(sink, stamps: stamps)
@@ -299,6 +301,51 @@ struct SpotlightIndexingTests {
                 #expect(await sink.deleteAllCount == 1)
                 #expect(stamps.load() == Self.metricStamp)
             }
+        }
+    }
+
+    @Test(
+        "A refresh rebuilds a matching index a week after its last rebuild, or one of unknown age (#819)",
+        arguments: [
+            (age: EntitySearchIndex.maxRebuildAge - 1, rebuilds: false),
+            (age: EntitySearchIndex.maxRebuildAge, rebuilds: true),
+            // The clock was set back since.
+            (age: -60, rebuilds: true),
+            // Stamped by a build that didn't record the date.
+            (age: nil, rebuilds: true),
+        ] as [(age: TimeInterval?, rebuilds: Bool)]
+    )
+    func refreshRebuildsOldIndex(age: TimeInterval?, rebuilds: Bool) async throws {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let rebuiltAt = age.map { Self.start.addingTimeInterval(-$0) }
+            let stamps = SearchIndexStampStore.inMemory(.current(unitSystem: .metric, rebuiltAt: rebuiltAt))
+            let index = Self.emptyIndex(sink, stamps: stamps)
+
+            await index.refresh()
+            await index.drain()
+
+            #expect(await sink.deleteAllCount == (rebuilds ? 1 : 0))
+            #expect(stamps.load()?.rebuiltAt == (rebuilds ? Self.start : rebuiltAt))
+        }
+    }
+
+    @Test("A single ride's write keeps the last rebuild's date, so riding daily doesn't put the next one off (#819)")
+    func writeKeepsRebuildDate() async throws {
+        await withDependencies { $0.defaultFileStorage = .inMemory } operation: {
+            @Shared(.appPreferences) var preferences
+            $preferences.withLock { $0.preferredUnit = .metric }
+            let sink = RecordingSearchIndexSink()
+            let stamps = SearchIndexStampStore.inMemory(Self.metricStamp)
+            let sixDaysOn = Self.start.addingTimeInterval(6 * 24 * 60 * 60)
+            let index = Self.emptyIndex(sink, stamps: stamps, now: { sixDaysOn })
+
+            await index.rideChanged(UUID())
+            await index.drain()
+
+            #expect(stamps.load() == Self.metricStamp)
         }
     }
 
@@ -366,7 +413,8 @@ struct SpotlightIndexingTests {
                 routes: { [] }
             ),
             sink: sink,
-            stamps: stamps
+            stamps: stamps,
+            now: { start }
         )
         return (index, id, entered, { releaseContinuation.yield() })
     }
