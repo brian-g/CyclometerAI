@@ -5628,4 +5628,5 @@ captures; Sketch adds frames and captions.
 - [x] Tests: `IndoorRideTests`, `PersistenceClientTests`, `RideSchemaMigrationTests`, `RidesFeatureTests`,
       `AppFeatureTests`, `RidesSnapshotTests`, `RideDetailFeatureTests`, `RideDetailEditTests`,
       `RideSummaryFeatureTests`
-- [x] Full suite: 4,495 passed, 0 failed, 10 skipped, 12 expected failures
+- [x] Review fix: Siri's climbing total leaves indoor rides out (`RideTotals`, `RideQueryTests`, PRD §8.11)
+- [x] Full suite: 4,496 passed, 0 failed, 10 skipped, 12 expected failures

@@ -170,7 +170,8 @@ struct RideTotals: Equatable, Sendable {
     var count: Int
     var distanceMeters: Double
     var durationSeconds: TimeInterval
-    /// S15's ascent, summed over the `ascentRideCount` rides that recorded altitude.
+    /// S15's ascent, summed over the `ascentRideCount` rides it shows one for: those that recorded
+    /// altitude, apart from indoor rides, whose altitude is only drift (#831).
     var ascentMeters: Double
     var ascentRideCount: Int
 
@@ -189,7 +190,7 @@ struct RideTotals: Equatable, Sendable {
     /// first instant is the next period's (`DateInterval.contains` would count it in both).
     init(rides: [RideListSummary], in period: DateInterval) {
         let inPeriod = rides.filter { period.start <= $0.startedAt && $0.startedAt < period.end }
-        let ascents = inPeriod.compactMap(\.ascentMeters)
+        let ascents = inPeriod.filter { !$0.isIndoor }.compactMap(\.ascentMeters)
         self.init(
             count: inPeriod.count,
             distanceMeters: inPeriod.reduce(0) { $0 + $1.distanceMeters },

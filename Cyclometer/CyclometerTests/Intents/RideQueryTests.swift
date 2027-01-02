@@ -294,6 +294,16 @@ struct RideQueryTests {
         #expect(abs(totals.ascentMeters - 512.7) < 0.001)
     }
 
+    @Test("An indoor ride counts toward rides, distance and time but not ascent, as S15 shows none (#831)")
+    func indoorRideHasNoAscent() {
+        let week = RidePeriod.thisWeek.interval(containing: Self.saturday, in: Self.calendar())
+        var trainer = Self.ride(Self.saturday - 86_400, meters: 25_000, seconds: 3_000, ascent: 38)
+        trainer.isIndoor = true
+        let totals = RideTotals(rides: [Self.ride(Self.saturday, ascent: 412), trainer], in: week)
+        #expect(totals == RideTotals(count: 2, distanceMeters: 45_000, durationSeconds: 6_600,
+                                     ascentMeters: 412, ascentRideCount: 1))
+    }
+
     // MARK: - Reads
 
     @Test("Last ride is the newest finished ride; with none, says so")
