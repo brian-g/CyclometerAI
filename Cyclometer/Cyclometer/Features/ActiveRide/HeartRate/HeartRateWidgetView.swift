@@ -14,8 +14,8 @@ private struct NoHRSourceLabel: View {
 }
 
 /// W4 — Heart Rate, 1×1 and 2×1. Built as W5 Cadence is (#145): the last hour as a watermark on
-/// the rider's zone bands behind the number, and Avg/Max at 2×1. The ▲/▼ is the trend, placed as
-/// W1's is (#402).
+/// the rider's zone bands behind the number, and Zone/Avg/Max at 2×1 (#770). The ▲/▼ is the
+/// trend, placed as W1's is (#402).
 struct HeartRateWidget: View {
     /// `HeartRateFeature.State.displayHeartRateBPM`, not the raw reading — it resolves
     /// a brief strap silence to the held value rather than to `0` (#221). `0` here means
@@ -50,11 +50,11 @@ struct HeartRateWidget: View {
                 if source == .none {
                     NoHRSourceLabel()
                 } else if size == .twoByOne {
-                    HStack(alignment: .lastTextBaseline, spacing: Spacing.lg) {
-                        hero
-                        Spacer()
-                        stat("Avg", averageBPM)
-                        stat("Max", maxBPM)
+                    // At the largest text sizes Zone gives way, rather than truncating the
+                    // heart rate; the border still shows it (#770).
+                    ViewThatFits(in: .horizontal) {
+                        heroRow(showsZone: true)
+                        heroRow(showsZone: false)
                     }
                 } else {
                     hero
@@ -74,6 +74,21 @@ struct HeartRateWidget: View {
         }
     }
 
+    private func heroRow(showsZone: Bool) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: Spacing.lg) {
+            hero
+            Spacer()
+            if showsZone {
+                // Its colour dot before it, as the Heart Rate sheet's Zone.
+                stat("Zone", zone).heroAccessory(.capCenter) {
+                    if zone > 0 { ZoneDot(color: .hrZone(zone)) }
+                }
+            }
+            stat("Avg", averageBPM)
+            stat("Max", maxBPM)
+        }
+    }
+
     // The trend sits as W1's does (#402): right of the value, level with its digits' tops.
     private var hero: some View {
         HeroNumber(bpm > 0 ? "\(bpm)" : "—", unit: "bpm")
@@ -82,8 +97,8 @@ struct HeartRateWidget: View {
     }
 
     // Stat cells reuse the design-system HeroNumber, matching CadenceWidget.
-    private func stat(_ label: String, _ bpm: Int) -> some View {
-        HeroNumber(bpm > 0 ? "\(bpm)" : "—", unit: "") { Text(label).font(.caption) }
+    private func stat(_ label: String, _ value: Int) -> HeroNumber<some View> {
+        HeroNumber(value > 0 ? "\(value)" : "—", unit: "") { Text(label).font(.caption) }
             .heroNumberSize(.small)
             .layout(.vertical)
     }
