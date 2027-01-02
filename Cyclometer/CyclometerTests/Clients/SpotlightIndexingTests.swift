@@ -70,6 +70,27 @@ struct SpotlightIndexingTests {
         #expect(await sink.deleteAllCount == 0)
     }
 
+    @Test("A ride found to be indoor is indexed again without its elevation gain (#831)")
+    func indoorCheck() async throws {
+        let sink = RecordingSearchIndexSink()
+        let client = Self.makeClient(sink)
+        let id = UUID()
+        try await client.createRide(id, Self.start, nil)
+        try await client.finalizeRide(id, Self.start.addingTimeInterval(3_600), Self.summary(id), nil, .none)
+        try await client.saveRideFinishStats(id, RideFinishStats(
+            ascentMeters: 38, descentMeters: 36, activeKilocalories: nil
+        ))
+        await client.waitForSearchIndex()
+        #expect(await sink.elevationGains == [id: Measurement(value: 38, unit: .meters)])
+
+        try await client.saveRideIsIndoor(id, true)
+        await client.waitForSearchIndex()
+
+        #expect(await sink.rides == [id: "Ride"])
+        #expect(await sink.elevationGains.isEmpty)
+        #expect(await sink.deleteAllCount == 0)
+    }
+
     @Test("A rename shows the new name; a delete removes the ride")
     func renameAndDelete() async throws {
         let sink = RecordingSearchIndexSink()

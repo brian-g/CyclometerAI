@@ -303,6 +303,30 @@ struct RideSummaryFeatureTests {
         #expect(store.state.stats == Self.stats)
     }
 
+    /// Worked out from the track read here: the stored answer may not be in yet.
+    @Test("an indoor ride shows no climbing, passes or route; an outdoor one shows them (#831)", arguments: [true, false])
+    func indoorRideLeavesOutTheOutdoors(isIndoor: Bool) async {
+        var stats = Self.stats
+        stats.ascentMeters = 40
+        stats.descentMeters = 38
+        stats.routeName = "River Loop"
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: isIndoor ? RideDetailFeatureTests.indoorTrack() : Self.track()],
+            rideStats: [Self.summary.id: stats],
+            rides: [Self.summary]
+        ))
+
+        await load(store)
+
+        #expect(store.state.summary?.isIndoor == isIndoor)
+        let shown = store.state.shownStats
+        #expect(shown?.ascentMeters == (isIndoor ? nil : 40))
+        #expect(shown?.descentMeters == (isIndoor ? nil : 38))
+        #expect(shown?.vehiclePassCount == (isIndoor ? nil : 2))
+        #expect(shown?.routeName == (isIndoor ? nil : "River Loop"))
+        #expect(shown?.averageCadenceRPM == 90)
+    }
+
     @Test("with no cadence sensor or radar, cadence and passes are nil — never zeros")
     func noSensorsAreAbsent() async {
         let store = makeStore(persistenceClient: .mock(

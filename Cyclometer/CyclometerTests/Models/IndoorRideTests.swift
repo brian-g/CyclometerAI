@@ -16,14 +16,18 @@ struct IndoorRideTests {
         )
     }
 
+    /// Ten minutes on a trainer, 3 km by the wheel, with GPS wandering under 20 m.
+    static let trainerTrack = (0..<600).map { point($0, north: Double($0 % 20)) }
+    private static let outdoorTrack = (0..<600).map { point($0, north: Double($0) * 5) }
+
     @Test("The wheel covers ground while GPS wanders a few metres: indoor")
     func trainer() {
-        #expect(IndoorRide.isIndoor((0..<600).map { Self.point($0, north: Double($0 % 20)) }))
+        #expect(IndoorRide.isIndoor(Self.trainerTrack))
     }
 
     @Test("The same wheel distance with GPS moving along: not indoor")
     func outdoor() {
-        #expect(!IndoorRide.isIndoor((0..<600).map { Self.point($0, north: Double($0) * 5) }))
+        #expect(!IndoorRide.isIndoor(Self.outdoorTrack))
     }
 
     @Test("GPS speed alone never makes a ride indoor")
@@ -61,5 +65,74 @@ struct IndoorRideTests {
     func untrustedPositionIgnored() {
         let points = (0..<200).map { Self.point($0, north: $0 == 100 ? 400 : 0, trusted: $0 != 100) }
         #expect(IndoorRide.isIndoor(points))
+    }
+
+    // MARK: - Backfill (#831)
+
+    private struct ReadFailed: Error {}
+
+    @Test("backfill stores the answer for every unchecked ride, and counts the indoor ones")
+    func backfillStoresAnswers() async {
+        let trainer = UUID(1), outdoor = UUID(2), trackless = UUID(3)
+        let saved = LockIsolated<[UUID: Bool]>([:])
+
+        let count = await withDependencies {
+            $0.persistenceClient = .mock(
+                trackPoints: [trainer: Self.trainerTrack, outdoor: Self.outdoorTrack],
+                rideIdsMissingIndoorCheck: [trainer, outdoor, trackless],
+                onSaveRideIsIndoor: { id, isIndoor in saved.withValue { $0[id] = isIndoor } }
+            )
+        } operation: {
+            await IndoorRide.backfill()
+        }
+
+        #expect(count == 1)
+        #expect(saved.value == [trainer: true, outdoor: false, trackless: false])
+    }
+
+    @Test("a ride deleted during its check doesn't end the batch, and isn't counted")
+    func backfillSkipsDeletedRide() async {
+        let deleted = UUID(1), next = UUID(2)
+        let saved = LockIsolated<[UUID]>([])
+
+        let count = await withDependencies {
+            var client = PersistenceClient.mock(
+                trackPoints: [deleted: Self.trainerTrack, next: Self.trainerTrack],
+                rideIdsMissingIndoorCheck: [deleted, next]
+            )
+            client.saveRideIsIndoor = { id, _ in
+                guard id != deleted else { throw PersistenceError.rideNotFound }
+                saved.withValue { $0.append(id) }
+            }
+            $0.persistenceClient = client
+        } operation: {
+            await IndoorRide.backfill()
+        }
+
+        #expect(count == 1)
+        #expect(saved.value == [next])
+    }
+
+    /// An unread track must not be stored as "not indoor", which would be final.
+    @Test("a failed read stores nothing and leaves the rest to the next launch")
+    func backfillStopsAtFailedRead() async {
+        let saves = LockIsolated(0)
+
+        let count = await withDependencies {
+            var client = PersistenceClient.mock(
+                rideIdsMissingIndoorCheck: [UUID(1), UUID(2)],
+                onSaveRideIsIndoor: { _, _ in saves.withValue { $0 += 1 } }
+            )
+            client.fetchTrackPoints = { id in
+                guard id != UUID(1) else { throw ReadFailed() }
+                return Self.trainerTrack
+            }
+            $0.persistenceClient = client
+        } operation: {
+            await IndoorRide.backfill()
+        }
+
+        #expect(count == 0)
+        #expect(saves.value == 0)
     }
 }

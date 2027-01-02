@@ -167,8 +167,8 @@ struct RidesFeature {
         /// A Finish's ride has been finalized (#725), from `AppFeature`'s ride-end save: it is
         /// in the list now, and owed its map thumbnail.
         case rideFinalized(UUID)
-        /// Renders the map thumbnail of every finished ride without one (#177), once a
-        /// Finish's ride is finalized. `AppFeature` runs the same backfill at launch.
+        /// Finds the indoor rides (#831), then renders the map thumbnail of every finished ride
+        /// without one (#177), once a Finish's ride is finalized. `AppFeature` runs the same backfill at launch.
         case captureMapThumbnails
         /// A capture stored at least one image; sent here and by `AppFeature`'s launch
         /// backfill.
@@ -265,6 +265,10 @@ struct RidesFeature {
             // to prevent — it runs one at a time (#248 review).
             case .captureMapThumbnails:
                 return .run { send in
+                    // First, as it needs no network: an indoor ride's row shows an icon, not its map (#831).
+                    if await IndoorRide.backfill() > 0 {
+                        await send(.reloadRides)
+                    }
                     if await RideMapThumbnail.backfill() > 0 {
                         await send(.mapThumbnailsCaptured)
                     }
@@ -279,7 +283,9 @@ struct RidesFeature {
                 return .merge(missing.map(loadThumbnail))
 
             case .rowAppeared(let id):
-                guard state.thumbnails[id] == nil else { return .none }
+                // An indoor ride's row has no map to load (#831).
+                guard state.thumbnails[id] == nil,
+                      state.rides.first(where: { $0.id == id })?.isIndoor != true else { return .none }
                 state.thumbnails[id] = .loading
                 return loadThumbnail(id)
 

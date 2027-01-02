@@ -112,6 +112,12 @@ final class Ride {
     @Attribute(.externalStorage)
     var mapThumbnailDark: Data?
 
+    // MARK: - Indoor (#831)
+    /// Whether this was a trainer ride (`IndoorRide.isIndoor`), so S14 shows an icon instead of the
+    /// map. Nil until `IndoorRide.backfill` has read the saved track, which needs every point and is
+    /// too much for a list row. Optional, so #186's mandatory-attribute backfill trap doesn't apply.
+    var isIndoor: Bool?
+
     // MARK: - Apple Health (#277)
     // Set by `finalizeRide`, cleared once the ride's `HKWorkout` is written or skipped as a
     // duplicate; `RideHealthWorkout.backfill` writes every ride still owed one. A launch close-out

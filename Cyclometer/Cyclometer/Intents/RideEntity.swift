@@ -18,7 +18,8 @@ struct RideEntity: IndexedEntity {
     @Property(title: "Start Date") var startDate: Date
     @Property(title: "Distance") var distance: Measurement<UnitLength>
     @Property(title: "Duration") var duration: Measurement<UnitDuration>
-    // Each is nil when the ride didn't record it, never 0 (#818): see `RideListSummary`.
+    // Each is nil when the ride didn't record it, never 0 (#818): see `RideListSummary`. Elevation,
+    // route and vehicle passes are nil for an indoor ride too, as S15 hides them (#831).
     @Property(title: "Elevation Gain") var elevationGain: Measurement<UnitLength>?
     @Property(title: "Elevation Loss") var elevationLoss: Measurement<UnitLength>?
     @Property(title: "Average Speed") var averageSpeed: Measurement<UnitSpeed>?
@@ -42,18 +43,19 @@ struct RideEntity: IndexedEntity {
         self.startDate = ride.startedAt
         self.distance = Measurement(value: ride.distanceMeters, unit: .meters)
         self.duration = Measurement(value: ride.durationSeconds, unit: .seconds)
-        self.elevationGain = ride.ascentMeters.map { Measurement(value: $0, unit: .meters) }
-        self.elevationLoss = ride.descentMeters.map { Measurement(value: $0, unit: .meters) }
         self.averageSpeed = ride.averageSpeedMPS.map { Measurement(value: $0, unit: .metersPerSecond) }
         self.maxSpeed = ride.maxSpeedMPS.map { Measurement(value: $0, unit: .metersPerSecond) }
         self.averageCadence = ride.averageCadenceRPM
         self.maxCadence = ride.maxCadenceRPM
-        self.routeName = ride.routeName
-        self.vehiclePasses = ride.vehiclePassCount
+        let outdoorRide = ride.isIndoor ? nil : ride
+        self.elevationGain = outdoorRide?.ascentMeters.map { Measurement(value: $0, unit: .meters) }
+        self.elevationLoss = outdoorRide?.descentMeters.map { Measurement(value: $0, unit: .meters) }
+        self.routeName = outdoorRide?.routeName
+        self.vehiclePasses = outdoorRide?.vehiclePassCount
     }
 
     /// What tells two rides with the same title apart: date, distance, duration, and elevation
-    /// gain when the ride recorded it.
+    /// gain when the entity has one.
     var subtitle: String {
         let date = startDate.formatted(date: .abbreviated, time: .omitted)
         let distance = unitSystem.distance(fromMeters: self.distance.converted(to: .meters).value)

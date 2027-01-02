@@ -1468,6 +1468,32 @@ struct PersistenceClientTests {
         #expect(try await client.fetchRideMapThumbnail(UUID()) == nil)
     }
 
+    @Test("only finished rides wait for their indoor check, newest first, and the answer reaches the list")
+    func indoorCheckRoundTrips() async throws {
+        let (client, _) = Self.makeLiveClient()
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        let older = UUID(), newer = UUID(), inProgress = UUID()
+        for (offset, id) in [older, newer, inProgress].enumerated() {
+            try await client.createRide(id, base.addingTimeInterval(TimeInterval(offset) * 3_600), nil)
+        }
+        for id in [older, newer] {
+            try await client.finalizeRide(id, base.addingTimeInterval(86_400), RideSummaryUpdate(
+                rideId: id, durationSeconds: 60, distanceMeters: 100, averageSpeedMPS: 2, maxSpeedMPS: 3
+            ), nil, .none)
+        }
+        #expect(try await client.fetchRideIdsMissingIndoorCheck() == [newer, older])
+        #expect(try await client.fetchRides().map(\.isIndoor) == [false, false])
+
+        try await client.saveRideIsIndoor(newer, true)
+        try await client.saveRideIsIndoor(older, false)
+
+        #expect(try await client.fetchRideIdsMissingIndoorCheck().isEmpty)
+        #expect(try await client.fetchRides().map(\.isIndoor) == [true, false])
+        await #expect(throws: PersistenceError.rideNotFound) {
+            try await client.saveRideIsIndoor(UUID(), true)
+        }
+    }
+
     // MARK: - VehiclePassEvent (#172)
 
     @Test("appendVehiclePassEvents persists a queryable VehiclePassEvent linked by rideId")

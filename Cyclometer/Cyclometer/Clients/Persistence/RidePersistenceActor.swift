@@ -125,6 +125,28 @@ actor RidePersistenceActor {
         }
     }
 
+    /// Finished rides not yet checked for being indoor, newest first (#831). Filters on
+    /// `endedAt != nil` for the enum-predicate reason given on `fetchResumableRide`.
+    func rideIdsMissingIndoorCheck() throws -> [UUID] {
+        do {
+            let descriptor = FetchDescriptor<Ride>(
+                predicate: #Predicate { $0.endedAt != nil && $0.isIndoor == nil },
+                sortBy: [SortDescriptor(\.startedAt, order: .reverse)]
+            )
+            return try modelContext.fetch(descriptor).map(\.id)
+        } catch {
+            logger.error("rideIdsMissingIndoorCheck failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
+    /// Whether the ride was indoor, worked out from its saved track (#831).
+    func saveIsIndoor(id: UUID, isIndoor: Bool) throws {
+        try savingChanges("saveIsIndoor", id: id, context: modelContext) {
+            try fetchRide(id: id).isIndoor = isIndoor
+        }
+    }
+
     /// Finished rides whose Apple Health workout hasn't landed, newest first (#277). Filters on
     /// `endedAt != nil` for the enum-predicate reason given on `fetchResumableRide`.
     func ridesOwedHealthWorkout() throws -> [OwedHealthWorkout] {
@@ -641,6 +663,7 @@ actor RidePersistenceActor {
             distanceMeters: ride.distanceMeters,
             durationSeconds: ride.durationSeconds,
             stravaSyncStatus: ride.syncRecord(for: .strava)?.status,
+            isIndoor: ride.isIndoor ?? false,
             ascentMeters: ride.ascentMeters,
             descentMeters: ride.descentMeters,
             averageSpeedMPS: hasSpeed ? ride.averageSpeedMPS : nil,

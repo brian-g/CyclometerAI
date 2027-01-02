@@ -76,6 +76,18 @@ struct SummaryReading: Equatable {
 /// S15's Summary values, each nil when the ride recorded nothing for it, so it is left out rather
 /// than dashed (UX.md §S15, #460).
 extension RideStats {
+    /// What S10 and S15 show of an indoor ride (#831): no climbing, vehicle passes or route, none of
+    /// which a trainer has.
+    var indoor: RideStats {
+        var stats = self
+        stats.ascentMeters = nil
+        stats.descentMeters = nil
+        stats.vehiclePassCount = nil
+        stats.routeId = nil
+        stats.routeName = nil
+        return stats
+    }
+
     /// The Summary's readings in order, those the ride recorded nothing for left out.
     func summaryReadings(_ unit: UnitSystem) -> [SummaryReading] {
         [

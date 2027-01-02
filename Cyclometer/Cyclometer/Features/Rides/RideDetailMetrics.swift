@@ -11,6 +11,8 @@ struct RideDetailTrack: Equatable, Sendable {
     var speed: [SpeedSample] = []
     var cadence: [CadenceSample] = []
     var heartRate: [HeartRateSample] = []
+    /// Shaded behind the speed, cadence and heart rate charts. Empty for an indoor ride (#831), whose
+    /// altitude is only drift.
     var altitude: [AltitudeSample] = []
     /// `RideDetailSeries.secondsByBPM`: the live Heart Rate sheet's tally, from the same points.
     var secondsByBPM: [Int: Int] = [:]
@@ -26,6 +28,8 @@ struct RideDetailTrack: Equatable, Sendable {
     /// The direction of travel at each moving second, which the Weather section sets the
     /// recorded wind against (#151).
     var movingHeadings: [TimedHeading] = []
+    /// A trainer ride (#831), for an S15 opened before `IndoorRide.backfill` checked the ride.
+    var isIndoor = false
 }
 
 // In an extension, so the struct keeps its memberwise initializer.
@@ -34,11 +38,12 @@ extension RideDetailTrack {
     /// replay. The track doesn't record which source each altitude came from, so
     /// `altitudeSource` is the caller's guess, as the finish-stats backfill makes it.
     init(points: [TrackPointDTO], altitudeSource: AltitudeResolver.Source) {
+        isIndoor = IndoorRide.isIndoor(points)
         if let series = WatermarkSeed(wholeRide: points) {
             speed = series.speed
             cadence = series.cadence
             heartRate = series.heartRate
-            altitude = series.altitude
+            altitude = isIndoor ? [] : series.altitude
         }
         secondsByBPM = RideDetailSeries.secondsByBPM(points)
         let elevation = ElevationTracker.replaying(savedTrack: points, source: altitudeSource)

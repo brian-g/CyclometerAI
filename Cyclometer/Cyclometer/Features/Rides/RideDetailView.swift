@@ -95,7 +95,7 @@ struct RideDetailList<MapHeader: View>: View {
                     .listRowSeparator(.hidden)
             }
             // Strava Segments (#633) and Synced To (#632) end the Summary card (Brian, #633).
-            RideSummarySection(stats: store.stats, unit: store.unitSystem,
+            RideSummarySection(stats: store.shownStats, unit: store.unitSystem,
                                hasTrailingRows: store.showsStravaSegments || store.syncedTo != nil) { passes in
                 // A `Button`, not a `NavigationLink`, as it opens a sheet, so the chevron saying
                 // the row opens something is added here (#660), drawn as a link's: at the trailing
@@ -139,7 +139,7 @@ struct RideDetailList<MapHeader: View>: View {
                         Text(route.name)
                     }
                 }
-            } else if let routeName = store.stats?.routeName {
+            } else if let routeName = store.shownStats?.routeName {
                 Section("Route") {
                     Text(routeName)
                 }
@@ -445,7 +445,8 @@ struct RideMapView: View {
 private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.Sensors = .all,
                                notes: String = "", strava: RideDetailPreview.Strava? = nil) -> some View {
     let summary = RideListSummary(id: UUID(), title: "River Loop", startedAt: .now.addingTimeInterval(-86_400),
-                                  distanceMeters: 12_600, durationSeconds: TimeInterval(RideDetailPreview.seconds))
+                                  distanceMeters: 12_600, durationSeconds: TimeInterval(RideDetailPreview.seconds),
+                                  isIndoor: sensors == .indoor)
     let track = sensors == .noTrack ? [] : RideDetailPreview.trackPoints(rideId: summary.id, sensors: sensors)
     var stats = RideDetailPreview.stats(track: track, sensors: sensors, route: route, notes: notes)
     stats.stravaRecord = strava.map(RideDetailPreview.stravaRecord)
@@ -494,7 +495,13 @@ private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.
     rideDetailPreview(route: nil, notes: "Headwind all the way out, tailwind home. New tyres feel quick.")
 }
 
-/// No drawable track — a trainer ride: no map header, and the title block at the top (#538).
+/// A trainer ride: no map header, climbing, vehicle passes or route, and the title block under the
+/// toolbar (#831).
+#Preview("Ride Detail — indoor") {
+    rideDetailPreview(route: RouteSummary.previewRoutes[1], sensors: .indoor)
+}
+
+/// No drawable track: laid out as an indoor ride (#538).
 #Preview("Ride Detail — no track") {
     rideDetailPreview(route: nil, sensors: .noTrack)
 }
@@ -528,7 +535,7 @@ private func rideDetailPreview(route: RouteSummary?, sensors: RideDetailPreview.
 /// A short synthetic ride for the preview only — a loop with a climb, and a heart rate and
 /// cadence that follow it.
 private enum RideDetailPreview {
-    enum Sensors { case all, gpsOnly, noAltitude, noTrack }
+    enum Sensors { case all, gpsOnly, noAltitude, noTrack, indoor }
     /// Synced a day ago, or a minute ago with no segments matched yet.
     enum Strava { case synced, processing }
 
@@ -550,16 +557,18 @@ private enum RideDetailPreview {
         (0..<seconds).map { second in
             let angle = Double(second) / Double(seconds) * 2 * .pi
             let effort = sin(angle / 2)
+            // A trainer's GPS wanders a metre or so, while the wheel sensor counts the distance.
+            let radius = sensors == .indoor ? 0.00001 : 0.01
             let heartRate = sensors == .gpsOnly ? nil : 120 + Int(40 * effort)
             return TrackPointDTO(
                 rideId: rideId,
                 timestamp: Date(timeIntervalSince1970: 1_750_000_000 + Double(second)),
-                latitude: 37.3349 + 0.01 * sin(angle),
-                longitude: -122.0090 + 0.01 * cos(angle),
+                latitude: 37.3349 + radius * sin(angle),
+                longitude: -122.0090 + radius * cos(angle),
                 altitudeMeters: sensors == .noAltitude ? nil : 100 + 60 * effort,
                 horizontalAccuracyMeters: 5,
                 speedMPS: 7 - 2 * effort,
-                speedSource: .gps,
+                speedSource: sensors == .indoor ? .bleWheel : .gps,
                 heartRateBPM: heartRate,
                 heartRateSource: heartRate == nil ? .none : .bleHR,
                 cadenceRPM: sensors == .gpsOnly ? nil : 92 - Int(20 * effort)

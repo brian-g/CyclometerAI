@@ -56,6 +56,11 @@ struct PersistenceClient: Sendable {
     /// per row as S14 shows it rather than with `fetchRides`, so a reload of the list never
     /// pulls every ride's images off disk.
     var fetchRideMapThumbnail: @Sendable (UUID) async throws -> RideMapThumbnailData?
+    /// Finished rides not yet checked for being indoor, newest first: what `IndoorRide.backfill`
+    /// works through (#831). A ride whose track isn't on hand is left out, as for the backfills below.
+    var fetchRideIdsMissingIndoorCheck: @Sendable () async throws -> [UUID]
+    /// Stores whether a ride was indoor, which settles its check.
+    var saveRideIsIndoor: @Sendable (UUID, Bool) async throws -> Void
     /// Finished rides whose Apple Health workout hasn't landed yet, newest first — what
     /// `RideHealthWorkout.backfill` works through (#277).
     var fetchRidesOwedHealthWorkout: @Sendable () async throws -> [OwedHealthWorkout]
@@ -264,6 +269,15 @@ extension PersistenceClient: DependencyKey {
             },
             fetchRideIdsMissingMapThumbnail: { try await stores.rideActor.rideIdsMissingMapThumbnail() },
             fetchRideMapThumbnail: { try await stores.rideActor.fetchMapThumbnail(id: $0) },
+            fetchRideIdsMissingIndoorCheck: {
+                try await ridesWithTrackOnHand(try await stores.rideActor.rideIdsMissingIndoorCheck(), rideId: { $0 }, stores: stores)
+            },
+            saveRideIsIndoor: { id, isIndoor in
+                try await stores.rideActor.saveIsIndoor(id: id, isIndoor: isIndoor)
+                // Checked after the finish that indexed the ride with its elevation gain. Only an
+                // indoor one changes, so the first launch doesn't index every older ride again (#831).
+                if isIndoor { await searchIndex.rideChanged(id) }
+            },
             fetchRidesOwedHealthWorkout: {
                 try await ridesWithTrackOnHand(try await stores.rideActor.ridesOwedHealthWorkout(), rideId: \.rideId, stores: stores)
             },
@@ -421,6 +435,8 @@ extension PersistenceClient: DependencyKey {
         saveRideMapThumbnail: { _, _, _ in },
         fetchRideIdsMissingMapThumbnail: { [] },
         fetchRideMapThumbnail: { _ in nil },
+        fetchRideIdsMissingIndoorCheck: { [] },
+        saveRideIsIndoor: { _, _ in },
         fetchRidesOwedHealthWorkout: { [] },
         settleRideHealthWorkout: { _ in },
         setHealthWorkoutStatus: { _, _ in },
