@@ -5629,4 +5629,6 @@ captures; Sketch adds frames and captions.
       `AppFeatureTests`, `RidesSnapshotTests`, `RideDetailFeatureTests`, `RideDetailEditTests`,
       `RideSummaryFeatureTests`
 - [x] Review fix: Siri's climbing total leaves indoor rides out (`RideTotals`, `RideQueryTests`, PRD §8.11)
-- [x] Full suite: 4,496 passed, 0 failed, 10 skipped, 12 expected failures
+- [x] Spotlight, Siri and Shortcuts: `RideEntity` has no elevation, route or vehicle passes for an indoor ride, and it is
+      indexed again once found to be indoor (Brian)
+- [x] Full suite: 4,498 passed, 0 failed, 10 skipped, 12 expected failures

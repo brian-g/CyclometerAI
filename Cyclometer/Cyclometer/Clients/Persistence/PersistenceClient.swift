@@ -272,7 +272,12 @@ extension PersistenceClient: DependencyKey {
             fetchRideIdsMissingIndoorCheck: {
                 try await ridesWithTrackOnHand(try await stores.rideActor.rideIdsMissingIndoorCheck(), rideId: { $0 }, stores: stores)
             },
-            saveRideIsIndoor: { try await stores.rideActor.saveIsIndoor(id: $0, isIndoor: $1) },
+            saveRideIsIndoor: { id, isIndoor in
+                try await stores.rideActor.saveIsIndoor(id: id, isIndoor: isIndoor)
+                // Checked after the finish that indexed the ride with its elevation gain. Only an
+                // indoor one changes, so the first launch doesn't index every older ride again (#831).
+                if isIndoor { await searchIndex.rideChanged(id) }
+            },
             fetchRidesOwedHealthWorkout: {
                 try await ridesWithTrackOnHand(try await stores.rideActor.ridesOwedHealthWorkout(), rideId: \.rideId, stores: stores)
             },

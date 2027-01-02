@@ -108,6 +108,26 @@ struct RideEntityQueryTests {
         #expect(ride.routeName == nil)
     }
 
+    @Test("An indoor ride has no elevation, route or vehicle passes, as S15 hides them, and keeps the rest (#831)")
+    func entityIndoorRide() {
+        var trainer = Self.climb(38)
+        trainer.descentMeters = 36
+        trainer.averageSpeedMPS = 7.2
+        trainer.averageCadenceRPM = 88
+        trainer.vehiclePassCount = 2
+        trainer.routeName = "River Loop"
+        trainer.isIndoor = true
+
+        let ride = RideEntity(trainer, unitSystem: .metric)
+        #expect(ride.elevationGain == nil)
+        #expect(ride.elevationLoss == nil)
+        #expect(ride.vehiclePasses == nil)
+        #expect(ride.routeName == nil)
+        #expect(ride.averageSpeed == Measurement(value: 7.2, unit: .metersPerSecond))
+        #expect(ride.averageCadence == 88)
+        #expect(ride.subtitle.hasSuffix("· 1:00"))
+    }
+
     // MARK: - What Spotlight and Siri show (#819)
 
     static func climb(_ ascentMeters: Double?) -> RideListSummary {
