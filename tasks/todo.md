@@ -5624,7 +5624,7 @@ captures; Sketch adds frames and captions.
 - [x] Ride Detail and Ride Summary: no Ascent, Descent, Vehicle Passes or Route for an indoor ride (Brian), nor
       Ride Detail's Elevation section and the elevation shading behind its charts
 - [x] UX.md §S10, §S14 and §S15, DataModel.md §3.1 and §9
-- [ ] Brian checks it on device
+- [x] Brian checked it on device
 - [x] Tests: `IndoorRideTests`, `PersistenceClientTests`, `RideSchemaMigrationTests`, `RidesFeatureTests`,
       `AppFeatureTests`, `RidesSnapshotTests`, `RideDetailFeatureTests`, `RideDetailEditTests`,
       `RideSummaryFeatureTests`
