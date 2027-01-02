@@ -5632,3 +5632,16 @@ captures; Sketch adds frames and captions.
 - [x] Spotlight, Siri and Shortcuts: `RideEntity` has no elevation, route or vehicle passes for an indoor ride, and it is
       indexed again once found to be indoor (Brian)
 - [x] Full suite: 4,498 passed, 0 failed, 10 skipped, 12 expected failures
+
+---
+
+## #770: The 2×1 Heart Rate widget shows the zone (2027-01-02)
+
+- [x] `HeartRateWidget`: a "Zone" small hero with its colour dot (Brian) left of Avg at 2×1, "—" with no reading
+- [x] UX.md §W4
+- [x] Previews checked: live, no reading, largest text size
+- [x] Zone gives way at text sizes too large to fit it, rather than truncating the heart rate
+- [x] Brian checked it
+- [x] References re-recorded: `HeartRateWidgetSnapshotTests` (4, and 1 new for the largest text size),
+      `AddWidgetSheetSnapshotTests` (2)
+- [x] Full suite: 4,499 passed, 0 failed, 10 skipped, 12 expected failures

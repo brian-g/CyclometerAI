@@ -4,7 +4,7 @@ import SwiftUI
 @testable import Cyclometer
 
 /// W4 Heart Rate (#145), built as W5 Cadence: the watermark on zone bands, the ▲ trend from
-/// Design.sketch "W4 - Heart Rate", and Avg/Max at 2×1.
+/// Design.sketch "W4 - Heart Rate", and Zone/Avg/Max at 2×1.
 @MainActor
 final class HeartRateWidgetSnapshotTests: XCTestCase {
 
@@ -59,6 +59,15 @@ final class HeartRateWidgetSnapshotTests: XCTestCase {
         assertSnapshot(
             of: widget(size: .twoByOne, scheme: .dark),
             as: .image(layout: canvas2x1, traits: .snapshot(.dark))
+        )
+    }
+
+    /// Zone gives way at the largest text size, rather than truncating the heart rate (#770).
+    func testHeartRateWidgetTwoByOneLargestText() {
+        assertSnapshot(
+            of: widget(size: .twoByOne),
+            as: .image(layout: canvas2x1,
+                       traits: .snapshot { $0.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge })
         )
     }
 
