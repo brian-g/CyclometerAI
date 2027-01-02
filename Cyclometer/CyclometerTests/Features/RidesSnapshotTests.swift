@@ -174,6 +174,13 @@ final class RidesSnapshotTests: XCTestCase {
         assertBothSchemes(screen(rides: Self.rides), named: "populated")
     }
 
+    /// An indoor ride (#831): the icon instead of the map, even with a map stored, beside one with its map.
+    func testRideHistoryIndoorRide() {
+        var rides = Array(Self.rides.prefix(2))
+        rides[0].isIndoor = true
+        assertBothSchemes(screen(rides: rides), named: "indoor")
+    }
+
     /// No rides yet: §S14's `ContentUnavailableView` and its Start New Ride action.
     func testEmptyRideHistory() {
         assertBothSchemes(screen(rides: []), named: "empty")

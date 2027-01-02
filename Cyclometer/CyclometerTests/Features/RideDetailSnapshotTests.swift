@@ -218,6 +218,20 @@ final class RideDetailSnapshotTests: XCTestCase {
         assertBothSchemes(screen(points, stats: Self.stats(points), drawsTrack: false), named: "no-track")
     }
 
+    /// A trainer ride with every sensor, on a route (#831): no map header, Ascent, Descent, Vehicle
+    /// Passes, Route or Elevation, and no elevation shading behind the charts.
+    func testRideDetailIndoor() {
+        let route = RouteSummary.previewRoutes[1]
+        let points = RideDetailFeatureTests.indoorTrack(
+            count: 1_800,
+            heartRate: { 125 + Int(40 * sin(Double($0) / 200)) },
+            altitude: { 250 + 30 * sin(Double($0) / 300) },
+            speed: { 6 + 2 * sin(Double($0) / 150) }
+        )
+        assertBothSchemes(screen(points, stats: Self.stats(points, route: route), route: route, drawsTrack: false),
+                          named: "indoor")
+    }
+
     /// Ridden on a saved route: a Route section under the map, linking to S20 (#426).
     func testRideDetailOnRoute() {
         let route = RouteSummary.previewRoutes[1]

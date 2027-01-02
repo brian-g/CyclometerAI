@@ -1,7 +1,8 @@
 # Cyclometer — Data Model Specification
 **Version:** 1.4
 **Date:** 2026-05-21
-**Updated:** 2026-12-26 (#793) — §3.1 and §9: `isHealthWorkoutDeferred` built (schema 1.1.10), written with `isHealthWorkoutOwed` from one `HealthWorkoutStatus`.  
+**Updated:** 2027-01-01 (#831) — §3.1 and §9: `Ride.isIndoor`, nil until checked, so S14 shows an icon instead of a map for a trainer ride (schema 1.3.3).  
+**Previously:** 2026-12-26 (#793) — §3.1 and §9: `isHealthWorkoutDeferred` built (schema 1.1.10), written with `isHealthWorkoutOwed` from one `HealthWorkoutStatus`.  
 **Previously:** 2026-12-11 (#706) — §3.10: `Route.startLatitude` and `startLongitude`, the polyline's first point, so S19 and S05.2 order the library by distance to each start without decoding a polyline. Optional; `backfillRouteStarts` fills in routes imported before them. §9 adds 1.3.2.  
 **Previously:** 2026-11-28 (#633) — §3.8.1: S15 reads and writes the ride's efforts (`Ride.stravaSegmentCache`, `PersistenceClient.fetchStravaSegments` / `saveStravaSegments`); a read ignores efforts past seven days, and `purgeStravaCaches(fetchedBefore:)` is the sweep. S15 leaves out efforts with `isHidden`. `bestElapsedSeconds` and `bestDate` are removed: S15 shows no best time (#633). Older cached JSON still decodes, as the extra keys are ignored. A write replaces bytes this build can't read, unlike the rider's own JSON columns: the data is Strava's, and Strava answers again. No schema change.  
 **Previously:** 2026-11-26 (#630) — §3.1: `Ride.isSyncOwed: Bool = false`, true while any sync record is pending, uploading or processing, so the upload queue finds them with a predicate; `RideSyncRecord.remoteUploadId`, the upload id a `processing` record resumes polling. `SyncStatus.isOwed`. §9 adds 1.3.1.  
@@ -213,6 +214,12 @@ final class Ride {
     var mapThumbnailLight: Data?
     @Attribute(.externalStorage)
     var mapThumbnailDark: Data?
+
+    // MARK: - Indoor (#831)
+    // Whether this was a trainer ride, by the rule behind Strava's trainer flag (IndoorRide):
+    // S14 shows an icon instead of the map. Nil until IndoorRide.backfill has read the saved
+    // track, after the Finish or at launch.
+    var isIndoor: Bool?
 
     // MARK: - Apple Health (#277)
     // Set by finalizeRide when the rider's remembered Sync To Apple Health choice is on (revised
@@ -1404,6 +1411,7 @@ zone 1 rather than dividing by zero — unreachable through validation, but the 
 | 1.3 (Phase 2 — Strava) | Add `Ride.stravaSegmentEffortsData`, `Ride.stravaSegmentsFetchedAt`, `Route.stravaRouteID`, `Route.stravaSegmentsData` and `Route.stravaSegmentsFetchedAt`, all optional, so inferred lightweight migration applies; `SyncStatus` gains `processing`. ConnectedService and the sync defaults are AppPreferences document fields (§3.8), not a schema stage. Built in #628; `RideSchemaMigrationTests` and `RouteSchemaMigrationTests` open an older store with the new columns nil, and `AppPreferencesTests` decodes a document without the new keys |
 | 1.3.1 (Phase 2 — #630) | Add `Ride.isSyncOwed: Bool = false` at the declaration, so inferred lightweight migration gives older rides false (#186): none has a sync record. `RideSyncRecord.remoteUploadId` is a field of the JSON column, optional, and needs no stage. `RideSchemaMigrationTests` covers it |
 | 1.3.2 (#706) | Add `Route.startLatitude` and `Route.startLongitude`, optional, so inferred lightweight migration adds them as nil. `backfillRouteStarts`, run by S19 and S05.2, decodes each older route's polyline once to fill them in. `RouteSchemaMigrationTests` covers it |
+| 1.3.3 (#831) | Add `Ride.isIndoor: Bool?`, optional, so inferred lightweight migration adds it as nil (#186 doesn't apply). `IndoorRide.backfill` reads each older ride's track once at launch to fill it in. `RideSchemaMigrationTests` covers it |
 | 2.0 (Phase 3 — Power) | Add TrackPointMO.powerWatts column; add Ride.powerAverageWatts |
 
 Key rules:

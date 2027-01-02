@@ -5612,3 +5612,20 @@ captures; Sketch adds frames and captions.
 - [x] Tests written: `RideQueryTests`
 - [x] Brian checked it on device: the new phrase, all six periods in Shortcuts, Pause / Resume / End / Start phrases
 - [x] Full suite: 4,481 passed, 0 failed, 10 skipped, 12 expected failures
+
+---
+
+## #831: Indoor rides show an icon, not a map, in the Ride list (2027-01-01)
+
+- [x] `Ride.isIndoor`, nil until checked; `IndoorRide.backfill` after a Finish and at launch
+- [x] `RideRow`: `figure.indoor.cycle` instead of the map thumbnail
+- [x] Ride Detail: no map header for an indoor ride, so the page starts under the toolbar (Brian)
+- [x] Ride Summary: no map row for an indoor ride (Brian)
+- [x] Ride Detail and Ride Summary: no Ascent, Descent, Vehicle Passes or Route for an indoor ride (Brian), nor
+      Ride Detail's Elevation section and the elevation shading behind its charts
+- [x] UX.md §S10, §S14 and §S15, DataModel.md §3.1 and §9
+- [ ] Brian checks it on device
+- [x] Tests: `IndoorRideTests`, `PersistenceClientTests`, `RideSchemaMigrationTests`, `RidesFeatureTests`,
+      `AppFeatureTests`, `RidesSnapshotTests`, `RideDetailFeatureTests`, `RideDetailEditTests`,
+      `RideSummaryFeatureTests`
+- [x] Full suite: 4,495 passed, 0 failed, 10 skipped, 12 expected failures

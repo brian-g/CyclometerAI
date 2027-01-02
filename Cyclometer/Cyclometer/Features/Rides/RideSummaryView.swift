@@ -39,11 +39,14 @@ struct RideSummaryList<MapRow: View>: View {
     var body: some View {
         let unit = store.unitSystem
         List {
-            Section {
-                mapRow
-                    .frame(height: RideSummaryView.mapHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: Spacing.cornerMd, style: .continuous))
-                    .listRowInsets(EdgeInsets())
+            // No map for an indoor ride, which went nowhere (#831).
+            if store.summary?.isIndoor != true {
+                Section {
+                    mapRow
+                        .frame(height: RideSummaryView.mapHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: Spacing.cornerMd, style: .continuous))
+                        .listRowInsets(EdgeInsets())
+                }
             }
             // Labelled above their fields, as S15's Edit sheet lays them out (#645).
             Section("Title") {
@@ -80,7 +83,7 @@ struct RideSummaryList<MapRow: View>: View {
                 // S15's Summary (#645), led by what S15 shows in its title block. A plain passes
                 // row: S10 has no passes sheet.
                 RideSummarySection(
-                    stats: store.stats, unit: unit,
+                    stats: store.shownStats, unit: unit,
                     leading: store.summary?.leadingReadings(unit, movingSeconds: store.stats?.movingSeconds) ?? [],
                     // The stats read failed: say so, rather than a Summary that looks complete.
                     note: store.stats == nil ? "The rest of this ride's stats couldn't be loaded" : nil
@@ -88,7 +91,7 @@ struct RideSummaryList<MapRow: View>: View {
                     LabeledContent("Vehicle Passes", value: passes.formatted())
                 }
                 // As S15 shows a route: here without a link, since S10 isn't on the Rides stack.
-                if let route = store.stats?.routeName {
+                if let route = store.shownStats?.routeName {
                     Section("Route") {
                         Text(route)
                     }
@@ -215,6 +218,7 @@ private func previewList(
     connectedServices: [ConnectedService] = [],
     syncDestinationDefaults: [SyncDestination: Bool] = [:],
     hasFullAccess: Bool = true,
+    isIndoor: Bool = false,
     rideId: UUID = UUID()
 ) -> some View {
     withDependencies {
@@ -231,7 +235,7 @@ private func previewList(
         state.load = load
         state.hasFullAccess = hasFullAccess
         state.summary = RideListSummary(id: rideId, title: "", startedAt: .now,
-                                        distanceMeters: 52_000, durationSeconds: 7_265)
+                                        distanceMeters: 52_000, durationSeconds: 7_265, isIndoor: isIndoor)
         state.stats = stats
         state.title = "Morning Ride"
         state.notes = notes
@@ -244,6 +248,11 @@ private func previewList(
 
 #Preview("Ride Summary") {
     previewList()
+}
+
+/// A trainer ride: no map row, climbing, vehicle passes or route (#831).
+#Preview("Ride Summary — indoor") {
+    previewList(isIndoor: true)
 }
 
 /// Notes typed in (#645): the field grows past its four lines.

@@ -65,6 +65,21 @@ struct RideDetailFeatureTests {
         }
     }
 
+    /// `track` on a trainer (#831): the wheel sensor counts the distance while GPS stays put.
+    nonisolated static func indoorTrack(
+        count: Int = 200,
+        heartRate: (Int) -> Int? = { 120 + $0 % 60 },
+        altitude: (Int) -> Double? = { 250 + Double($0) },
+        speed: (Int) -> Double = { _ in 6 }
+    ) -> [TrackPointDTO] {
+        track(count: count, heartRate: heartRate, altitude: altitude, speed: speed).map { point in
+            var point = point
+            point.latitude = 45
+            point.speedSource = .bleWheel
+            return point
+        }
+    }
+
     private static let pass = VehiclePassEventDTO(
         rideId: summary.id, timestamp: Date(timeIntervalSince1970: 1_700_000_005),
         latitude: 45.0005, longitude: -93, alertLevelAtPass: .caution,
@@ -104,6 +119,43 @@ struct RideDetailFeatureTests {
         #expect(store.state.track?.altitude.last?.meters == 269)
         #expect(store.state.stats == Self.stats)
         #expect(store.state.vehiclePasses == [Self.pass])
+    }
+
+    /// The summary doesn't say the ride is indoor, as from S20's Previous Rides: the track does.
+    @Test("an indoor ride shows no map, climbing, passes, route or elevation (#831)")
+    func indoorRideLeavesOutTheOutdoors() async {
+        let route = RouteSummary.previewRoutes[1]
+        var stats = Self.stats
+        stats.ascentMeters = 40
+        stats.descentMeters = 38
+        stats.averageHeartRateBPM = 140
+        stats.routeId = route.id
+        stats.routeName = route.name
+        let store = makeStore(persistenceClient: .mock(
+            trackPoints: [Self.summary.id: Self.indoorTrack()],
+            rideStats: [Self.summary.id: stats],
+            routes: [route]
+        ))
+
+        await load(store)
+
+        #expect(store.state.isIndoor)
+        #expect(store.state.trackSegments.isEmpty)
+        #expect(!store.state.reservesMapHeader)
+        #expect(store.state.route == route)
+        #expect(store.state.linkedRoute == nil)
+        #expect(store.state.elevationMetrics == nil)
+        let shown = store.state.shownStats
+        #expect(shown?.ascentMeters == nil)
+        #expect(shown?.descentMeters == nil)
+        #expect(shown?.vehiclePassCount == nil)
+        #expect(shown?.routeName == nil)
+        // The rest stays, without the elevation shading behind it.
+        #expect(shown?.averageCadenceRPM == 90)
+        #expect(store.state.track?.speed.isEmpty == false)
+        #expect(store.state.heartRateMetrics?.altitudeHistory == [])
+        #expect(store.state.rideMetrics?.altitudeHistory == [])
+        #expect(store.state.cadence?.detail.altitudeSamples == [])
     }
 
     // MARK: Weather (#151)

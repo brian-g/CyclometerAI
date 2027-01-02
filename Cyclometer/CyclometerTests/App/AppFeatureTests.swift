@@ -1013,6 +1013,8 @@ struct AppFeatureTests {
         }
         let finalized = LockIsolated<[UUID]>([])
         let saved = LockIsolated<[UUID]>([])
+        let trainer = UUID()
+        let indoor = LockIsolated<[UUID: Bool]>([:])
         let workouts = LockIsolated<[UUID]>([])
         let earlier = OwedHealthWorkout(
             rideId: UUID(),
@@ -1032,10 +1034,12 @@ struct AppFeatureTests {
             $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
             $0.calendar = Calendar(identifier: .gregorian)
             var client = PersistenceClient.mock(
-                trackPoints: [orphan.rideId: track],
+                trackPoints: [orphan.rideId: track, trainer: IndoorRideTests.trainerTrack],
                 rideIdsMissingMapThumbnail: [orphan.rideId],
+                rideIdsMissingIndoorCheck: [orphan.rideId, trainer],
                 onFinalizeRideWithoutWorkout: { id, _, _ in finalized.withValue { $0.append(id) } },
-                onSaveRideMapThumbnail: { id, _, _ in saved.withValue { $0.append(id) } }
+                onSaveRideMapThumbnail: { id, _, _ in saved.withValue { $0.append(id) } },
+                onSaveRideIsIndoor: { id, isIndoor in indoor.withValue { $0[id] = isIndoor } }
             )
             client.fetchRidesOwedHealthWorkout = { owed.value }
             client.settleRideHealthWorkout = { id in owed.withValue { $0.removeAll { $0.rideId == id } } }
@@ -1046,13 +1050,15 @@ struct AppFeatureTests {
         store.exhaustivity = .off
 
         await store.send(.resumableRideFetched(orphan))
-        // The list reloads for the closed-out ride, then the capture tells the Rides tab its
-        // image landed.
+        // The list reloads for the closed-out ride, and again for the one found to be indoor
+        // (#831), then the capture tells the Rides tab its image landed.
+        await store.receive(\.rides.reloadRides)
         await store.receive(\.rides.reloadRides)
         await store.receive(\.rides.mapThumbnailsCaptured)
         await store.finish(timeout: effectDrainTimeout)
 
         #expect(finalized.value == [orphan.rideId])
+        #expect(indoor.value == [orphan.rideId: false, trainer: true])
         #expect(saved.value == [orphan.rideId])
         #expect(workouts.value == [earlier.rideId])
         #expect(owed.value.isEmpty)

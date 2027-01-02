@@ -1745,8 +1745,8 @@ struct AppFeature {
         }
     }
 
-    /// What a finished ride is owed after its finalize: its thumbnail (#177), its Apple Health
-    /// workout (#277) and its finish stats (#460). Covers rides closed out here, which never
+    /// What a finished ride is owed after its finalize: its indoor check (#831), its thumbnail
+    /// (#177), its Apple Health workout (#277) and its finish stats (#460). Covers rides closed out here, which never
     /// reached `ActiveRideFeature`'s Finish, and anything a past attempt failed to do. Tells the
     /// Rides tab when a thumbnail landed, so rows already on screen go back for their image (#248).
     ///
@@ -1754,6 +1754,10 @@ struct AppFeature {
     private static func backfillFinishedRides(send: Send<Action>) async {
         async let workouts = RideHealthWorkout.backfill()
         async let finishStats = RideFinishStats.backfill()
+        // Before the maps, as it needs no network: the Rides tab shows an icon for these (#831).
+        if await IndoorRide.backfill() > 0 {
+            await send(.rides(.reloadRides))
+        }
         if await RideMapThumbnail.backfill() > 0 {
             await send(.rides(.mapThumbnailsCaptured))
         }

@@ -48,7 +48,8 @@ struct RideDetailFeature {
         var summary: RideListSummary
 
         /// One polyline per stretch of riding (#263). Empty until the track loads, and empty for
-        /// good for a ride with no drawable track.
+        /// good for a ride with no drawable track, or an indoor one (#831), whose track is only GPS
+        /// wandering.
         var trackSegments: [[RouteCoordinate]] = []
 
         /// What the metric sections take from the track (#536). Nil until it loads, and nil for
@@ -79,9 +80,9 @@ struct RideDetailFeature {
         var route: RouteSummary?
 
         /// The route the Route row links to: not a Strava one while Free (#667), which leaves its
-        /// name without a link, as disconnecting Strava does.
+        /// name without a link, as disconnecting Strava does. Nor one for an indoor ride (#831).
         var linkedRoute: RouteSummary? {
-            guard let route, !route.isStravaRoute || entitlement.hasFullAccess else { return nil }
+            guard !isIndoor, let route, !route.isStravaRoute || entitlement.hasFullAccess else { return nil }
             return route
         }
 
@@ -145,13 +146,20 @@ struct RideDetailFeature {
         /// Strava is still processing.
         var showsStravaSegments: Bool { stravaSegmentsSource != nil && segments.showsRow }
 
+        /// A trainer ride (#831): as the list knew it, or as the track just read shows.
+        var isIndoor: Bool { summary.isIndoor || track?.isIndoor == true }
+
+        /// `stats` as the Summary and Route sections show them: an indoor ride leaves some out (#831).
+        var shownStats: RideStats? { isIndoor ? stats?.indoor : stats }
+
         /// Whether S15 keeps room for the map header (#538): once a drawable track has loaded,
         /// and while the track is still loading for a ride that covered ground, so the title
         /// block doesn't drop half a screen when the track lands. A ride with distance but no
-        /// GPS track, such as one on a trainer with a speed sensor, gives the room back on load.
+        /// GPS track gives the room back on load. One known to be indoor never takes it (#831); one
+        /// not checked yet (`RideListSummary.isIndoor`) gives it back on load too.
         var reservesMapHeader: Bool {
             if !trackSegments.isEmpty { return true }
-            return track == nil && !trackReadFailed && summary.distanceMeters > 0
+            return track == nil && !trackReadFailed && summary.distanceMeters > 0 && !summary.isIndoor
         }
 
         var unitSystem: UnitSystem { preferences.preferredUnit }
@@ -190,7 +198,7 @@ struct RideDetailFeature {
         }
 
         var elevationMetrics: ElevationMetrics? {
-            guard let track, let stats else { return nil }
+            guard !isIndoor, let track, let stats else { return nil }
             return .wholeRide(track: track, stats: stats, unit: unitSystem)
         }
 
@@ -415,9 +423,10 @@ struct RideDetailFeature {
                             // likely used it.
                             let source: AltitudeResolver.Source = altimeterClient.isAvailable() ? .barometric : .gps
                             // Derived here, once per load, rather than by the view on every body pass.
+                            let track = RideDetailTrack(points: points, altitudeSource: source)
                             await send(.trackLoaded(
-                                segments: RideMapThumbnail.drawableSegments(points),
-                                track: RideDetailTrack(points: points, altitudeSource: source)
+                                segments: track.isIndoor ? [] : RideMapThumbnail.drawableSegments(points),
+                                track: track
                             ))
                         } catch {
                             logger.error("fetchTrackPoints failed for \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")

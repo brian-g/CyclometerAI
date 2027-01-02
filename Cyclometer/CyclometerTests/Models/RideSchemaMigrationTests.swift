@@ -392,6 +392,26 @@ struct RideSchemaMigrationTests {
         }
     }
 
+    @Test("a ride from before #831 migrates unchecked for being indoor, and is checked once")
+    func legacyRideIsUncheckedForIndoor() async throws {
+        try await withTemporaryStoreURL(prefix: "RideMigration") { url in
+            let rideId = UUID()
+            try writeLegacyStore(at: url, rideId: rideId, startedAt: .now)
+            let container = try openStore(at: url)
+            let context = ModelContext(container)
+            let legacyRide = try #require(context.fetch(FetchDescriptor<Ride>()).first)
+            #expect(legacyRide.isIndoor == nil)
+            legacyRide.endedAt = legacyRide.startedAt.addingTimeInterval(4_212)
+            try context.save()
+
+            let actor = RidePersistenceActor(modelContainer: container)
+            #expect(try await actor.rideIdsMissingIndoorCheck() == [rideId])
+            try await actor.saveIsIndoor(id: rideId, isIndoor: true)
+            #expect(try await actor.rideIdsMissingIndoorCheck().isEmpty)
+            #expect(try await actor.fetchRideSummary(id: rideId)?.isIndoor == true)
+        }
+    }
+
     @Test("a migrated store is writable, not just readable")
     func migratedStoreAcceptsWrites() throws {
         try withTemporaryStoreURL(prefix: "RideMigration") { url in

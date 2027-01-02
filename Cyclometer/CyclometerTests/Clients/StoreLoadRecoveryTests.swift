@@ -288,6 +288,7 @@ struct StoreLoadRecoveryTests {
 
             #expect(try await client.fetchRidesOwedHealthWorkout().map(\.rideId) == [recorded])
             #expect(try await client.fetchRidesOwedFinishStats().map(\.rideId) == [recorded])
+            #expect(try await client.fetchRideIdsMissingIndoorCheck() == [recorded])
         }
     }
 

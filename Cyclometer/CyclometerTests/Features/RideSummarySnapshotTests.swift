@@ -47,7 +47,8 @@ final class RideSummarySnapshotTests: XCTestCase {
         sensorHealth: [UUID: SensorHealthReport] = [:],
         connectedServices: [ConnectedService] = [],
         syncDestinationDefaults: [SyncDestination: Bool] = [:],
-        hasFullAccess: Bool = true
+        hasFullAccess: Bool = true,
+        isIndoor: Bool = false
     ) -> some View {
         let storage = FileStorage.inMemory
         let store = withDependencies {
@@ -66,6 +67,7 @@ final class RideSummarySnapshotTests: XCTestCase {
             state.load = .loaded
             state.hasFullAccess = hasFullAccess
             state.summary = Self.summary
+            state.summary?.isIndoor = isIndoor
             state.stats = stats
             state.trackSegments = RideMapThumbnail.drawableSegments(points)
             state.title = "Morning Ride"
@@ -125,6 +127,15 @@ final class RideSummarySnapshotTests: XCTestCase {
         assertBothSchemes(screen(stats: RideStats(averageSpeedMPS: 7.2, maxSpeedMPS: 12.4, ascentMeters: 412,
                                                   descentMeters: 398, movingSeconds: 7_100)),
                           named: "gps-only")
+    }
+
+    /// A trainer ride (#831): no map row, Ascent, Descent, Vehicle Passes or Route.
+    func testRideSummaryIndoor() {
+        assertBothSchemes(screen(stats: RideStats(
+            averageSpeedMPS: 7.2, maxSpeedMPS: 12.4, averageCadenceRPM: 88, maxCadenceRPM: 109,
+            vehiclePassCount: 4, routeName: "SW Fargo", averageHeartRateBPM: 142, maxHeartRateBPM: 171,
+            ascentMeters: 412, descentMeters: 398, activeKilocalories: 845, movingSeconds: 7_100
+        ), isIndoor: true), named: "indoor")
     }
 
     private static let gpsOnlyStats = RideStats(averageSpeedMPS: 7.2, maxSpeedMPS: 12.4, ascentMeters: 412,

@@ -210,9 +210,24 @@ struct RideRow: View {
             .lineLimit(1)
     }
 
+    /// Instead of the map for a ride that went nowhere (#831), on the tile `MapThumbnailView` shows
+    /// for a missing image.
+    private var indoorIcon: some View {
+        Image(systemName: "figure.indoor.cycle")
+            .font(.title)
+            .foregroundStyle(Color.cyTextSecondary)
+            .frame(width: Spacing.rideThumbnail, height: Spacing.rideThumbnail)
+            .background(Color.cyBgTertiary, in: RoundedRectangle(cornerRadius: Spacing.cornerSm, style: .continuous))
+            .accessibilityLabel("Indoor ride")
+    }
+
     var body: some View {
         HStack(spacing: Spacing.sm) {
-            MapThumbnailView(thumbnail: thumbnail)
+            if ride.isIndoor {
+                indoorIcon
+            } else {
+                MapThumbnailView(thumbnail: thumbnail)
+            }
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 // S10 names every ride it shows (#249), but one recorded before it, or closed
                 // out at launch, has a "" `title` — a blank row would read as broken.
@@ -290,11 +305,23 @@ struct ElevationPoint: Identifiable, Equatable {
 }
 
 #Preview("Rides") {
+    ridesPreview()
+}
+
+#Preview("Rides — dark") {
+    ridesPreview()
+        .preferredColorScheme(.dark)
+}
+
+@MainActor
+private func ridesPreview() -> some View {
     let rides = [
         RideListSummary(id: UUID(), title: "River Loop", startedAt: .now.addingTimeInterval(-86_400),
                         distanceMeters: 36_050, durationSeconds: 4_712),
         RideListSummary(id: UUID(), title: "Summit Climb", startedAt: .now.addingTimeInterval(-3 * 86_400),
                         distanceMeters: 51_200, durationSeconds: 7_865),
+        RideListSummary(id: UUID(), title: "Trainer Intervals", startedAt: .now.addingTimeInterval(-5 * 86_400),
+                        distanceMeters: 24_100, durationSeconds: 3_600, isIndoor: true),
         RideListSummary(id: UUID(), title: "Lakeshore", startedAt: .now.addingTimeInterval(-8 * 86_400),
                         distanceMeters: 28_970, durationSeconds: 3_905),
         RideListSummary(id: UUID(), title: "Farm Roads", startedAt: .now.addingTimeInterval(-9 * 86_400),

@@ -76,6 +76,8 @@ struct RideSummaryFeature {
         var summary: RideListSummary?
         /// Nil until loaded, and nil for good if the read fails.
         var stats: RideStats?
+        /// `stats` as the Summary and Route sections show them: an indoor ride leaves some out (#831).
+        var shownStats: RideStats? { summary?.isIndoor == true ? stats?.indoor : stats }
         /// One polyline per stretch of riding (#263). Empty for a ride with no drawable track.
         var trackSegments: [[RouteCoordinate]] = []
 
@@ -512,7 +514,7 @@ struct RideSummaryFeature {
         let id = state.rideId
         let isPlaceNameLookupEnabled = state.preferences.isPlaceNameLookupEnabled
         return .run { [persistenceClient, geocodingClient, calendar] send in
-            guard let summary = try? await persistenceClient.fetchRideSummary(id) else {
+            guard var summary = try? await persistenceClient.fetchRideSummary(id) else {
                 await send(.rideUnavailable)
                 return
             }
@@ -524,6 +526,8 @@ struct RideSummaryFeature {
             async let points = Self.fetchTrackPoints(id, persistenceClient)
             let track = await points
             let rideStats = await stats
+            // From the track just read: `IndoorRide.backfill` may not have reached this ride yet (#831).
+            summary.isIndoor = IndoorRide.isIndoor(track)
             let segments = RideMapThumbnail.drawableSegments(track)
             let routeName = rideStats?.routeName
             let defaultTitle = RideTitle.defaultTitle(

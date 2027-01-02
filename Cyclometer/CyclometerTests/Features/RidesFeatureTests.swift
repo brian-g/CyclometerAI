@@ -409,6 +409,43 @@ struct RidesFeatureTests {
         // Exhaustive: a `mapThumbnailsCaptured` would fail the test here.
     }
 
+    /// #831: the first read can land before the ride's indoor check does.
+    @Test("after a Finish, an indoor ride is checked and the list read again")
+    func finishChecksForIndoor() async {
+        let ride = Self.summary()
+        let checked = LockIsolated(false)
+        let store = TestStore(initialState: RidesFeature.State()) {
+            RidesFeature()
+        } withDependencies: {
+            $0.date = .constant(Self.now)
+            $0.calendar = Self.calendar
+            var client = PersistenceClient.mock(trackPoints: [ride.id: IndoorRideTests.trainerTrack])
+            client.fetchRideIdsMissingIndoorCheck = { checked.value ? [] : [ride.id] }
+            client.saveRideIsIndoor = { _, isIndoor in checked.setValue(isIndoor) }
+            client.fetchRides = {
+                var ride = ride
+                ride.isIndoor = checked.value
+                return [ride]
+            }
+            $0.persistenceClient = client
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.captureMapThumbnails)
+        await store.receive(\.reloadRides)
+        await store.receive(\.ridesResponse)
+        #expect(store.state.rides.map(\.isIndoor) == [true])
+    }
+
+    /// Exhaustive: a read of the image would fail the test.
+    @Test("an indoor ride's row reads no map thumbnail")
+    func indoorRowReadsNoThumbnail() async {
+        var ride = Self.summary()
+        ride.isIndoor = true
+        let store = TestStore(initialState: RidesFeature.State(rides: [ride])) { RidesFeature() }
+        await store.send(.rowAppeared(ride.id))
+    }
+
     /// The #248 review's finding: the capture used to start from inside the list's poll, so a
     /// delete in the seconds after a Finish cancelled it before it began. The capture keeps its
     /// own cancel id, apart from the reload a delete cancels.

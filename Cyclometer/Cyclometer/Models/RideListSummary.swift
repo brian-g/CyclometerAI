@@ -16,6 +16,9 @@ struct RideListSummary: Sendable, Equatable, Identifiable {
     /// Where the ride's Strava upload stands, nil when it was never sent (#632): whether S14
     /// offers its Sync swipe.
     var stravaSyncStatus: SyncStatus? = nil
+    /// A trainer ride: S14 shows an icon instead of its map (#831). False until
+    /// `IndoorRide.backfill` has checked the ride.
+    var isIndoor: Bool = false
 
     // MARK: - For `RideEntity` (#818). Nil is "not recorded", never 0.
 

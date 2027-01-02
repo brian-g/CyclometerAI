@@ -125,6 +125,12 @@ struct RideDetailEditTests {
         #expect(!stationary.state.reservesMapHeader, "no distance, so no track to wait for")
     }
 
+    @Test("a ride known to be indoor never keeps room for the header (#831)")
+    func indoorRideKeepsNoHeaderRoom() {
+        let store = makeStore { $0.summary.isIndoor = true }
+        #expect(!store.state.reservesMapHeader)
+    }
+
     @Test("passes that land after the map sheet opened appear in it")
     func latePassesReachTheOpenMapSheet() async {
         let store = makeStore { $0.trackSegments = Self.segments }
